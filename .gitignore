@@ -5,3 +5,6 @@ references/
 .env
 .env.*
 !.env.example
+
+# Local Claude Code settings (personal permissions, not shared)
+.claude/settings.local.json

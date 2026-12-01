@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git reset *)",
+      "Bash(git revert *)",
+      "Bash(git branch -d *)",
+      "Bash(git branch -D *)",
+      "Bash(git tag *)",
+      "Bash(git clean *)",
+      "Bash(git config *)",
+      "Bash(git -C *)",
+      "Bash(gh *)",
+      "Bash(sh -c *)",
+      "Bash(bash -c *)",
+      "Bash(env *)",
+      "PowerShell(git commit *)",
+      "PowerShell(git push *)",
+      "PowerShell(git merge *)",
+      "PowerShell(git reset *)",
+      "PowerShell(git config *)",
+      "PowerShell(git -C *)",
+      "PowerShell(gh *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}

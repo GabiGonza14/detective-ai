@@ -162,7 +162,6 @@ pendiente de especificación.
 | Rol | Objetivo | Restricción clave |
 |---|---|---|
 | Generador de casos | Crear un caso con su solución canónica | Salida validada contra un esquema |
-| Validador de coherencia | Verificar la coherencia y las reglas de dificultad | Reglas deterministas primero |
 | Sospechoso (una instancia por sospechoso) | Responder durante el interrogatorio | Solo su contexto autorizado; sin herramientas |
 | Evaluador de la acusación | Comparar la acusación con la solución y dar retroalimentación | Actúa solo tras la acusación final |
 | Pistas | Dar ayudas según el nivel de dificultad | Límite por nivel; nunca revela la solución |
@@ -170,6 +169,15 @@ pendiente de especificación.
 
 Lo determinista se resuelve con código. La IA se reserva para lo ambiguo o
 generativo (Tema 10: "no convertir todo en agente").
+
+- El **validador de coherencia** no es un agente inteligente. Es un componente
+  determinista del dominio que verifica el esquema, la coherencia del caso y
+  las reglas de cada nivel de dificultad.
+- Las herramientas MCP (`case_generate`, `suspect_reply`, etc.) tampoco son
+  agentes. Son operaciones expuestas por el servidor MCP que los agentes del
+  juego invocan con su contexto autorizado.
+
+Ver `docs/architecture/architecture-original.md`.
 
 ### Autonomía
 
@@ -235,8 +243,10 @@ cambio.
   - La IA se accede mediante interfaces o adaptadores, de modo que cambiar de
     proveedor no modifique el dominio.
   - Las integraciones relacionadas con IA se realizan mediante MCP (guía
-    oficial y `docs/constraints.md`). El diseño concreto queda pendiente de
-    aprobación.
+    oficial y `docs/constraints.md`). El diseño del gateway MCP
+    `detective-ai-gateway` (frontera de acceso a los proveedores de IA) y el
+    transporte stdio están **aprobados provisionalmente** y pendientes de
+    validación experimental (ver `docs/architecture/architecture-original.md`).
 - No añadir abstracciones, archivos ni funcionalidades que la tarea en curso no
   requiera.
 
@@ -341,7 +351,23 @@ cambio.
   - **Generación local de imágenes (RF13): viabilidad pendiente de
     evaluación.** No se declara viable ni inviable sin pruebas. RF13 se mantiene
     dentro del alcance actual.
-- El stack tecnológico **todavía no está definido**: no asumir ninguno.
+- El stack tecnológico está **seleccionado provisionalmente** y pendiente de
+  validación experimental:
+  - React + TypeScript + Vite;
+  - Python + FastAPI + Pydantic;
+  - SQLite;
+  - Ollama;
+  - orquestación propia en Python;
+  - MCP con el SDK oficial de Python (stdio);
+  - memoria contextual estructurada;
+  - Pytest, Vitest y Playwright.
+
+  Por ahora no se usan PostgreSQL, LangGraph, RAG, n8n ni Docker en
+  ejecución. El despliegue será local y documentado.
+
+  No se añaden otras tecnologías ni dependencias sin aprobación. Las decisiones
+  sobre el modelo, sus parámetros y la generación de imágenes dependen de las
+  pruebas experimentales.
 
 ## 12. AI Development Log (`docs/ai-log.md`)
 

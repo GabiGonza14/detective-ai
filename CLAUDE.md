@@ -82,15 +82,60 @@ Ambos grupos son **propuestas**: cada agente se define, crea o modifica solo con
 aprobación del director. Todos tendrán documentados su rol, objetivo,
 herramientas y permisos, siempre con el mínimo privilegio.
 
-**A. Agentes de desarrollo.** Construyen el software (referencia: Tema 6).
+**A. Agentes de desarrollo.** Construyen el software (referencias: Temas 6 y
+7). El orquestador es el agente principal. Los subagentes están definidos en
+`.claude/agents/`.
 
-| Rol | Objetivo | Permisos orientativos |
-|---|---|---|
-| Orquestador (agente principal) | Coordinar, integrar y pedir aprobación | Lectura y escritura en el repo; Git local; `gh` con aprobación |
-| Arquitecto | Analizar impacto y proponer diseño y ADR | Solo lectura y propuestas |
-| Coder | Implementar tareas de una spec aprobada | Escritura en la rama de trabajo |
-| Tester | Diseñar y ejecutar pruebas | Escritura en pruebas; ejecución de pruebas |
-| Reviewer / Seguridad | Revisar calidad, seguridad y deuda técnica | Solo lectura e informe |
+| Agente | Responsabilidad | Modelo / effort | Herramientas | Ámbito de escritura (por instrucción) |
+|---|---|---|---|---|
+| Orquestador (agente principal) | Coordinar, integrar, pedir aprobación; único que hace Git de escritura y GitHub | Sesión principal | Todas, sujetas a `.claude/settings.json` | Todo el repo, con autorización |
+| `product-owner` | Historias, backlog, specs y criterios de aceptación | sonnet / medium | Read, Grep, Glob, Write, Edit | `docs/specs/` |
+| `architect` | Arquitectura, modelo de datos, API, integraciones de IA, plan, tareas y ADR | opus / high | Read, Grep, Glob, Write, Edit | `docs/specs/` |
+| `developer` | Implementar tareas aprobadas (fase Green) | sonnet / medium | Read, Grep, Glob, Edit, Write | Código de producción |
+| `qa-engineer` | Pruebas (fase Red), diseño de evaluaciones y análisis de resultados | sonnet / medium | Read, Grep, Glob, Edit, Write | Pruebas, fixtures y evaluaciones |
+| `reviewer` | Revisión de calidad, spec y seguridad | opus / high | Read, Grep, Glob | Ninguno |
+
+### Coordinación de los agentes de desarrollo
+
+| Tarea | Agentes (en orden) |
+|---|---|
+| Documentación o ajuste menor (ODD) | Solo el orquestador |
+| Nueva funcionalidad (SDD + TDD) | `product-owner` → aprobación → `architect` (si afecta a arquitectura, datos, API o IA) → aprobación → `qa-engineer` (pruebas en rojo) → el director valida las pruebas → `developer` (verde) → `qa-engineer` (ejecución y evaluaciones) → `reviewer` → orquestador |
+| Bug | `qa-engineer` (prueba que lo reproduce) → `developer` → `reviewer` |
+| Refactor sin cambio de comportamiento | `developer` → `reviewer` |
+| Decisión técnica (stack, modelo, proveedor) | `architect` (opciones) → director |
+
+- **Ejecución centralizada.** Ningún subagente tiene Bash. Solo el orquestador
+  ejecuta comandos (compilación, pruebas, evaluaciones, `git diff`). El
+  `developer` y el `qa-engineer` terminan su turno con una sección
+  **Comandos solicitados**. El orquestador ejecuta esos comandos, con
+  autorización del director cuando corresponda, y los reanuda con la salida
+  real.
+- **Git y GitHub.** Solo el orquestador ejecuta Git de escritura y operaciones
+  de GitHub, y siempre con autorización explícita del director.
+  - `.claude/settings.json` define reglas `ask` para esas operaciones, pero en
+    las pruebas del 01-dic-2026 **no resultaron efectivas** en esta
+    instalación de Claude Code Desktop. Ningún comando pidió autorización, ni
+    en modo `acceptEdits` ni en `default`, tampoco tras reiniciar.
+  - Por tanto, esta restricción depende del cumplimiento de las instrucciones,
+    no de una garantía técnica.
+  - Las reglas `deny` sí se aplicaron: Read sobre `.env` fue denegado.
+- **Subagentes.** No lanzan otros subagentes. Devuelven sus preguntas al
+  orquestador.
+- **Invocación.** Por defecto, secuencial. Se invocan solo los agentes
+  necesarios, con informes breves.
+- **Revisión tras cada invocación.** Después de cada invocación con Write, Edit
+  o Bash, el orquestador revisa `git status` y el diff.
+- **Material para el `reviewer`.** El orquestador le entrega el diff y los
+  resultados de las pruebas, porque el `reviewer` no ejecuta comandos.
+- **Restricciones por instrucción.** Algunas restricciones dependen solo de las
+  instrucciones y no se aplican técnicamente:
+  - los ámbitos de escritura de cada agente;
+  - los comandos que el orquestador acepta ejecutar;
+  - la prohibición de instalar dependencias.
+
+  Esta configuración **no proporciona aislamiento absoluto**.
+- **Sin agente DevOps** por ahora. Se valorará cuando exista stack y CI.
 
 **B. Agentes del juego.** Funcionan dentro de Detective AI. Su diseño queda
 pendiente de especificación.

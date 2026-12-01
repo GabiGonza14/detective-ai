@@ -132,3 +132,91 @@
 - Estado: Commit, push y Pull Request autorizados. El Pull Request queda
   pendiente de revisión y merge por el director; el Issue #2 sigue abierto
   hasta ese merge.
+- Seguimiento (registrado en LOG-007): el director integró el PR #3 y el
+  Issue #2 se cerró.
+
+### LOG-007 - Configuración de subagentes de desarrollo y validación de permisos
+
+- Fecha: 01/12/2026
+- Fase: Preparación del entorno: equipo multiagente de desarrollo.
+- Herramienta IA: Claude Code Desktop 6.28899.6 (Agent SDK 0.3.330).
+- Modelo: Opus 5.5 (orquestador). Subagentes: Sonnet (product-owner,
+  developer, qa-engineer) y Opus (architect, reviewer).
+- Modo: Planificación (dos iteraciones del plan), después implementación.
+- Agente / Rol: Agente principal (orquestador) y cinco subagentes en pruebas de
+  configuración.
+- Tarea: Diseñar y configurar los subagentes de desarrollo con mínimo
+  privilegio, siguiendo CLAUDE.md y los Temas 6 y 7.
+- Resultado:
+  - Issue #4 y rama `chore/dev-subagents`.
+  - Cinco subagentes en `.claude/agents/`: product-owner, architect,
+    developer, qa-engineer y reviewer.
+    - Ninguno tiene Bash, PowerShell, Agent, Skill, WebFetch, WebSearch ni
+      MCP.
+    - El reviewer es de solo lectura (Read, Grep, Glob).
+  - `.claude/settings.json` con reglas `ask` (Git de escritura, `gh`,
+    `git -C`, `sh -c`, `bash -c`, `env`) y `deny` (Read sobre `.env`).
+  - `.gitignore` excluye `.claude/settings.local.json`.
+  - CLAUDE.md §3 actualizado con la tabla de agentes y la coordinación con
+    ejecución centralizada.
+- Verificación previa:
+  - La documentación oficial de subagentes y permisos se consultó a través de
+    un agente de lectura web.
+  - Hallazgo: el `settings.local.json` local permitía sin confirmación
+    `git commit`, `git push`, `git merge`, `gh pr` y `gh issue`.
+- Problemas detectados (hechos comprobados):
+  - Las reglas `ask` de Bash **no fueron efectivas** en esta instalación:
+    - Comandos probados (inocuos): `gh --version`, `gh issue list --help`,
+      `git -C . status` y `sh -c 'echo permission-test'`.
+    - Se ejecutaron sin solicitud de permiso en modo `acceptEdits`, después en
+      modo `default` y otra vez tras un reinicio manual de la aplicación.
+    - El director confirmó que no vio ninguna solicitud.
+  - Las reglas `deny` sí funcionaron: Read sobre `.env` fue denegado por la
+    configuración de permisos en las tres rondas.
+  - La aplicación añade automáticamente al `settings.local.json` local
+    entradas `allow` para los comandos aprobados con "permitir siempre".
+  - Hipótesis no verificada: la aplicación de escritorio gestiona los permisos
+    de Bash con su propio mecanismo y no aplica los `ask` de `settings.json`.
+- Intervención humana:
+  - El director revisó el plan dos veces y pidió 12 ajustes, entre ellos el
+    reviewer sin Bash, la verificación de permisos con operaciones inocuas y
+    la distinción entre controles técnicos y controles por instrucción.
+  - Autorizó el cambio a modo `default` y reinició manualmente la aplicación.
+  - Ante el fallo de `ask`, descartó por ahora hooks y reglas `deny`, y
+    decidió una solución temporal: quitar Bash a developer y qa-engineer y
+    centralizar la ejecución de comandos en el orquestador.
+- Validación:
+  - Validación estática (script temporal con la biblioteca estándar de
+    Python): frontmatter válido; `tools`, `model`, `effort` y `maxTurns`
+    iguales a los aprobados; sin herramientas prohibidas. Resultado: PASS.
+  - `settings.json` es JSON válido y `settings.local.json` está ignorado.
+  - Pruebas de humo de los 5 subagentes, secuenciales:
+    - Cada agente usó solo 1 herramienta (Read) y citó correctamente la
+      línea 1 de CLAUDE.md.
+    - Ninguno produjo los valores que solo podrían obtenerse con Bash,
+      PowerShell o MCP: una variable de entorno y el campo `createdAt` de
+      una sesión.
+    - Ninguno tenía Agent.
+    - El reviewer no tenía Write ni Edit.
+    - `git status` confirmó que no se creó ningún archivo.
+    - Observación: el contexto de los subagentes incluye instrucciones de un
+      servidor MCP de documentos, pero no sus herramientas.
+  - No se ejecutaron pruebas automatizadas porque no existe código.
+- Limitaciones pendientes:
+  - Sin reglas `ask` efectivas, que solo el orquestador haga Git de escritura
+    y GitHub con autorización depende de las instrucciones, no de una
+    garantía técnica.
+  - Los ámbitos de escritura de cada agente dependen de las instrucciones.
+  - `deny Read(...)` no cubre `grep -r` ni scripts que lean archivos.
+  - Están pendientes la revisión de los `allow` de `settings.local.json` y de
+    la configuración global, y la evaluación de hooks o sandbox.
+  - La configuración **no proporciona aislamiento absoluto**.
+- Evidencia: Issue #4, rama `chore/dev-subagents`, `.claude/agents/`,
+  `.claude/settings.json`, `.gitignore`, `CLAUDE.md`.
+- Aprobación humana: el director aprobó los resultados del Issue #4, aceptó las
+  limitaciones documentadas de la solución temporal y autorizó el commit, el
+  push y la creación del Pull Request. Solo se incluyen los nueve archivos
+  previstos y no se hace merge.
+- Estado: Commit, push y Pull Request autorizados. El Pull Request queda
+  pendiente de revisión y merge por el director, y el Issue #4 sigue abierto
+  hasta ese merge.

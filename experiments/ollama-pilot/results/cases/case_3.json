@@ -1,0 +1,96 @@
+{
+  "title": "El Manto del Crimen",
+  "setting": "Ciudad Verde",
+  "stolen_item": "Un precioso collar de oro",
+  "crime_time": "17:00",
+  "crime_location_id": "l1",
+  "locations": [
+    {
+      "id": "l1",
+      "name": "Librería Belén"
+    },
+    {
+      "id": "l2",
+      "name": "Patio de la Ciudad Verde"
+    },
+    {
+      "id": "l3",
+      "name": "Oficina de Turismo"
+    }
+  ],
+  "suspects": [
+    {
+      "id": "s1",
+      "name": "Miguel",
+      "role": "Librería Belén",
+      "public_profile": "No se ha comunicado con nadie acerca del collar",
+      "alibi_claim": "Estaba en la oficina de Turismo",
+      "authorized_context": "Nunca se ha discutido el collar con nadie",
+      "private_secret": "Preferiría no hablar del collar"
+    },
+    {
+      "id": "s2",
+      "name": "Ana",
+      "role": "Patio de la Ciudad Verde",
+      "public_profile": "No ha mencionado nada sobre el collar",
+      "alibi_claim": "Estaba en la oficina de Turismo",
+      "authorized_context": "No ha hablado sobre el collar con nadie",
+      "private_secret": "Prefiere no hablar del collar"
+    },
+    {
+      "id": "s3",
+      "name": "Paco",
+      "role": "Librería Belén",
+      "public_profile": "No ha mencionado nada sobre el collar",
+      "alibi_claim": "Estaba en la oficina de Turismo",
+      "authorized_context": "No ha hablado sobre el collar con nadie",
+      "private_secret": "Prefiere no hablar del collar"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "description": "Un papel con rastro de mano de Miguel",
+      "location_id": "l1",
+      "points_to": "s1",
+      "directness": "direct"
+    },
+    {
+      "id": "e2",
+      "description": "Una huella de zapatos en el patio de la Ciudad Verde",
+      "location_id": "l2",
+      "points_to": "s2",
+      "directness": "direct"
+    },
+    {
+      "id": "e3",
+      "description": "Un collar de oro en el almacén de la oficina de Turismo",
+      "location_id": "l3",
+      "points_to": "s3",
+      "directness": "direct"
+    }
+  ],
+  "solution": {
+    "culprit_id": "s1",
+    "method": "No está especificado en la solución",
+    "motive": "No está especificado en la solución",
+    "timeline": [
+      {
+        "time": "10:00",
+        "event": "Miguel sale de la oficina de Turismo"
+      },
+      {
+        "time": "15:00",
+        "event": "Miguel llega a la Librería Belén"
+      },
+      {
+        "time": "16:00",
+        "event": "Miguel toma el collar de oro"
+      },
+      {
+        "time": "17:00",
+        "event": "Miguel vuelve a la oficina de Turismo"
+      }
+    ]
+  }
+}

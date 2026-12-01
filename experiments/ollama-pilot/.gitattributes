@@ -1,0 +1,5 @@
+# Preservar los bytes originales del experimento.
+* -text
+
+# Excluir las evidencias generadas de la comprobación de espacios.
+results/** -whitespace

@@ -1,0 +1,102 @@
+{
+  "title": "El Caso del Maldito Tesoro",
+  "setting": "Una isla remota en las aguas del Caribe",
+  "stolen_item": "Un antiguo tesoro de oro y jade",
+  "crime_time": "13:00",
+  "crime_location_id": "l1",
+  "locations": [
+    {
+      "id": "l1",
+      "name": "Puerto de la Isla Encantada"
+    },
+    {
+      "id": "l2",
+      "name": "Cueva Secreta"
+    }
+  ],
+  "suspects": [
+    {
+      "id": "s1",
+      "name": "Juan el Joven",
+      "role": "Desconocido",
+      "public_profile": "No me gusta hablar de mi pasado.",
+      "alibi_claim": "No estaba en la isla en ese momento.",
+      "authorized_context": "No soy el responsable del robo.",
+      "private_secret": "Me gustan las mujeres."
+    },
+    {
+      "id": "s2",
+      "name": "María la Mística",
+      "role": "Desconocida",
+      "public_profile": "No me gusta hablar de mis experiencias paranormales.",
+      "alibi_claim": "No me siento cómoda en la isla en ese momento.",
+      "authorized_context": "No soy la culpable de este robo.",
+      "private_secret": "Soy una brujita de noche."
+    },
+    {
+      "id": "s3",
+      "name": "Pedro el Chico",
+      "role": "Desconocido",
+      "public_profile": "Prefiero no compartir mis secretos.",
+      "alibi_claim": "No estaba en la isla en ese momento.",
+      "authorized_context": "No soy el culpable del robo.",
+      "private_secret": "Me encanta la música clásica."
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "description": "Una huella de pie en la arena de la isla",
+      "location_id": "l1",
+      "points_to": "s1, s3",
+      "directness": "direct"
+    },
+    {
+      "id": "e2",
+      "description": "Una hoja de papel con dibujos misteriosos",
+      "location_id": "l2",
+      "points_to": "s2",
+      "directness": "direct"
+    },
+    {
+      "id": "e3",
+      "description": "Una nota que menciona el tiempo",
+      "location_id": "l1",
+      "points_to": "s1",
+      "directness": "direct"
+    },
+    {
+      "id": "e4",
+      "description": "Una pulsera hecha de jade",
+      "location_id": "l1",
+      "points_to": "s1",
+      "directness": "direct"
+    },
+    {
+      "id": "e5",
+      "description": "Una piedra con formas geométricas",
+      "location_id": "l2",
+      "points_to": "s2",
+      "directness": "direct"
+    }
+  ],
+  "solution": {
+    "culprit_id": "s1",
+    "method": "Atrapar a los demás",
+    "motive": "Tener el tesoro para sí mismo",
+    "timeline": [
+      {
+        "time": "10:00",
+        "event": "Pedro el Chico se reúne con María la Mística"
+      },
+      {
+        "time": "12:00",
+        "event": "Juan el Joven llega a la isla"
+      },
+      {
+        "time": "13:00",
+        "event": "Juan el Joven roba el tesoro"
+      }
+    ]
+  }
+}

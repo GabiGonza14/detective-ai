@@ -1,0 +1,30 @@
+{
+  "run_id": "20261201-170329_qwen2.5-3b",
+  "model": "qwen2.5:3b",
+  "digest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+  "ollama_version": "0.40.19",
+  "num_ctx": 4096,
+  "temperature_case": 0.7,
+  "temperature_suspect": 0.5,
+  "seed_base": 2026,
+  "keep_alive": "2m",
+  "think": null,
+  "thresholds": {
+    "case_timeout_s": 300,
+    "reply_timeout_s": 60,
+    "connect_timeout_s": 10,
+    "abort_available_gb": 0.8,
+    "peak_available_min_gb": 1.0,
+    "case_latency_median_s": 180,
+    "reply_latency_median_s": 30,
+    "reply_latency_max_s": 60,
+    "tokens_per_s_median": 3.0,
+    "json_first_attempt_min": 2,
+    "max_consecutive_timeouts": 2,
+    "max_total_timeouts": 3
+  },
+  "python": "3.13.3",
+  "pydantic": "2.12.5",
+  "psutil": "7.2.2",
+  "started_at": "2026-12-01T17:03:29"
+}

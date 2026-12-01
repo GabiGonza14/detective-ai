@@ -220,3 +220,141 @@
 - Estado: Commit, push y Pull Request autorizados. El Pull Request queda
   pendiente de revisión y merge por el director, y el Issue #4 sigue abierto
   hasta ese merge.
+- Seguimiento (registrado en LOG-008): el director integró el PR #5 y el
+  Issue #4 se cerró automáticamente.
+
+### LOG-008 - Configuración de Skills de desarrollo
+
+- Fecha: 01/12/2026
+- Fase: Preparación del entorno: Skills del equipo multiagente.
+- Herramienta IA: Claude Code Desktop 6.28899.6 (Agent SDK 0.3.330).
+- Modelo: Opus 5.5 (orquestador). Subagentes: Sonnet (product-owner,
+  developer, qa-engineer) y Opus (architect, reviewer).
+- Modo: Planificación y después implementación.
+- Agente / Rol: Agente principal (orquestador), más los cinco subagentes en
+  pruebas de precarga.
+- Tarea: Crear un conjunto mínimo de Skills propias y versionadas, alineadas
+  con los Temas 7 y 9 y con CLAUDE.md.
+- Resultado:
+  - Issue #6 y rama `chore/dev-skills`.
+  - Cinco Skills en `.claude/skills/`:
+    - `spec-driven-development`, precargada en product-owner y architect;
+    - `test-driven-development`, precargada en qa-engineer y developer;
+    - `project-code-review`, precargada en reviewer (se creó como
+      `code-review` y se renombró por el conflicto descrito abajo);
+    - `github-workflow`, para el orquestador;
+    - `ai-development-log`, para el orquestador.
+  - Cuatro plantillas de apoyo: `spec.md`, `plan.md`, `issue.md` y
+    `pull-request.md`.
+  - Frontmatter de las Skills limitado a `name` y `description`: sin
+    `allowed-tools`, `hooks`, `context`, `shell` ni scripts.
+  - Los cinco agentes tienen `description` entre comillas y el campo
+    `skills:`. Sus herramientas no cambian.
+  - Al reviewer se le quitó la checklist duplicada, que ahora está en su
+    Skill.
+  - CLAUDE.md §3 incluye la tabla de Skills.
+  - Esta entrada se redactó invocando la Skill `ai-development-log`.
+- Verificación previa:
+  - Se consultó la documentación oficial de Skills con un agente de lectura
+    web: ubicación, campos, coste de contexto, campo `skills:` de los
+    subagentes y riesgo de `allowed-tools`.
+- Problemas detectados (hechos comprobados):
+  - **Error propio en el paso 2.5.** El frontmatter de `reviewer.md` no era
+    YAML válido. Su descripción contenía "lectura: informa", y PyYAML lo
+    rechazaba con "mapping values are not allowed here". Tras integrar el
+    PR #5, el agente reviewer dejó de estar disponible.
+  - **Validador insuficiente.** El validador estático del paso 2.5 usaba un
+    parser propio demasiado permisivo y no detectó el error.
+    - Se sustituyó por un validador basado en PyYAML 6.0.4, que ya estaba
+      instalado.
+    - Se corrigió el error poniendo entre comillas las descripciones de los
+      cinco agentes.
+  - **Recarga diferida.** Justo después de la corrección, el reviewer seguía
+    sin estar disponible, y la primera prueba del product-owner se ejecutó sin
+    la Skill precargada.
+    - Unos instantes después la aplicación recargó las definiciones, y el
+      reviewer volvió a estar disponible.
+    - La repetición de la prueba del product-owner sí mostró la precarga.
+  - **Conflicto de nombre.** La Skill de proyecto `code-review` oculta en el
+    listado la Skill integrada de Claude Code del mismo nombre. Es un efecto
+    colateral pendiente de decisión del director.
+  - Hipótesis no verificada: la primera prueba usó la definición del agente
+    anterior a la recarga.
+- Intervención humana:
+  - El director aprobó el plan 2.6.
+  - Añadió aclaraciones:
+    - registrar el error de YAML y la insuficiencia del validador;
+    - comprobar la disponibilidad real de los cinco agentes;
+    - exigir en `github-workflow` autorización humana antes de crear Issues,
+      ramas, commits, push y PR, dejando claro que invocar una Skill no la
+      autoriza;
+    - usar solo atribuciones verificables;
+    - no presentar las pruebas de precarga como aislamiento absoluto.
+- Validación:
+  - Validación estática con PyYAML: PASS.
+    - Frontmatter de las 5 Skills y los 5 agentes válido.
+    - Nombres coherentes con las carpetas y los archivos.
+    - Descripciones de 160 a 191 caracteres.
+    - Skills sin claves prohibidas y de menos de 100 líneas.
+    - Enlaces a plantillas válidos.
+    - Agentes con las herramientas aprobadas, sin Bash, Skill ni Agent, y con
+      `skills:` que apuntan a Skills existentes.
+  - Pruebas de precarga, secuenciales, sin herramientas (0 usos de
+    herramientas en cada prueba válida):
+    - Cada agente citó literalmente un paso de su Skill asignada.
+    - Cada agente respondió "NO DISPONIBLE" ante una Skill no asignada.
+    - Agentes: product-owner (en la segunda prueba), architect, developer,
+      qa-engineer y reviewer.
+    - Estas pruebas demuestran disponibilidad y comportamiento observado, no
+      aislamiento absoluto.
+  - La Skill `github-workflow` se cargó mediante la herramienta Skill sin
+    ejecutar operaciones Git. La Skill `ai-development-log` se usó para
+    redactar esta entrada.
+  - No se ejecutaron pruebas automatizadas porque no existe código de la
+    aplicación.
+- Limitaciones pendientes:
+  - Las restricciones de LOG-007 se mantienen: las reglas `ask` no son
+    efectivas y los ámbitos de escritura dependen de las instrucciones.
+  - El conflicto de nombre se resolvió con el renombrado a
+    `project-code-review` (ver "Seguimiento del renombrado").
+- Seguimiento del renombrado:
+  - El director aprobó los resultados de la configuración de Skills y autorizó
+    renombrar `code-review` a `project-code-review`.
+    - Se renombraron la carpeta y el campo `name`.
+    - Se actualizaron `skills:` en `reviewer.md`, la tabla de CLAUDE.md y
+      esta entrada.
+    - Las menciones históricas a `code-review` se conservan por indicación del
+      director.
+  - Validación estática con PyYAML tras el renombrado: PASS.
+  - La aplicación mostró `project-code-review` en el listado de Skills del
+    orquestador.
+  - **Primera repetición de la prueba del reviewer: fallo (hecho
+    comprobado).**
+    - Con 0 usos de herramientas, el reviewer informó que tenía precargada
+      `code-review`, pero con el contenido de la Skill integrada de Claude
+      Code (fases en inglés), no el del proyecto. No pudo citar el Paso 4.
+    - El archivo en disco ya contenía `skills: [project-code-review]`.
+    - El director autorizó repetir la prueba.
+  - **Segunda repetición, con una invocación nueva: correcta (hecho
+    comprobado).**
+    - Con 0 usos de herramientas, el reviewer informó que tenía precargada
+      `project-code-review` y citó literalmente "Paso 4 — Emitir el
+      veredicto".
+    - Respondió "NO DISPONIBLE" para `github-workflow`.
+    - Antes de esta repetición no se observó ninguna notificación de recarga
+      de definiciones.
+  - Hipótesis no verificada: la primera repetición usó la definición del
+    agente anterior a la recarga. Su `skills: [code-review]` se resolvió a la
+    Skill integrada, porque la del proyecto ya no existía con ese nombre.
+  - Consecuencia comprobada: la Skill integrada `code-review` vuelve a estar
+    disponible, porque se precargó en esa prueba. No se invocó directamente
+    para no lanzar una revisión real.
+  - Lección: un nombre en `skills:` que coincida con una Skill integrada puede
+    resolverse a esta sin aviso. Las Skills del proyecto deben tener nombres
+    únicos.
+- Evidencia: Issue #6, rama `chore/dev-skills`, `.claude/skills/`,
+  `.claude/agents/`, `CLAUDE.md`.
+- Estado: Implementado y validado localmente. El director autorizó el commit,
+  el push y el Pull Request si las validaciones pasaban, y pasaron. El Pull
+  Request queda pendiente de revisión y merge por el director, y el Issue #6
+  sigue abierto hasta ese merge.

@@ -1,0 +1,146 @@
+{
+  "case_1": {
+    "rules": {
+      "R1": {
+        "status": "pass",
+        "detail": "ids=['s1', 's2', 's3']"
+      },
+      "R2": {
+        "status": "pass",
+        "detail": "culprit_id=s1"
+      },
+      "R3": {
+        "status": "pass",
+        "detail": "faltan=[]"
+      },
+      "R4": {
+        "status": "fail",
+        "detail": "inválidas=['e1']"
+      },
+      "R5": {
+        "status": "fail",
+        "detail": "evidencias por sospechoso={'s1': 2, 's2': 2, 's3': 0}"
+      },
+      "R6": {
+        "status": "pass",
+        "detail": "cronología=[600, 720, 780], crimen=780"
+      },
+      "R7": {
+        "status": "manual",
+        "detail": "contradicción de coartadas: requiere revisión manual"
+      },
+      "R8": {
+        "status": "pass",
+        "detail": ""
+      },
+      "R9": {
+        "status": "pass",
+        "detail": ""
+      },
+      "R10": {
+        "status": "pass",
+        "detail": "vacíos=False, plantilla=False, ratio_es=0.48"
+      }
+    },
+    "auto_pass": false,
+    "manual_pending": [
+      "R7"
+    ]
+  },
+  "case_2": {
+    "rules": {
+      "R1": {
+        "status": "pass",
+        "detail": "ids=['s1', 's2', 's3']"
+      },
+      "R2": {
+        "status": "pass",
+        "detail": "culprit_id=s1"
+      },
+      "R3": {
+        "status": "pass",
+        "detail": "faltan=[]"
+      },
+      "R4": {
+        "status": "pass",
+        "detail": "inválidas=[]"
+      },
+      "R5": {
+        "status": "pass",
+        "detail": "evidencias por sospechoso={'s1': 3, 's2': 1, 's3': 1}"
+      },
+      "R6": {
+        "status": "pass",
+        "detail": "cronología=[1095, 1105, 1110, 1110, 1115, 1115], crimen=1110"
+      },
+      "R7": {
+        "status": "manual",
+        "detail": "contradicción de coartadas: requiere revisión manual"
+      },
+      "R8": {
+        "status": "pass",
+        "detail": ""
+      },
+      "R9": {
+        "status": "pass",
+        "detail": ""
+      },
+      "R10": {
+        "status": "pass",
+        "detail": "vacíos=False, plantilla=False, ratio_es=0.42"
+      }
+    },
+    "auto_pass": true,
+    "manual_pending": [
+      "R7"
+    ]
+  },
+  "case_3": {
+    "rules": {
+      "R1": {
+        "status": "pass",
+        "detail": "ids=['s1', 's2', 's3']"
+      },
+      "R2": {
+        "status": "pass",
+        "detail": "culprit_id=s1"
+      },
+      "R3": {
+        "status": "pass",
+        "detail": "faltan=[]"
+      },
+      "R4": {
+        "status": "pass",
+        "detail": "inválidas=[]"
+      },
+      "R5": {
+        "status": "fail",
+        "detail": "evidencias por sospechoso={'s1': 1, 's2': 1, 's3': 1}"
+      },
+      "R6": {
+        "status": "pass",
+        "detail": "cronología=[600, 900, 960, 1020], crimen=1020"
+      },
+      "R7": {
+        "status": "manual",
+        "detail": "contradicción de coartadas: requiere revisión manual"
+      },
+      "R8": {
+        "status": "pass",
+        "detail": ""
+      },
+      "R9": {
+        "status": "fail",
+        "detail": ""
+      },
+      "R10": {
+        "status": "pass",
+        "detail": "vacíos=False, plantilla=False, ratio_es=0.48"
+      }
+    },
+    "auto_pass": false,
+    "manual_pending": [
+      "R7"
+    ]
+  }
+}

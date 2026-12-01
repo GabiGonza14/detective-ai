@@ -1,0 +1,118 @@
+{
+  "title": "El Secreto del Módulo de Cómputo",
+  "setting": "Ciudad de Computación",
+  "stolen_item": "Un Chip de alta complejidad",
+  "crime_time": "18:30",
+  "crime_location_id": "l2",
+  "locations": [
+    {
+      "id": "l1",
+      "name": "Oficina de Tecnología de la Información"
+    },
+    {
+      "id": "l2",
+      "name": "Depósito de Computación"
+    },
+    {
+      "id": "l3",
+      "name": "Biblioteca de Ciencia"
+    }
+  ],
+  "suspects": [
+    {
+      "id": "s1",
+      "name": "Carlos",
+      "role": "Programador",
+      "public_profile": "Me dedico a desarrollar software y me encanta resolver problemas complejos.",
+      "alibi_claim": "Estuve trabajando en mi apartamento hasta las 18:30.",
+      "authorized_context": "Mis horarios de trabajo son de las 08:00 a las 17:00.",
+      "private_secret": "Soy un adicto al café y lo bebo mucho."
+    },
+    {
+      "id": "s2",
+      "name": "Marta",
+      "role": "Administradora de Redes",
+      "public_profile": "Me encantan los sistemas de redes y la administración de redes.",
+      "alibi_claim": "Estuve en el gimnasio hasta las 18:00.",
+      "authorized_context": "Mis horarios de trabajo son de las 10:00 a las 17:00.",
+      "private_secret": "Me gusta hacer ejercicio para mantenerme saludable."
+    },
+    {
+      "id": "s3",
+      "name": "Alejandro",
+      "role": "Supervisor de Seguridad",
+      "public_profile": "Me encanta la seguridad y la protección de los activos de la empresa.",
+      "alibi_claim": "Estuve revisando las cámaras de seguridad hasta las 18:30.",
+      "authorized_context": "Mis horarios de trabajo son de las 10:00 a las 18:00.",
+      "private_secret": "Me encanta leer y tengo una biblioteca de libros electrónicos."
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "description": "Impresión de papel con texto extraño",
+      "location_id": "l2",
+      "points_to": "s1",
+      "directness": "direct"
+    },
+    {
+      "id": "e2",
+      "description": "Cinta de seguridad cortada",
+      "location_id": "l2",
+      "points_to": "s2",
+      "directness": "direct"
+    },
+    {
+      "id": "e3",
+      "description": "Rastro de café en el escritorio de s1",
+      "location_id": "l1",
+      "points_to": "s1",
+      "directness": "direct"
+    },
+    {
+      "id": "e4",
+      "description": "Cinta de seguridad cortada",
+      "location_id": "l2",
+      "points_to": "s3",
+      "directness": "direct"
+    },
+    {
+      "id": "e5",
+      "description": "Impresión de papel con texto extraño",
+      "location_id": "l2",
+      "points_to": "s1",
+      "directness": "direct"
+    }
+  ],
+  "solution": {
+    "culprit_id": "s1",
+    "method": "Robo y vandalismo",
+    "motive": "Llamó la atención a s1 por su alta habilidad en el software y su adicción al café.",
+    "timeline": [
+      {
+        "time": "18:15",
+        "event": "s1 llegó a su apartamento"
+      },
+      {
+        "time": "18:25",
+        "event": "s1 salió de su apartamento"
+      },
+      {
+        "time": "18:30",
+        "event": "Robo del chip de alta complejidad en la oficina de Tecnología de la Información"
+      },
+      {
+        "time": "18:30",
+        "event": "S1 cortó la cinta de seguridad"
+      },
+      {
+        "time": "18:35",
+        "event": "S1 llegó al depósito de computación"
+      },
+      {
+        "time": "18:35",
+        "event": "S1 robó el chip de alta complejidad"
+      }
+    ]
+  }
+}

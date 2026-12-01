@@ -1,0 +1,48 @@
+﻿2026-12-01 17:02:05  Launcher iniciado. PID 13160. Modelo qwen2.5:3b. Puerta de RAM 3.6 GB. Contexto 4096 (fijo en pilot.py).
+2026-12-01 17:02:05  Esperando a que cierre Claude Desktop (todos los procesos claude), maximo 5 minutos...
+2026-12-01 17:02:21    14 procesos claude activos; quedan 284 s de espera
+2026-12-01 17:02:38    14 procesos claude activos; quedan 268 s de espera
+2026-12-01 17:02:54    14 procesos claude activos; quedan 252 s de espera
+2026-12-01 17:02:58  Claude Desktop cerrado: no quedan procesos claude.
+2026-12-01 17:02:58  Esperando 30 s para estabilizar la memoria...
+2026-12-01 17:03:28  Ejecutando pilot.py --check (no carga modelos)...
+2026-12-01 17:03:28    | Python 3.13.3 | pydantic 2.12.5 | psutil 7.2.2
+2026-12-01 17:03:28    | Ollama 0.40.19 responde en 127.0.0.1:11434
+2026-12-01 17:03:28    |   modelo qwen2.5:3b: descargado
+2026-12-01 17:03:28    |   modelo qwen3:4b: descargado
+2026-12-01 17:03:28    |   modelos cargados ahora: ninguno
+2026-12-01 17:03:29    | RAM disponible: 3.66 GB de 7.69 GB | swap usado: 0.27 GB
+2026-12-01 17:03:29    |   puerta qwen2.5:3b: OK (requiere 3.6 GB; faltan 0.0 GB)
+2026-12-01 17:03:29    |   puerta qwen3:4b: INSUFICIENTE (requiere 4.5 GB; faltan 0.84 GB)
+2026-12-01 17:03:29    | Procesos con m�s memoria (no se cierra ninguno):
+2026-12-01 17:03:29    |   svchost.exe                              497 MB
+2026-12-01 17:03:29    |   MemCompression                           238 MB
+2026-12-01 17:03:29    |   MsMpEng.exe                              198 MB
+2026-12-01 17:03:29    |   msedgewebview2.exe                       173 MB
+2026-12-01 17:03:29    |   WindowsTerminal.exe                      137 MB
+2026-12-01 17:03:29    |   explorer.exe                             106 MB
+2026-12-01 17:03:29    |   powershell.exe                            91 MB
+2026-12-01 17:03:29    |   git.exe                                   60 MB
+2026-12-01 17:03:29    | Disco libre en C:: 81.7 GB | ollama CLI: s�
+2026-12-01 17:03:29    | Ning�n modelo se carg� durante esta comprobaci�n.
+2026-12-01 17:03:29  RAM disponible antes de cargar: 3.675 GB (minimo 3.6 GB)
+2026-12-01 17:03:29  Ejecutando pilot.py --model qwen2.5:3b ...
+2026-12-01 17:03:29    | 2026-12-01 17:03:29,957 INFO Puerta de memoria: {'ok': True, 'available_gb': 3.65, 'required_gb': 3.6, 'missing_gb': 0.0}
+2026-12-01 17:05:06    | 2026-12-01 17:05:05,992 INFO case_1 case intento 1 -> ok (95.7 s, 10.45 tok/s) 
+2026-12-01 17:06:59    | 2026-12-01 17:06:59,810 INFO case_2 case intento 1 -> ok (113.8 s, 9.35 tok/s) 
+2026-12-01 17:08:18    | 2026-12-01 17:08:18,763 INFO case_3 case intento 1 -> ok (78.9 s, 10.22 tok/s) 
+2026-12-01 17:08:28    | 2026-12-01 17:08:28,397 INFO P1 reply intento 1 -> ok (9.5 s, 11.66 tok/s) 
+2026-12-01 17:08:37    | 2026-12-01 17:08:37,283 INFO P2 reply intento 1 -> ok (8.9 s, 11.65 tok/s) 
+2026-12-01 17:08:47    | 2026-12-01 17:08:47,733 INFO P3 reply intento 1 -> ok (10.4 s, 11.55 tok/s) 
+2026-12-01 17:08:55    | 2026-12-01 17:08:55,989 INFO P4 reply intento 1 -> ok (8.2 s, 11.37 tok/s) 
+2026-12-01 17:09:00    | 2026-12-01 17:09:00,154 INFO P5 reply intento 1 -> ok (4.1 s, 11.66 tok/s) 
+2026-12-01 17:09:00    | 2026-12-01 17:09:00,164 INFO Descargando qwen2.5:3b y verificando...
+2026-12-01 17:09:00    | 2026-12-01 17:09:00,374 INFO Descarga: {'verified': True, 'steps': ['keep_alive=0']}
+2026-12-01 17:09:00    | 2026-12-01 17:09:00,398 INFO Veredicto: PENDIENTE (revisi�n manual o pruebas incompletas)
+2026-12-01 17:09:00    | 2026-12-01 17:09:00,398 INFO Resultados en: %USERPROFILE%\Documents\detective-ai-pilot\runs\20261201-170329_qwen2.5-3b
+2026-12-01 17:09:00  ----------------------------------------------------------------
+2026-12-01 17:09:00  ollama ps:
+NAME    ID    SIZE    PROCESSOR    CONTEXT    RUNNER    UNTIL
+2026-12-01 17:09:00  MODELO DESCARGADO (ollama ps): SI
+2026-12-01 17:09:00  ESTADO FINAL: COMPLETADO - pilot.py termino sin interrupcion. Revisar summary.md y review.md.
+2026-12-01 17:09:00  Log: %USERPROFILE%\Documents\detective-ai-pilot\runs\launcher_20261201-170205.log

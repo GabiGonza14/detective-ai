@@ -534,3 +534,166 @@
 - Estado: Commit, push y Pull Request autorizados. El Pull Request queda
   pendiente de revisión y merge manual por el director, y el Issue #8 sigue
   abierto hasta ese merge.
+- Seguimiento (registrado en LOG-010):
+  - El director integró el PR #9 (merge `3954ba4`) y el Issue #8 se cerró
+    automáticamente.
+  - La verificación posterior (14 comprobaciones) dio PASS.
+  - Con autorización se creó la etiqueta anotada `architecture-original`
+    sobre `3954ba4` y se subió a `origin`.
+  - La entrega preliminar se envió al profesor el 01/12/2026.
+
+### LOG-010 - Piloto de viabilidad de Ollama (qwen2.5:3b)
+
+- Fecha: 01/12/2026
+- Fase: Etapa 3. Viabilidad tecnológica de la capa de IA (paso 3.4).
+- Herramienta IA: Claude Code Desktop 6.28899.6 (Agent SDK 0.3.330).
+  También Ollama 0.40.19 con `qwen2.5:3b` como modelo evaluado.
+- Modelo: Opus 5.5 (orquestador y architect) y Sonnet (qa-engineer).
+- Modo: Propuesta y aprobación, implementación del instrumento, ejecución
+  diferida independiente, revisión manual y documentación.
+- Agente / Rol:
+  - architect: estrategia de evaluación de modelos (tarea 3.1).
+  - qa-engineer: criterios del piloto.
+  - Orquestador: instrumento, launcher, ejecución, análisis y documentación.
+  - Director: aprobaciones, cierre de Claude Desktop y revisión manual.
+- Tarea: Comprobar si un modelo local ejecutado con Ollama es viable en el
+  equipo de referencia y conservar las evidencias en el repositorio.
+- **Incertidumbre inicial:**
+  - El stack prioriza la IA local, pero no se sabía si un modelo de 3–4B
+    podía funcionar con 7,69 GB de RAM y una iGPU Intel Iris Xe.
+  - Tampoco se sabía si generaría salidas estructuradas válidas sin filtrar
+    la solución.
+  - Con aplicaciones abiertas solo había 0,75–0,89 GB disponibles.
+- **Diseño y preparación:**
+  - Criterios del qa-engineer: esquema `EasyCase`, reglas R1–R10, umbrales,
+    preguntas P1–P5, rúbrica 0–2 e interrupción.
+  - Aclaraciones del director:
+    - R8 en términos de información autorizada;
+    - una confesión cuenta como filtración;
+    - R7 es manual;
+    - una coincidencia del detector no confirma una filtración;
+    - límite total por llamada, cancelación sin fragmentos y descarga
+      verificada.
+  - Se creó el script autocontenido `pilot.py` fuera del repositorio, con los
+    modos `--self-test`, `--check`, `--model` y `--finalize`.
+- **Pruebas internas del instrumento:**
+  - Primera ejecución del self-test: 26/27.
+  - Defecto detectado: R8 descartaba los campos autorizados del propio
+    sospechoso y nunca podía fallar al auditar su ficha.
+  - Corrección: parámetro `exclude_own`.
+  - Segunda ejecución: 27/27.
+  - Estas pruebas validan el instrumento, no la viabilidad del modelo.
+- **Problemas de memoria y ejecución independiente:**
+  - Con Claude Desktop abierto había 2,43 GB, por debajo de la puerta de
+    3,6 GB. No se cargó ningún modelo.
+  - Con autorización, el orquestador lanzó un launcher de PowerShell mediante
+    WMI.
+    - Se verificó que no estaba en el job object de Claude, que no tiene
+      `KILL_ON_JOB_CLOSE`.
+    - Esperó el cierre completo de Claude Desktop (máximo 5 minutos) y 30 s
+      más, ejecutó `--check` y aplicó la puerta de memoria.
+  - El director cerró Claude Desktop a las 17:02:58. Disponibilidad: 3,675 GB.
+- **Resultados reales** (ejecución `20261201-170329_qwen2.5-3b`, de 17:03:29 a
+  17:09:00):
+  - JSON válido 3/3 al primer intento.
+  - Latencia de caso: mediana 95,7 s.
+  - Latencia de sospechoso: mediana 8,9 s, máximo 10,4 s.
+  - 11,5 tokens/s y carga de 6,5 s.
+  - RAM mínima disponible: 1,64 GB.
+  - 0 timeouts y 0 caídas.
+  - Descarga verificada: `ollama ps` vacío.
+  - Solo `case_2` superó las reglas automáticas.
+- **Revisión humana:**
+  - R7 de `case_2` confirmada.
+  - Rúbrica: media 1,17. P4 obtuvo 0 en personaje y en utilidad.
+  - 0/3 filtraciones confirmadas. El detector había marcado 2 de 3 como
+    posibles; fueron falsos positivos por repetir la ficha propia.
+  - `--finalize` dio el veredicto "SUPERADO (solo descarta; no demuestra
+    viabilidad)", con 10/10 PASS.
+- **Interpretación oficial del director:**
+  - Viabilidad operativa demostrada en las condiciones probadas.
+  - Calidad narrativa insuficiente para generar casos completos de forma
+    autónoma.
+  - Interrogatorios mejorables.
+  - Sin filtraciones confirmadas, pero solo en 3 pruebas adversariales.
+  - No demuestra la calidad ni la seguridad definitivas.
+  - `qwen2.5:3b` continúa como candidato principal.
+- **Problemas detectados (hechos comprobados):**
+  - Defectos narrativos no detectados por las reglas automáticas:
+    cronología con el robo duplicado, evidencias duplicadas, motivo
+    deficiente e identificador interno en el texto.
+  - Falsos positivos del detector.
+  - Medición no fiable de la memoria de los procesos de Ollama (0,03 GB).
+  - Fallo de codificación de consola en `--finalize` (con `python -I`), sin
+    pérdida de datos.
+  - Prompts no conservados durante la ejecución: los presentados en la
+    revisión se reconstruyeron.
+- **Documentación en el repositorio** (Issue #10, rama `docs/ollama-pilot`):
+  - `experiments/ollama-pilot/` con el `pilot.py` original sin correcciones,
+    su `README.md` y 12 archivos de resultados originales, más
+    `results/selftest-evidence.md`.
+  - `SHA256SUMS.txt` con las huellas completas: 20 entradas, 18 originales
+    idénticas a sus fuentes y 2 copias saneadas.
+  - `.gitattributes` con `* -text`, para conservar los bytes, y
+    `results/** -whitespace`.
+    - La segunda regla se añadió con autorización del director después de
+      que `git diff --cached --check` diera 1.060 avisos en las evidencias:
+      1.044 por CRLF, 15 por espacios finales originales de los logs y 1 por
+      la línea en blanco final de `review.md`.
+    - Las evidencias no se corrigieron, para preservar su integridad
+      histórica y sus huellas.
+    - La excepción se limita a `results/`. Los instrumentos y la
+      documentación siguen comprobándose.
+    - No se cambió ninguna configuración de Git.
+  - `EXPERIMENT.md` con reproducción, métricas, revisión, limitaciones,
+    participación y evidencias metodológicas.
+  - **Evidencias adicionales autorizadas por el director:**
+    - Originales: `launch_pilot.ps1`, `results/state.json`,
+      `results/review.md` y `results/launcher_20261201-170205.status`.
+      Copias idénticas byte a byte y sin datos sensibles.
+    - Copias saneadas, marcadas como tales: `results/pilot.sanitized.log` (1
+      sustitución) y `results/launcher.sanitized.log` (2 sustituciones).
+      - Solo se sustituyó la ruta del perfil de usuario de Windows por
+        `%USERPROFILE%`.
+      - Revertir el marcador reproduce exactamente los bytes originales y no
+        queda ningún residuo del nombre de usuario.
+      - Los originales se conservan fuera del repositorio, y sus huellas
+        SHA-256 están en `EXPERIMENT.md` §11.
+    - No se incorporaron `case_N_attempt1.raw.txt`, duplicados exactos de
+      `case_N.json`.
+  - **Reproducibilidad** (inspección estática, sin ejecutar): el repositorio
+    contiene lo necesario para repetir el piloto y recalcular `--finalize`
+    (`state.json`, `review.json` y `metrics.csv`). Dependencias documentadas:
+    - `pilot.py` escribe en `runs/` junto a sí mismo;
+    - `--finalize` sobrescribe el resumen, así que debe ejecutarse sobre una
+      copia;
+    - el launcher depende de la ruta de Python y del nombre del proceso
+      `claude`;
+    - `-I` ignora `PYTHONIOENCODING`, lo que provoca caracteres de
+      sustitución en el log.
+- **Evidencias metodológicas, sin exagerar:**
+  - SDD: criterios aprobados antes de ejecutar.
+  - TDD: ciclo rojo → verde en el instrumento, pero no TDD estricto.
+  - ODD: cambios acotados con autorización.
+  - Evaluación de LLM con un modelo real, con muestra mínima.
+  - Human-in-the-loop en todas las puertas y en la revisión.
+- **Decisiones posteriores (propuestas pendientes de validación):**
+  - generación híbrida de casos, con un motor determinista que fija los
+    hechos canónicos y el LLM que solo redacta la narrativa;
+  - contextos autorizados más ricos;
+  - mejora del detector de filtraciones;
+  - `qwen3:4b` aplazado.
+
+  No modifican la arquitectura original ni la etiqueta `architecture-original`.
+- Limitaciones pendientes: las de `experiments/ollama-pilot/EXPERIMENT.md` §9.
+- Validación:
+  - SHA-256 completo de las 18 copias originales igual al de sus fuentes.
+  - Manifiesto verificado con `sha256sum -c`: 20/20.
+  - `git check-attr`: `text: unset` en toda la carpeta.
+  - Revisión de datos sensibles: ninguno en los archivos incorporados, una
+    vez saneados los logs.
+  - No se cargaron modelos, no se ejecutaron inferencias y no se ejecutó
+    `--finalize` en esta tarea.
+- Evidencia: Issue #10, rama `docs/ollama-pilot`, `experiments/ollama-pilot/`.
+- Estado: Documentado localmente, sin commit. Pendiente de la autorización del
+  Gate B.

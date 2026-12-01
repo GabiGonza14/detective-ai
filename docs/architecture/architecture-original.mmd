@@ -1,0 +1,99 @@
+---
+title: "Arquitectura propuesta (original) — 2 de diciembre de 2026"
+config:
+  theme: neutral
+  flowchart:
+    nodeSpacing: 30
+    rankSpacing: 45
+---
+flowchart LR
+    subgraph DEV["A. Entorno de desarrollo"]
+        DIR["Director humano<br/>decide y aprueba"]
+        CC["Claude Code<br/>orquestador · CLAUDE.md y Skills"]
+        SUB["Subagentes de desarrollo<br/>product-owner · architect · developer<br/>qa-engineer · reviewer"]
+        ART["docs/specs, pruebas y GitHub<br/>Pytest · Vitest · Playwright"]
+    end
+
+    subgraph RUN["B. Entorno de ejecución local"]
+        USR["Jugador<br/>navegador web"]
+        SPA["React + TypeScript + Vite<br/>sin solución en partida"]
+
+        subgraph BACK["Backend FastAPI + Pydantic"]
+            API["API REST FastAPI<br/>validación de entrada"]
+
+            subgraph ENGINE["Motor del juego - dominio determinista"]
+                ORQ["Orquestador de partida<br/>orquestación propia"]
+                RULES["Reglas y validaciones<br/>nivel, pistas, esquema<br/>coherencia determinista"]
+                CTX["Memoria contextual<br/>contexto autorizado<br/>control de fugas"]
+                REPO["Repositorio<br/>solución inmutable"]
+                FALLBK["Imágenes predeterminadas<br/>fallback"]
+            end
+
+            AGT["Agentes del videojuego<br/>Generador de casos · Sospechoso ×N<br/>Evaluador de acusación · Pistas · Imágenes"]
+            ADP["Capa de IA<br/>puerto y cliente MCP"]
+        end
+
+        subgraph MCP["Servidor MCP detective-ai-gateway"]
+            TOOLS["Herramientas, no agentes<br/>case_generate · suspect_reply · hint_generate<br/>accusation_feedback · image_generate"]
+        end
+
+        subgraph GEN["Generación local"]
+            OLL["Ollama<br/>LLM local, modelo por validar"]
+            IMGGEN["Imágenes locales RF13<br/>VIABILIDAD PENDIENTE"]
+        end
+
+        subgraph DB["Persistencia SQLite"]
+            DB_PUB["Partida y conversaciones<br/>aisladas por sospechoso"]
+            DB_SOL["Solución y contexto privado<br/>tablas separadas<br/>restricción en el backend"]
+        end
+    end
+
+    DIR -->|"aprueba"| CC
+    CC -->|"delega"| SUB
+    CC -->|"pruebas y Git"| ART
+    SUB -.->|"construyen y verifican"| ORQ
+
+    USR -->|"acciones"| SPA
+    SPA -->|"JSON sin solución"| API
+    API <--> ORQ
+    ORQ -->|"coordina"| AGT
+    RULES <-->|"valida salidas"| AGT
+    CTX -->|"contexto autorizado"| AGT
+    REPO -.->|"solución tras acusación"| AGT
+    FALLBK -.->|"si falla RF13"| AGT
+    REPO -->|"estado"| DB_PUB
+    REPO -->|"acceso restringido"| DB_SOL
+    AGT -->|"solicitudes"| ADP
+    ADP -->|"stdio"| TOOLS
+    TOOLS -->|"texto"| OLL
+    TOOLS -.->|"imágenes"| IMGGEN
+
+    classDef dev fill:#eef2f7,stroke:#64748b,color:#0f172a
+    classDef ui fill:#dbeafe,stroke:#3b82f6,color:#0f172a
+    classDef engine fill:#dcfce7,stroke:#16a34a,color:#052e16
+    classDef gameAgent fill:#ffedd5,stroke:#ea580c,color:#431407
+    classDef mcpTool fill:#ccfbf1,stroke:#0d9488,color:#042f2e
+    classDef provider fill:#ede9fe,stroke:#7c3aed,color:#2e1065
+    classDef data fill:#fef9c3,stroke:#ca8a04,color:#422006
+    classDef restricted fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#450a0a
+    classDef pending fill:#fffbeb,stroke:#d97706,stroke-width:2px,stroke-dasharray:6 4,color:#451a03
+    classDef fallback fill:#f9fafb,stroke:#9ca3af,stroke-dasharray:3 3,color:#1f2937
+
+    class DIR,CC,SUB,ART dev
+    class USR,SPA,API ui
+    class ORQ,RULES,CTX,REPO engine
+    class AGT gameAgent
+    class TOOLS mcpTool
+    class ADP,OLL provider
+    class DB_PUB data
+    class DB_SOL restricted
+    class IMGGEN pending
+    class FALLBK fallback
+
+    style DEV fill:#fafafa,stroke:#94a3b8
+    style RUN fill:#ffffff,stroke:#94a3b8
+    style BACK fill:#f8fafc,stroke:#64748b
+    style ENGINE fill:#f0fdf4,stroke:#16a34a
+    style MCP fill:#f0fdfa,stroke:#0d9488
+    style GEN fill:#faf5ff,stroke:#7c3aed
+    style DB fill:#fefce8,stroke:#ca8a04

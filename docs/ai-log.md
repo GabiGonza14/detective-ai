@@ -358,3 +358,179 @@
   el push y el Pull Request si las validaciones pasaban, y pasaron. El Pull
   Request queda pendiente de revisión y merge por el director, y el Issue #6
   sigue abierto hasta ese merge.
+- Seguimiento (registrado en LOG-009): el director integró el PR #7 y el
+  Issue #6 se cerró automáticamente. La verificación final del entorno
+  (13 comprobaciones) dio PASS en `main` (`b38bee7`).
+
+### LOG-009 - Viabilidad tecnológica y entrega preliminar (Outcome y arquitectura original)
+
+- Fecha: 01/12/2026
+- Fase: Etapa 3, diseño del videojuego: viabilidad tecnológica (tarea 3.1),
+  preparación del piloto de Ollama y entrega preliminar.
+- Herramienta IA: Claude Code Desktop 6.28899.6 (Agent SDK 0.3.330).
+- Modelo: Opus 5.5 (orquestador, architect y reviewer) y Sonnet
+  (product-owner y qa-engineer).
+- Modo: Análisis y propuesta; después, elaboración de documentos autorizada
+  (Gate A).
+- Agente / Rol:
+  - Orquestador: coordinación, comprobaciones de solo lectura, revisión,
+    correcciones y registro.
+  - architect: análisis de viabilidad y arquitectura original.
+  - qa-engineer: criterios del piloto de Ollama.
+  - product-owner: revisión y redacción del Outcome.
+  - reviewer: revisión de los documentos.
+- Tarea: Analizar la viabilidad tecnológica, proponer el piloto de Ollama y
+  preparar la entrega preliminar del 2 de diciembre: Outcome en Markdown y
+  arquitectura original.
+- Resultado:
+  - **Análisis de viabilidad (architect).** Propuso el stack, comparó
+    alternativas, analizó MCP, RAG y LangGraph, y propuso la evaluación de
+    modelos, las opciones de RF13 y los riesgos. No escribió archivos.
+  - **Decisiones del director sobre el stack.**
+    - Aprobado provisionalmente: React + TypeScript + Vite, FastAPI +
+      Pydantic, SQLite, Ollama, orquestación propia, MCP con el SDK de Python
+      (stdio), memoria contextual estructurada, Pytest, Vitest y Playwright.
+    - Sin PostgreSQL, LangGraph, RAG, n8n ni Docker en ejecución.
+  - **Piloto de Ollama (qa-engineer y orquestador).**
+    - Se propusieron el esquema, las reglas R1–R10, los umbrales, las
+      preguntas P1–P5, la rúbrica y los criterios de interrupción.
+    - El director lo aprobó provisionalmente y lo aplazó.
+    - El piloto empezará con qwen2.5:3b.
+    - Se reformuló R8 en términos de información autorizada.
+    - Una confesión que revele la solución antes de la acusación cuenta como
+      filtración.
+  - **Entrega preliminar.** Se creó el Issue #8 y la rama
+    `docs/preliminary-delivery`. Se crearon:
+    - `docs/deliverables/preliminary/outcome.md` (product-owner);
+    - `docs/architecture/architecture-original.mmd` (architect);
+    - `docs/architecture/architecture-original.md` (architect).
+  - `docs/outcome.md` quedó intacto.
+- Problemas detectados (hechos comprobados):
+  - **Memoria insuficiente.** La RAM disponible medida fue de 0,75 a 0,89 GB
+    de 7,69 GB, con la memoria al 90 %. No alcanza para cargar ningún modelo.
+    Se identificaron los procesos que más consumen y no se cerró ninguno.
+  - **Guía oficial.** El PDF no menciona la fecha del 2 de diciembre ni los
+    formatos. Indica que el planteamiento y el diagrama se envían
+    previamente al profesor. Los requisitos de la entrega preliminar los
+    comunicó el director.
+  - **Afirmación incorrecta del architect.** Sostuvo que el servidor MCP solo
+    conoce la solución durante la evaluación. El director la corrigió: la
+    generación también la maneja y el aislamiento se aplica por operación.
+  - **Primera salida del diagrama.** El Mermaid de la primera propuesta llegó
+    con entidades HTML (`&lt;`, `&gt;`). El orquestador las corrigió.
+  - **Revisión del reviewer: "Aprobable con cambios".** Sin hallazgos
+    críticos, con dos importantes:
+    - enlaces a imágenes aún no exportadas, descritas como si ya existieran;
+    - el control de fugas no definía de dónde obtiene los datos protegidos.
+
+    Además señaló 6 hallazgos menores: coherencia con los hechos canónicos,
+    ubicación del contexto privado, una celda ambigua, dos frases del Outcome
+    y la discrepancia con CLAUDE.md.
+  - **Corrección.** El orquestador corrigió los dos hallazgos importantes y
+    cinco de los menores en los documentos.
+  - **Discrepancia con CLAUDE.md.** CLAUDE.md §3.B listaba el Validador de
+    coherencia como agente del juego, y §11 decía que el stack no estaba
+    definido. Esto contradecía la arquitectura original. Se resolvió más
+    tarde, con autorización (ver "Rediseño del diagrama y correcciones").
+- Intervención humana:
+  - El director aprobó el stack de forma provisional, con aclaraciones de
+    arquitectura, y el orden de los slices S1–S5.
+  - Decidió el contenido del Outcome y el usuario objetivo.
+  - Pidió correcciones al diagrama.
+  - Eligió la exportación manual con Mermaid Live Editor, sin mermaid-cli.
+  - Autorizó el Gate A: Issue, etiqueta, rama y documentos.
+- Validación:
+  - El `.mmd` coincide línea a línea con el bloque Mermaid del `.md`.
+  - Las frases señaladas fueron corregidas.
+  - `docs/outcome.md` no cambió.
+  - **No verificado:** el renderizado real del diagrama, porque no hay
+    renderizador local. Se comprobará al exportarlo en Mermaid Live Editor.
+  - No se ejecutaron benchmarks ni se cargaron modelos. No hay pruebas
+    automatizadas porque no existe código.
+- Rediseño del diagrama y correcciones:
+  - **Renderizado del diagrama de 35 nodos (hecho comprobado por el
+    director).** Se renderizó correctamente en Mermaid Live Editor, pero tenía
+    problemas visuales: era demasiado vertical, con conexiones largas,
+    espacio desaprovechado y demasiado detalle para un diagrama de alto nivel.
+  - **Rediseño autorizado.** El director pidió 14 requisitos: distribución
+    horizontal, unos 15–20 nodos, separar desarrollo y ejecución, agrupar los
+    cinco subagentes, agrupar el motor del juego, mantener la distinción entre
+    agentes y herramientas MCP, la protección de la solución y RF13 pendiente,
+    reducir los cruces, usar etiquetas breves y fondo claro.
+  - **Primera invocación del architect, interrumpida.** El director pidió
+    detenerla y el orquestador la canceló. Se verificó que no había
+    modificado ningún archivo.
+  - **Segunda invocación del architect.**
+    - Nuevo diagrama: `flowchart LR`, tema `neutral`, 19 nodos y 18 aristas.
+    - El `.mmd` y el bloque del `.md` coinciden línea a línea.
+    - Se actualizó la leyenda.
+    - Las restricciones por herramienta y la consulta interna del control de
+      fugas pasan a documentarse solo en el `.md`, secciones 6 y 7.
+  - **Ajuste del orquestador.** En la tabla de capas del `.md`, la validación
+    de esquema pasa a la capa de dominio (Motor del juego), conforme al
+    requisito del director.
+  - **CLAUDE.md, corregido con autorización.**
+    - §3.B: el validador de coherencia sale de la tabla de agentes del juego.
+      Se aclara que es un componente determinista y que las herramientas MCP
+      no son agentes.
+    - §11: el stack figura como seleccionado provisionalmente y pendiente de
+      validación experimental, con las exclusiones aprobadas.
+  - **Aprobación visual (hecho comprobado por el director).** El diagrama de
+    19 nodos se renderiza correctamente en Mermaid Live Editor. El director
+    aprobó su estructura horizontal y no requiere más rediseño.
+- Revisión final del Outcome y de las imágenes:
+  - **Codificación.** `docs/deliverables/preliminary/outcome.md` es UTF-8
+    válido, sin BOM y con finales de línea LF.
+    - Los caracteres incorrectos que vio el director se deben a que
+      PowerShell 5.1 interpreta los archivos sin BOM con la codificación ANSI.
+    - El archivo no se modificó por este motivo.
+  - **Correcciones del director (aplicadas literalmente).** Se sustituyeron
+    tres textos:
+    - el párrafo de "Aplicación de IA generativa";
+    - la introducción de "Enfoque multiagente";
+    - el "Criterio de éxito observable", que ahora incluye formular hipótesis
+      y evaluar conclusiones y razonamiento.
+
+    El resto del Outcome no cambió.
+  - **Imágenes exportadas por el director** desde Mermaid Live Editor:
+    - `architecture-original.png`: 7982×2420 px, firma PNG válida.
+    - `architecture-original.svg`: XML bien formado, 19 nodos y los textos
+      clave del diagrama aprobado.
+  - **Coherencia entre CLAUDE.md, el Outcome y la arquitectura original.**
+    Coinciden en:
+    - el validador determinista;
+    - los cinco agentes del juego;
+    - las herramientas MCP como no agentes;
+    - la solución no expuesta antes de la acusación;
+    - el contexto autorizado;
+    - RF13 con viabilidad pendiente y fallback;
+    - la IA local.
+
+    Observaciones:
+    - CLAUDE.md §5 sigue diciendo que el diseño de MCP está "pendiente de
+      aprobación", aunque el gateway y stdio ya están aprobados
+      provisionalmente. No se modificó, porque no estaba autorizado.
+    - El criterio de éxito del Outcome amplía la redacción del de
+      `docs/scope.md` con elementos ya presentes en `docs/outcome.md`
+      (hipótesis y razonamiento). `scope.md` no cambió.
+- Correcciones finales autorizadas por el director antes del commit:
+  - CLAUDE.md §5 indica que el diseño del gateway MCP `detective-ai-gateway`
+    y el transporte stdio están aprobados provisionalmente, pendientes de
+    validación experimental. Esto resuelve la observación de coherencia.
+  - En "Solución propuesta" del Outcome, "los sospechosos se interrogarán
+    mediante chat de texto" pasa a "el jugador podrá interrogar a los
+    sospechosos mediante chat de texto".
+  - En `architecture-original.md`, la nota de imágenes "pendientes de
+    exportar" se actualizó a "exportadas por el director", porque ya existen.
+- Limitaciones pendientes:
+  - Piloto de Ollama aplazado y condicionado a liberar RAM.
+  - Viabilidad de RF13 pendiente.
+- Evidencia: Issue #8, rama `docs/preliminary-delivery`,
+  `docs/deliverables/preliminary/` (outcome, PNG, SVG), `docs/architecture/`,
+  `CLAUDE.md`.
+- Aprobación humana: el director aprobó la entrega preliminar y la
+  verificación, y autorizó el Gate B: commit, push y Pull Request de los siete
+  archivos, sin merge y sin crear la etiqueta `architecture-original`.
+- Estado: Commit, push y Pull Request autorizados. El Pull Request queda
+  pendiente de revisión y merge manual por el director, y el Issue #8 sigue
+  abierto hasta ese merge.

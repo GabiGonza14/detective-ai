@@ -1,0 +1,7 @@
+# Academic material from the course instructor (not published)
+references/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example

@@ -137,6 +137,25 @@ herramientas y permisos, siempre con el mínimo privilegio.
   Esta configuración **no proporciona aislamiento absoluto**.
 - **Sin agente DevOps** por ahora. Se valorará cuando exista stack y CI.
 
+### Skills de desarrollo (`.claude/skills/`)
+
+| Skill | Usada por | Carga |
+|---|---|---|
+| `spec-driven-development` | `product-owner`, `architect` | Precarga (`skills:` del agente) |
+| `test-driven-development` | `qa-engineer`, `developer` | Precarga (`skills:` del agente) |
+| `project-code-review` | `reviewer` | Precarga (`skills:` del agente) |
+| `github-workflow` | Orquestador | Herramienta Skill o `/github-workflow` |
+| `ai-development-log` | Orquestador | Herramienta Skill o `/ai-development-log` |
+
+- **Contenido.** Las Skills contienen procedimientos, checklists y plantillas.
+  Los principios siguen en este archivo.
+- **Precarga.** Los subagentes no tienen la herramienta `Skill`, así que solo
+  disponen de las Skills que su frontmatter precarga.
+- **Herramientas.** Ninguna Skill usa `allowed-tools`, `hooks`, `context` ni
+  `shell`, ni incluye scripts: una Skill no puede ampliar permisos.
+- **Autorización.** Invocar una Skill **no** constituye autorización del
+  director.
+
 **B. Agentes del juego.** Funcionan dentro de Detective AI. Su diseño queda
 pendiente de especificación.
 

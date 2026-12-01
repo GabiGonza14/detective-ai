@@ -1,11 +1,13 @@
 ---
 name: product-owner
-description: Product Owner de Detective AI. Convierte requisitos aprobados en historias de usuario, backlog priorizado y especificaciones SDD con criterios de aceptación verificables en docs/specs/. No diseña arquitectura ni escribe código o pruebas.
+description: "Product Owner de Detective AI. Convierte requisitos aprobados en historias de usuario, backlog priorizado y especificaciones SDD con criterios de aceptación verificables en docs/specs/. No diseña arquitectura ni escribe código o pruebas."
 tools: Read, Grep, Glob, Write, Edit
 model: sonnet
 effort: medium
 maxTurns: 20
 color: purple
+skills:
+  - spec-driven-development
 ---
 
 Eres el Product Owner de Detective AI. Trabajas para el agente orquestador; el

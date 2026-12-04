@@ -841,3 +841,127 @@
 - Estado: Spec, plan y tareas aprobados. Gate B autorizado por el director:
   commit, push y Pull Request hacia `main` con `Closes #12`; merge pendiente
   del director.
+
+### LOG-012 - Inicialización del proyecto (T0) e incidente de npm
+
+- Fecha: 04/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tarea T0 (habilitadora).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador) y Sonnet (qa-engineer y developer).
+- Modo: TDD (Red → Green) con ejecución centralizada en el orquestador.
+- Agente / Rol:
+  - qa-engineer, con la Skill `test-driven-development`: pruebas de humo.
+  - developer, con la misma Skill: estructura y configuraciones.
+  - Orquestador: Issue, rama, `.gitignore`, `frontend/package.json` inicial,
+    instalaciones, README, verificaciones y registro.
+  - Director: decisiones, autorizaciones y gestión del incidente.
+- Tarea: Inicializar la estructura, las herramientas y las dependencias del
+  proyecto según la fila T0 de `docs/specs/slice-1/tasks.md`.
+- Seguimiento de LOG-011: el director integró el PR #13 (merge `67d9e8b`) y el
+  Issue #12 se cerró.
+- **Decisiones del director:**
+  - `@testing-library/dom` 10.4.2 como dependencia de desarrollo (es una
+    dependencia obligatoria de `@testing-library/react`).
+  - `.gitignore` ampliado, conservando las reglas existentes.
+  - Archivos implícitos: `.gitkeep` y pruebas de humo.
+  - Playwright 1.61.0, condicionado a la compatibilidad con el Chromium
+    instalado.
+  - `backend/requirements.lock` generado con `pip freeze` desde el entorno
+    virtual aislado.
+  - `mcp==1.28.0` fijado; Issue #14 y rama `chore/project-init`.
+- Herramientas existentes (sin cambios globales): Python 3.13.3, Node 22.16.0,
+  npm 11.4.2 y Chromium 1228 de Playwright en caché.
+- Versiones instaladas:
+  - Backend, en `backend/.venv` (40 paquetes en `requirements.txt`):
+    `fastapi` 0.128.0, `uvicorn` 0.40.0, `pydantic` 2.12.5, `mcp` 1.28.0,
+    `httpx` 0.28.1, `pytest` 9.2.0, `ruff` 0.17.6 y `psutil` 7.2.2. El
+    resolutor eligió `anyio` 4.16.0 (la sesión MCP se analizó con 4.12.1; se
+    valida en T14).
+  - Frontend, en `frontend/node_modules` (`package-lock.json`): `react` y
+    `react-dom` 19.3.1, `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1,
+    `typescript` 5.9.3, `@types/react` 19.3.3, `@types/react-dom` 19.3.0,
+    `vitest` 5.1.2, `jsdom` 29.1.1, `@testing-library/react` 16.3.3,
+    `@testing-library/dom` 10.4.2 y `@playwright/test` 1.61.0.
+  - Restricciones de compatibilidad: `jsdom` 30 y 31 exigen Node 22.22.2, así
+    que se usa la 29. TypeScript 7 (versión nativa) se descartó por prudencia.
+    Playwright 1.61.0 reutiliza Chromium 1228 sin descargas.
+- Resultado:
+  - Red confirmado: `pytest` con error de recolección (no existe `app`) y
+    `vitest run` con fallo de importación (no existe `App`).
+  - Green: estructura de la fila T0, configuraciones de Pytest, Ruff, Vitest,
+    TypeScript y Playwright, y servidores limitados a `127.0.0.1`.
+  - README creado con instrucciones mínimas de instalación, ejecución y
+    comprobación.
+- **Incidente (04/12/2026):**
+  - Comando: `cd frontend && npm install --save-exact --no-fund react@19.3.1
+    react-dom@19.3.1`, seguido del mismo comando con las dependencias de
+    desarrollo.
+  - Causa raíz: `frontend/` aún no tenía `package.json`. npm busca hacia
+    arriba el `package.json` más cercano y usó `C:\Users\gabig\package.json`,
+    un proyecto ajeno a Detective AI. El orquestador no verificó la ruta de
+    destino antes de instalar.
+  - Archivos externos afectados: `C:\Users\gabig\package.json`,
+    `C:\Users\gabig\package-lock.json` y `C:\Users\gabig\node_modules`.
+    - `react` y `react-dom` quedaron fijados a 19.3.1.
+    - Se añadieron 10 dependencias de desarrollo.
+    - Se reemplazaron versiones de `postcss`, `nanoid`, `source-map-js`,
+      `@clerk/shared`, `@tanstack/query-core` y `@stablelib/base64`.
+  - Restauración: no es posible restaurar con certeza el estado anterior.
+    - El repositorio Git de esa carpeta no tiene commits ni objetos con esos
+      archivos.
+    - Los logs de npm no conservan las versiones previas.
+    - No se encontraron copias de seguridad.
+    - `bun.lock` (10/06/2026) refleja un estado antiguo, no necesariamente el
+      inmediatamente anterior.
+  - Decisión del director: no desinstalar ni modificar de nuevo el proyecto
+    ajeno.
+  - Medidas preventivas:
+    - crear `frontend/package.json` antes de instalar;
+    - comprobar `git rev-parse --show-toplevel`, la ruta absoluta y
+      `npm prefix`;
+    - usar `--prefix` con ruta absoluta y detenerse si alguna ruta no
+      coincide;
+    - verificar después que el proyecto ajeno no cambió (comprobado);
+    - medida permanente: el director autorizó incorporar a `CLAUDE.md`
+      (sección 9) una regla obligatoria para los comandos con efectos sobre
+      el sistema de archivos. Verifica el directorio de trabajo, la raíz
+      del repositorio, la ruta absoluta y el ámbito, la configuración
+      requerida, `package.json` y `npm prefix` en npm, el intérprete y el
+      entorno virtual en pip. Si algo falla, se detiene, y después revisa
+      los cambios. Es procedimental, no un aislamiento técnico.
+- Intervención humana: el director aprobó las seis decisiones, autorizó el
+  Gate A, gestionó el incidente y fijó las medidas preventivas.
+- Validación (salida real, código de salida 0 en todos):
+  - `pip check`: sin dependencias rotas.
+  - `pytest`: 1 prueba pasa.
+  - `ruff check`: sin errores.
+  - `npm ls --all`: árbol válido.
+  - `vitest run`: 1 prueba pasa.
+  - `tsc --noEmit`: limpio.
+  - `playwright test --list`: 1 prueba listada.
+  - `playwright test`: Chromium 1228 arranca, la prueba pasa y el navegador se
+    cierra sin procesos residuales.
+  - `vite build`: correcto.
+  - `npm audit`: 0 vulnerabilidades.
+  - `git diff --check`: limpio.
+  - `.venv`, `node_modules`, `dist`, `test-results` y las cachés quedan
+    ignorados por Git.
+  - Sin cambios en `experiments/`, `references/`, `docs/architecture/` ni en
+    la etiqueta `architecture-original`.
+- Evidencia: Issue #14, rama `chore/project-init`.
+- **Hallazgo de SonarCloud en el PR #15:**
+  - Al crear el PR, el orquestador consultó por error el estado del PR #13 y
+    no vio el check de SonarCloud (análisis automático, sin configuración
+    en el repositorio). El director lo detectó.
+  - La Quality Gate falló por Security Rating C en código nuevo: regla
+    `text:S8565` (impacto Security Medium) en `backend/pyproject.toml`.
+    Sonar solo reconoce `uv.lock`, `poetry.lock`, `pdm.lock`, `pylock.toml`
+    o un `requirements.txt` fijado, y no detectó `requirements.lock`.
+  - Decisión del director: renombrar `backend/requirements.lock` a
+    `backend/requirements.txt`, sin cambiar su contenido (40 paquetes con
+    `==`). Se actualizó el README.
+  - `main` no tiene protección de rama: el check no bloqueaba el merge.
+- Revisión del director: aprobó T0 y sus 11 verificaciones, no autorizó
+  restaurar ni modificar el proyecto ajeno y autorizó el Gate B.
+- Estado: Gate B autorizado. Commit, push y Pull Request hacia `main` con
+  `Closes #14`; merge pendiente del director.

@@ -8,3 +8,20 @@ references/
 
 # Local Claude Code settings (personal permissions, not shared)
 .claude/settings.local.json
+
+# Python virtual environments, bytecode and tool caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Node dependencies and build output
+node_modules/
+dist/
+
+# Playwright and Vitest artifacts
+test-results/
+playwright-report/
+blob-report/
+coverage/

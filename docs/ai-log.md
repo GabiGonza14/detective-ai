@@ -697,3 +697,147 @@
 - Evidencia: Issue #10, rama `docs/ollama-pilot`, `experiments/ollama-pilot/`.
 - Estado: Documentado localmente, sin commit. Pendiente de la autorización del
   Gate B.
+- Seguimiento (registrado en LOG-011):
+  - El director autorizó el Gate B. Commit `e7d321d`; el PR #11 se integró
+    (merge `e21428e`) y el Issue #10 se cerró automáticamente.
+  - Las 15 comprobaciones finales dieron PASS.
+
+### LOG-011 - Especificación y diseño del Slice 1 (generación híbrida de casos)
+
+- Fecha: 03/12/2026
+- Fase: Etapa 3. Desarrollo funcional, S1-T01 (Specify, Clarify, Plan y
+  Tasks).
+- Herramienta IA: Claude Code Desktop 6.28899.6.
+- Modelo: Opus 5.5 (orquestador y architect) y Sonnet (product-owner).
+- Modo: Propuesta, revisión del director, puerta de calidad SDD y
+  documentación (Gate A).
+- Agente / Rol:
+  - product-owner, con la Skill `spec-driven-development`: especificación.
+  - architect, con la misma Skill: diseño técnico y tareas.
+  - Orquestador: coordinación, revisión, Issue, rama y registro, con la Skill
+    `github-workflow`.
+  - Director: decisiones y autorizaciones.
+- Tarea: Especificar y diseñar el Slice 1 (RF01, RF02, RF03, RF06 y RF12,
+  solo nivel fácil) mediante SDD, con generación híbrida de casos.
+- Resultado:
+  - **Primera ronda (sin escribir archivos):**
+    - el product-owner propuso HU, requisitos, reglas, AC y 14 preguntas,
+      8 de ellas críticas;
+    - el architect propuso el diseño técnico y planteó la pregunta crítica
+      P-15.
+  - **Puerta SDD con las decisiones del director:** ambigüedades críticas = 0.
+    Quedan 4 preguntas no críticas (Q-1 a Q-4) con su regla por defecto
+    marcada PROPUESTA.
+  - **Gate A:** Issue #12 y rama `docs/slice-1-spec`.
+  - **Documentos creados:**
+    - `docs/specs/slice-1/spec.md` (product-owner): R-1 a R-20, BR-1 a
+      BR-12, NFR-1 a NFR-9 y AC-1 a AC-32.
+    - `docs/specs/slice-1/plan.md` (architect): motor determinista,
+      inmutabilidad profunda, `case_narrate`, validadores, SQLite con triggers
+      limitados, API, IA, recuperación, pruebas, validación experimental con
+      rúbrica y evolución arquitectónica.
+    - `docs/specs/slice-1/tasks.md` (architect): T0 a T17 y la matriz AC→T,
+      con 32/32 AC cubiertos.
+- **Decisiones del director:**
+  - P-1: inspeccionar un lugar revela sus evidencias.
+  - P-2: el sospechoso tiene como datos públicos nombre, rol y descripción;
+    la coartada es privada.
+  - P-3: 5 evidencias, 3/1/1, que permiten deducir sin declarar.
+    `points_to`, `culprit_id` y la clasificación son privados.
+  - P-4: plazo total de 300 s, máximo 2 reintentos y mediana objetivo de
+    180 s.
+  - P-5: un solo culpable.
+  - P-6: `case_generate` pasa a `case_narrate`, como evolución, sin tocar la
+    arquitectura original.
+  - P-7: fallback por plantillas desactivado y nunca presentado como LLM.
+  - P-8: validación léxica, sin garantía semántica, más evaluación humana.
+  - P-9 a P-14: según la recomendación del architect.
+  - P-15: el culpable cooperativo mantiene una versión falsa verificable.
+  - Técnicas: `httpx` dentro del gateway; POST síncrono sin bloquear el event
+    loop; sin colas; triggers limitados; inmutabilidad anidada; víctima
+    pública; sin autenticación; tarea T0; no afirmar volúmenes de casos sin
+    medirlos; fixtures del piloto intactos.
+  - Umbrales experimentales aprobados provisionalmente.
+- **Problemas detectados:**
+  - El architect elaboró la primera propuesta con preguntas críticas
+    abiertas, por instrucción del director. El director lo reconoció y
+    ordenó repetir la puerta SDD.
+  - **Discrepancias entre el plan y la spec, pendientes de decisión:**
+    - estado de la spec ("En revisión") frente a la plantilla del plan, que
+      exige "Aprobada";
+    - interpretación de "Fallo del validador" (hechos, sin reintento);
+    - título y hora del hallazgo no incluidos en BR-4;
+    - descripción pública de los lugares no incluida en BR-4;
+    - T0 y T17 no cubren AC, porque son tareas habilitadoras.
+  - Hay dos PDF ajenos al proyecto, sin seguimiento, en
+    `docs/deliverables/preliminary/`. No se abrieron, movieron ni
+    incorporaron. Se excluyen preparando los archivos solo por ruta
+    explícita.
+- Intervención humana: el director respondió las preguntas P-1 a P-15, tomó
+  las decisiones técnicas y autorizó el Gate A.
+- Validación:
+  - Lectura completa de `spec.md`, `plan.md` y `tasks.md` por el
+    orquestador.
+  - Matriz AC→T: 32/32.
+  - Ningún cambio en la arquitectura original ni en la etiqueta.
+  - Sin código, dependencias, modelos ni inferencias.
+- Limitaciones pendientes: la generación híbrida sigue pendiente de validación
+  experimental (T15–T16). Las decisiones del plan marcadas PROPUESTA (D6 a
+  D15, que incluyen Q-1 a Q-4 y las dependencias de T0) requieren aprobación.
+- Revisión del director (03/12/2026) y consolidación:
+  - **Decisiones aprobadas:** D6 (4 lugares, distribución 2/1/1/1), D8
+    (configuración experimental inicial), D9, D10, D12, D13 y D15 (media
+    ≥ 1,5 y ningún 0 en C1 ni C4). D11: selección de dependencias aprobada,
+    **instalación no autorizada todavía**.
+  - **Discrepancias resueltas en la spec** (product-owner, nueva invocación
+    tras la restauración de la conversación):
+    - R-21 y R-22: el fallo de hechos canónicos se detiene sin reintento; el
+      fallo narrativo se reintenta dentro de 300 s y 3 intentos.
+    - BR-13: 4 lugares y 5 evidencias.
+    - BR-14: clasificación de las comprobaciones.
+    - Título, hora del hallazgo y descripción pública de los lugares son
+      públicos (BR-4, R-8, AC-33, AC-34). La hora real del robo es privada.
+    - AC-35 a AC-37.
+    - El orquestador corrigió BR-14 (las comprobaciones c y d pertenecen a los
+      hechos; c, e y j se aplican también a los textos base) y precisó AC-33
+      (las horas de las evidencias descubiertas pueden permitir deducir la
+      hora del robo).
+  - **D7, resuelta por el architect** con lectura del SDK MCP 1.28.0
+    instalado, sin ejecutar nada:
+    - Sesión MCP persistente gestionada por una tarea propia creada en el
+      lifespan.
+    - Motivo de esa tarea propia: anyio no permite cerrar los grupos de
+      tareas de `stdio_client` ni de `BaseSession` desde otra tarea.
+    - El SDK no envía `CancelledNotification` al cancelar, así que tras un
+      timeout la sesión se recicla antes de liberar el lock.
+    - Su rendimiento queda pendiente de verificación experimental en T14 y
+      T15.
+  - **Concurrencia:** lock de proceso con 409, sesión única, reciclado antes
+    de liberar el lock y 1 worker (plan §2.1).
+  - **T0 y T17:** criterios de finalización verificables, sin requisitos
+    funcionales artificiales.
+  - **Trazabilidad:** matriz AC→T con 37/37 AC; los 22 R citados en las
+    tareas.
+  - **Decisiones finales del director (03/12/2026):**
+    - Correcciones de BR-14 y AC-33 aprobadas.
+    - D14: Q-2 (P-19), antes de inspeccionar un lugar solo se muestran su
+      nombre y su descripción pública; Q-3 (P-20), el origen se persiste y
+      la interfaz muestra "Caso por plantillas"; Q-4 (P-21), definición de
+      evidencia directa.
+    - D16 (P-22): `QUIESCE_S` = 5 s, `STARTUP_S` = 15 s, plazo interno de
+      295 s y total de 300 s; reciclado de la sesión MCP tras un timeout o
+      corte; sin nuevas generaciones hasta una recuperación segura; si la
+      recuperación excede el plazo, error controlado dentro de él y
+      generación temporalmente no disponible; no se asume que terminar el
+      gateway termine la inferencia en Ollama; validación en T14 y T15
+      (cancelación, recuperación y solicitudes simultáneas).
+    - D17 (P-23): `OLLAMA_NUM_PARALLEL=1` como requisito del entorno local,
+      complementario al control de concurrencia; no garantiza la cancelación
+      ni impide colas. Se documenta (T17); el entorno de Ollama no se
+      modificó.
+    - Spec marcada "Aprobada"; plan y tareas actualizados sin nuevas
+      invocaciones del product-owner ni del architect.
+- Evidencia: Issue #12, rama `docs/slice-1-spec`, `docs/specs/slice-1/`.
+- Estado: Spec, plan y tareas aprobados. Gate B autorizado por el director:
+  commit, push y Pull Request hacia `main` con `Closes #12`; merge pendiente
+  del director.

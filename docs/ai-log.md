@@ -872,7 +872,7 @@
 - Herramientas existentes (sin cambios globales): Python 3.13.3, Node 22.16.0,
   npm 11.4.2 y Chromium 1228 de Playwright en caché.
 - Versiones instaladas:
-  - Backend, en `backend/.venv` (40 paquetes en `requirements.lock`):
+  - Backend, en `backend/.venv` (40 paquetes en `requirements.txt`):
     `fastapi` 0.128.0, `uvicorn` 0.40.0, `pydantic` 2.12.5, `mcp` 1.28.0,
     `httpx` 0.28.1, `pytest` 9.2.0, `ruff` 0.17.6 y `psutil` 7.2.2. El
     resolutor eligió `anyio` 4.16.0 (la sesión MCP se analizó con 4.12.1; se
@@ -949,6 +949,18 @@
   - Sin cambios en `experiments/`, `references/`, `docs/architecture/` ni en
     la etiqueta `architecture-original`.
 - Evidencia: Issue #14, rama `chore/project-init`.
+- **Hallazgo de SonarCloud en el PR #15:**
+  - Al crear el PR, el orquestador consultó por error el estado del PR #13 y
+    no vio el check de SonarCloud (análisis automático, sin configuración
+    en el repositorio). El director lo detectó.
+  - La Quality Gate falló por Security Rating C en código nuevo: regla
+    `text:S8565` (impacto Security Medium) en `backend/pyproject.toml`.
+    Sonar solo reconoce `uv.lock`, `poetry.lock`, `pdm.lock`, `pylock.toml`
+    o un `requirements.txt` fijado, y no detectó `requirements.lock`.
+  - Decisión del director: renombrar `backend/requirements.lock` a
+    `backend/requirements.txt`, sin cambiar su contenido (40 paquetes con
+    `==`). Se actualizó el README.
+  - `main` no tiene protección de rama: el check no bloqueaba el merge.
 - Revisión del director: aprobó T0 y sus 11 verificaciones, no autorizó
   restaurar ni modificar el proyecto ajeno y autorizó el Gate B.
 - Estado: Gate B autorizado. Commit, push y Pull Request hacia `main` con

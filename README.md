@@ -26,7 +26,7 @@ python -m venv backend\.venv
 ```
 
 ```powershell
-backend\.venv\Scripts\python -m pip install -r backend\requirements.lock
+backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
 ```
 
 Frontend (dependencias fijadas en `frontend/package-lock.json`). Antes de

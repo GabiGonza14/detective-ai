@@ -194,7 +194,8 @@ def test_at_least_4_methods_with_required_fields():
         assert len(m.compatible_place_ids) >= 1, m.id
         assert m.trace_template.strip(), m.id
         assert m.link_kind in {"role", "personal_object"}, m.id
-        assert len(m.keywords) >= 1 and all(k.strip() for k in m.keywords), m.id
+        assert len(m.keywords) >= 1, m.id
+        assert all(k.strip() for k in m.keywords), m.id
 
 
 def test_at_least_6_motives_with_required_fields():
@@ -203,7 +204,8 @@ def test_at_least_6_motives_with_required_fields():
     for m in cat.MOTIVES:
         assert m.beneficiary.strip(), m.id
         assert m.reason.strip(), m.id
-        assert len(m.keywords) >= 1 and all(k.strip() for k in m.keywords), m.id
+        assert len(m.keywords) >= 1, m.id
+        assert all(k.strip() for k in m.keywords), m.id
 
 
 def test_evidence_templates_cover_the_four_kinds():
@@ -381,8 +383,9 @@ def test_catalog_dataclasses_reject_attribute_assignment():
         cat.EVIDENCE_TEMPLATES[0],
     ]
     for obj in sample:
+        field_name = dataclasses.fields(obj)[0].name
         with pytest.raises(dataclasses.FrozenInstanceError):
-            setattr(obj, dataclasses.fields(obj)[0].name, "x")
+            setattr(obj, field_name, "x")
 
 
 def test_collections_are_tuples():
@@ -398,10 +401,18 @@ def test_collections_are_tuples():
 
 def test_estimate_combinatorial_space_is_positive_int_and_printed():
     space = cat.estimate_combinatorial_space()
-    assert isinstance(space, int) and not isinstance(space, bool)
+    assert isinstance(space, int)
+    assert not isinstance(space, bool)
     assert space > 0
     print(f"\n[T2] catalog={cat.CATALOG_VERSION} estimate_combinatorial_space={space}")
 
 
 def test_estimate_combinatorial_space_is_deterministic():
-    assert cat.estimate_combinatorial_space() == cat.estimate_combinatorial_space()
+    first = cat.estimate_combinatorial_space()
+    second = cat.estimate_combinatorial_space()
+    assert first == second
+
+
+def test_estimate_combinatorial_space_matches_known_value_for_easy_v1():
+    """Valor conocido para easy-v1; revisar solo si cambia la version de catalogo."""
+    assert cat.estimate_combinatorial_space() == 1168347608064000

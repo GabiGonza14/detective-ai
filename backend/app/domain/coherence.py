@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 from app.domain.catalogs import easy_v1
@@ -258,46 +258,15 @@ class CoherenceValidator:
     @staticmethod
     def _check_timeline(case: CanonicalCase, out: _Collector) -> None:
         events = case.solution.timeline.events
-        culprit = case.solution.culprit_key
         thefts = [e for e in events if e.kind == EventKind.THEFT]
         discoveries = [e for e in events if e.kind == EventKind.DISCOVERY]
 
-        if len(thefts) != 1:
-            out.add("V-b", "timeline must contain exactly one THEFT event")
-        if len(discoveries) != 1:
-            out.add("V-b", "timeline must contain exactly one DISCOVERY event")
-
-        order = [(e.minute, e.seq) for e in events]
-        if any(a >= b for a, b in zip(order, order[1:], strict=False)):
-            out.add("V-b", "timeline is not strictly ordered by (minute, seq)")
-
-        counts = Counter((e.minute, str(e.kind), e.actor_key) for e in events)
-        if any(n > 1 for n in counts.values()):
-            out.add("V-b", "timeline has duplicated events (minute, kind, actor)")
-
+        _check_timeline_shape(events, thefts, discoveries, out)
         if _actor_in_two_places(case):
             out.add("V-b", "an actor is in two places at the same time")
-
-        location_keys = {loc.key for loc in case.locations}
-        suspect_keys = {s.public.key for s in case.suspects}
-        if any(e.location_key not in location_keys for e in events) or any(
-            e.actor_key is not None and e.actor_key not in suspect_keys for e in events
-        ):
-            out.add("V-b", "timeline references an unknown location or actor")
-
-        for theft in thefts:
-            if theft.actor_key != culprit or theft.location_key != case.scene_key:
-                out.add("V-b", "the culprit must be at the scene at the THEFT event")
-                break
-
-        if len(discoveries) == 1 and case.discovery_minute != discoveries[0].minute:
-            out.add("V-b", "discovery_minute differs from the DISCOVERY event minute")
-        if thefts and case.discovery_minute <= min(t.minute for t in thefts):
-            out.add("V-b", "discovery must be later than the theft")
-        if thefts and discoveries and min(d.minute for d in discoveries) <= min(
-            t.minute for t in thefts
-        ):
-            out.add("V-b", "DISCOVERY event must be later than the THEFT event")
+        _check_timeline_references(case, out)
+        _check_theft_scene(case, thefts, out)
+        _check_discovery_order(case, thefts, discoveries, out)
 
     # -- V-c -----------------------------------------------------------------
     @staticmethod
@@ -383,24 +352,10 @@ class CoherenceValidator:
         if any(e.location_key not in known for e in case.evidence):
             out.add("V-i", "evidence placed in an unknown location")
 
-        by_location: dict[str, list[tuple[str, str]]] = {k: [] for k in known}
-        for e in case.evidence:
-            if e.location_key in known:
-                by_location[e.location_key].append((str(e.kind), str(e.stance)))
-
+        by_location = _evidence_by_location(case, known)
         for key in keys:
             items = by_location.get(key, [])
-            kinds = sorted(kind for kind, _ in items)
-            if key == scene:
-                expected = sorted(
-                    str(k) for k in (EvidenceKind.PRESENCE, EvidenceKind.METHOD_TRACE)
-                )
-                good = kinds == expected
-            elif key == motive:
-                good = kinds == [str(EvidenceKind.MOTIVE)]
-            else:
-                good = len(items) == 1 and items[0][1] == str(Stance.EXCULPATORY)
-            if not good:
+            if not _is_location_distribution_ok(key, items, scene, motive):
                 out.add("V-i", "evidence distribution violates 2/1/1/1 (BR-13)")
 
     # -- V-j -----------------------------------------------------------------
@@ -444,24 +399,8 @@ class CoherenceValidator:
         if window is None:
             out.add("V-ded", "the crime window (culprit ARRIVE..LEAVE) cannot be determined")
         else:
-            start, end = window
-            for innocent in innocents:
-                covered = any(
-                    e.stance == Stance.EXCULPATORY
-                    and e.subject_key == innocent.public.key
-                    and e.interval is not None
-                    and e.interval.start <= start
-                    and e.interval.end >= end
-                    and e.location_key != case.scene_key
-                    for e in case.evidence
-                )
-                if not covered:
-                    out.add("V-ded", "an innocent suspect is not cleared over the crime window")
-            for e in case.evidence:
-                if e.kind == EvidenceKind.PRESENCE and e.stance == Stance.INCRIMINATING and (
-                    e.minute is None or not start <= e.minute <= end
-                ):
-                    out.add("V-ded", "presence evidence is outside the crime window")
+            _check_innocents_cleared(case, innocents, window, out)
+            _check_presence_in_window(case, window, out)
 
         for e in case.evidence:
             if e.stance == Stance.INCRIMINATING and e.subject_key != culprit_key:
@@ -499,6 +438,126 @@ def _is_concrete(text: str) -> bool:
     if not plain or plain in FILLER_EXACT:
         return False
     return not any(re.search(rf"\b{re.escape(p)}\b", plain) for p in FILLER_PHRASES)
+
+
+def _check_timeline_shape(
+    events: Sequence[TimelineEvent],
+    thefts: list[TimelineEvent],
+    discoveries: list[TimelineEvent],
+    out: _Collector,
+) -> None:
+    """V-b: event cardinality, strict ordering and duplicated events."""
+    if len(thefts) != 1:
+        out.add("V-b", "timeline must contain exactly one THEFT event")
+    if len(discoveries) != 1:
+        out.add("V-b", "timeline must contain exactly one DISCOVERY event")
+
+    order = [(e.minute, e.seq) for e in events]
+    if any(a >= b for a, b in zip(order, order[1:], strict=False)):
+        out.add("V-b", "timeline is not strictly ordered by (minute, seq)")
+
+    counts = Counter((e.minute, str(e.kind), e.actor_key) for e in events)
+    if any(n > 1 for n in counts.values()):
+        out.add("V-b", "timeline has duplicated events (minute, kind, actor)")
+
+
+def _check_timeline_references(case: CanonicalCase, out: _Collector) -> None:
+    """V-b: every event points to a known location and actor."""
+    events = case.solution.timeline.events
+    location_keys = {loc.key for loc in case.locations}
+    suspect_keys = {s.public.key for s in case.suspects}
+    if any(e.location_key not in location_keys for e in events) or any(
+        e.actor_key is not None and e.actor_key not in suspect_keys for e in events
+    ):
+        out.add("V-b", "timeline references an unknown location or actor")
+
+
+def _check_theft_scene(
+    case: CanonicalCase, thefts: list[TimelineEvent], out: _Collector
+) -> None:
+    """V-b: the culprit is at the scene at the THEFT event."""
+    culprit = case.solution.culprit_key
+    for theft in thefts:
+        if theft.actor_key != culprit or theft.location_key != case.scene_key:
+            out.add("V-b", "the culprit must be at the scene at the THEFT event")
+            break
+
+
+def _check_discovery_order(
+    case: CanonicalCase,
+    thefts: list[TimelineEvent],
+    discoveries: list[TimelineEvent],
+    out: _Collector,
+) -> None:
+    """V-b: the discovery minute matches its event and follows the theft."""
+    if len(discoveries) == 1 and case.discovery_minute != discoveries[0].minute:
+        out.add("V-b", "discovery_minute differs from the DISCOVERY event minute")
+    if thefts and case.discovery_minute <= min(t.minute for t in thefts):
+        out.add("V-b", "discovery must be later than the theft")
+    if thefts and discoveries and min(d.minute for d in discoveries) <= min(
+        t.minute for t in thefts
+    ):
+        out.add("V-b", "DISCOVERY event must be later than the THEFT event")
+
+
+def _evidence_by_location(
+    case: CanonicalCase, known: set[str]
+) -> dict[str, list[tuple[str, str]]]:
+    """Group the (kind, stance) of each evidence item by known location."""
+    by_location: dict[str, list[tuple[str, str]]] = {k: [] for k in known}
+    for e in case.evidence:
+        if e.location_key in known:
+            by_location[e.location_key].append((str(e.kind), str(e.stance)))
+    return by_location
+
+
+def _is_location_distribution_ok(
+    key: str, items: list[tuple[str, str]], scene: str, motive: str
+) -> bool:
+    """V-i: whether a location holds exactly the evidence expected for its role."""
+    kinds = sorted(kind for kind, _ in items)
+    if key == scene:
+        expected = sorted(
+            str(k) for k in (EvidenceKind.PRESENCE, EvidenceKind.METHOD_TRACE)
+        )
+        return kinds == expected
+    if key == motive:
+        return kinds == [str(EvidenceKind.MOTIVE)]
+    return len(items) == 1 and items[0][1] == str(Stance.EXCULPATORY)
+
+
+def _check_innocents_cleared(
+    case: CanonicalCase,
+    innocents: list[Suspect],
+    window: tuple[int, int],
+    out: _Collector,
+) -> None:
+    """V-ded: each innocent has exculpatory evidence covering the crime window."""
+    start, end = window
+    for innocent in innocents:
+        covered = any(
+            e.stance == Stance.EXCULPATORY
+            and e.subject_key == innocent.public.key
+            and e.interval is not None
+            and e.interval.start <= start
+            and e.interval.end >= end
+            and e.location_key != case.scene_key
+            for e in case.evidence
+        )
+        if not covered:
+            out.add("V-ded", "an innocent suspect is not cleared over the crime window")
+
+
+def _check_presence_in_window(
+    case: CanonicalCase, window: tuple[int, int], out: _Collector
+) -> None:
+    """V-ded: incriminating presence evidence lies inside the crime window."""
+    start, end = window
+    for e in case.evidence:
+        if e.kind == EvidenceKind.PRESENCE and e.stance == Stance.INCRIMINATING and (
+            e.minute is None or not start <= e.minute <= end
+        ):
+            out.add("V-ded", "presence evidence is outside the crime window")
 
 
 def _find_suspect(case: CanonicalCase, key: str) -> Suspect | None:

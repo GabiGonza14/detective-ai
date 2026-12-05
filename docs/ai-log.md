@@ -1091,3 +1091,78 @@
   contracción del título, y autorizó el Gate B.
 - Estado: Gate B autorizado. Commit, push y Pull Request hacia `main` con
   `Closes #16`; merge pendiente del director.
+- **Corrección del Quality Gate de SonarCloud (PR #17, 05/12/2026):**
+  - Causa: el Quality Gate falló por Reliability C y Security C en el código
+    nuevo (se exige A). El orquestador consultó las 46 anotaciones del check
+    run sobre `d61e90a`:
+    - S2245 (PRNG, vulnerabilidad MEDIUM): 20 en `facts_engine.py`. Causa
+      Security C.
+    - S5863 (misma expresión a ambos lados de la aserción, bug MEDIUM): 2.
+      Causa Reliability C.
+    - Code smells: S3776 (complejidad cognitiva) 4, S1192 (literal
+      duplicado) 1, S5778 (varias invocaciones en `pytest.raises`) 12 y
+      S9073 (aserciones compuestas) 7.
+  - qa-engineer:
+    - corrigió las pruebas de S5863, S5778 y S9073 sin eliminar ninguna
+      aserción;
+    - añadió una prueba del valor combinatorio conocido;
+    - añadió un golden SHA-256 de 10 semillas (AC-30) como prueba de
+      caracterización.
+  - developer:
+    - refactorizó `generate` (21), `_check_timeline` (18),
+      `_check_distribution` (16) y `_check_deducibility` (22) con funciones
+      auxiliares privadas;
+    - extrajo la constante `SELF_BENEFICIARY`.
+    - S2245 no se modificó: `random.Random(seed)` es un requisito aprobado.
+  - Equivalencia: el orquestador capturó antes del refactor el SHA-256 de
+    `model_dump_json()` para las semillas 0 a 999. Después del refactor, los
+    1.000 hashes son idénticos (agregado `ddb83f31…5527`).
+  - Golden visto en rojo: con una mutación temporal de la semilla del `rng`,
+    aplicada en memoria y sin modificar archivos, fallaron 10 de 10 casos.
+  - reviewer: aprobable.
+    - Confirmó que `coherence.py` conserva las condiciones, los códigos, los
+      mensajes y el orden de emisión, y que `generate` conserva la secuencia
+      del `rng`.
+    - Señaló dos menores. La aserción `first is not second` sin respaldo en
+      ningún AC se eliminó. Ver en rojo el golden se resolvió con la mutación
+      descrita.
+  - Validación:
+    - `pytest -s`: 383 pruebas pasan.
+    - NFR-6: 1000/1000 casos válidos, sin violaciones, 13 de 13 minutos,
+      culpable 34,3 %, 30,3 % y 35,4 %, y 893 combinaciones; todo igual que
+      antes.
+    - `ruff check`: limpio. `pip check`: sin errores. `git diff --check`:
+      sin errores.
+  - Análisis de S2245:
+    - El reviewer considera que no son una vulnerabilidad real si la semilla
+      es privada e impredecible (`secrets.randbits(63)` en T9, plan §4).
+    - Advierte además que el `seed` que el plan pasaba a `case_narrate` y a
+      Ollama (§10) no debía ser la semilla del motor.
+  - Decisión del director (05/12/2026):
+    - Aprobó las 26 correcciones, las 383 pruebas y la equivalencia de las
+      1.000 semillas.
+    - S2245: se mantiene provisionalmente `random.Random(seed)`. El director
+      no considera demostrado que mantener secreta la semilla garantice por
+      sí solo la impredecibilidad del caso.
+      - Queda documentado en el plan §5.1: el uso es exclusivo para contenido
+        ficticio reproducible, no para autenticación, tokens ni
+        identificadores criptográficos. La semilla se generará en T9 con
+        `secrets.randbits(63)` y será privada. Hay un riesgo residual de
+        predicción de los hechos, y el modelo de amenazas es el de una
+        aplicación local.
+      - Las 20 incidencias siguen abiertas, sin marcar como Safe, Accepted ni
+        False Positive y sin NOSONAR. Security C se mantendrá en SonarCloud.
+    - Separación de semillas: aprobó la recomendación del reviewer y
+      autorizó actualizar `plan.md` y `tasks.md`.
+      - `plan.md`: §2 paso 4, nueva §5.1, §10.2, §11, §12 y §16.
+      - `tasks.md`: T9 a T12.
+      - Contenido: la semilla del motor y la narrativa son independientes; la
+        del motor nunca va a MCP ni a Ollama; ninguna semilla se expone en la
+        API pública ni en los logs normales; T9 a T12 lo comprueban con
+        pruebas.
+      - No se implementa todavía.
+    - Autorizó el commit `refactor: address SonarCloud findings in case
+      domain`, el push a `feat/case-domain` y la actualización del PR #17,
+      sin merge.
+  - Estado: corrección aprobada; commit y push autorizados. El nuevo análisis
+    de SonarCloud se revisará antes del merge.

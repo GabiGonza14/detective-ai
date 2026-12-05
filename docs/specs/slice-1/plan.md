@@ -53,7 +53,8 @@ dependencias nuevas): `domain` no importa `api`, `ai`, `agents`, `infra`,
 3. `GameService.create_game` (async): si `generation_lock.locked()` → 409
    inmediato (R-16); si no, `async with lock` y `asyncio.timeout(DEADLINE_S −
    QUIESCE_S)` como límite duro (R-15; §2.1 y §11).
-4. Semilla `secrets.randbits(63)` (o inyectada, R-19) → `CaseFactsEngine.build`
+4. Semilla privada del motor `secrets.randbits(63)` (o inyectada, R-19) y
+   semilla narrativa independiente `secrets.randbits(63)` (§5.1) → `CaseFactsEngine.build`
    → `CoherenceValidator`. Si falla: **se detiene la generación sin llamar al
    LLM ni reintentar** (R-21, AC-35), error controlado y sin partida.
 5. `CaseWriter.narrate` → `AiProvider` → sesión MCP persistente → `case_narrate`
@@ -272,6 +273,38 @@ class ApprovedCase(Frozen): facts: CanonicalCase; texts: NarrativeTexts; origin:
 - Sesgos evitados: culpable uniforme; sospechosos y lugares en orden
   alfabético público; UUID aleatorios; la semilla vive solo en la tabla privada
   (con código + semilla se reconstruye la solución).
+
+### 5.1 Semillas y PRNG (decisión del director, 05/12/2026)
+
+- **PRNG del motor (SonarCloud `python:S2245`):** se mantiene
+  provisionalmente `random.Random(seed)`.
+  - Se usa exclusivamente para la generación reproducible de contenido
+    ficticio (hechos del caso).
+  - No se usa para autenticación, tokens ni identificadores que requieran
+    seguridad criptográfica. Los UUID se generan aparte.
+  - Las incidencias S2245 siguen abiertas en SonarCloud. No se marcan como
+    Safe, Accepted ni False Positive sin la decisión del director.
+- **Semilla privada del motor:** se genera en T9 con `secrets.randbits(63)`,
+  salvo la inyección en pruebas (R-19). Permanece privada: vive solo en
+  `case_solution.seed`.
+- **Semilla narrativa:** es independiente de la del motor y se genera en T9
+  con otra llamada a `secrets.randbits(63)`. No se deriva de la semilla del
+  motor. Es la única semilla que llega a `case_narrate` y a las `options` de
+  Ollama; en los reintentos se usa `narrative_seed + attempt` (§11).
+- **Aislamiento:**
+  - La semilla privada del motor nunca se envía a MCP ni a Ollama, ni
+    aparece en `NarrativeRequest`, en los mensajes del gateway ni en el modo
+    registro.
+  - Ninguna semilla, ni la del motor ni la narrativa, se expone en la API
+    pública (respuestas y cuerpos de error) ni en los logs normales (D10).
+  - T9–T12 lo comprueban explícitamente con pruebas (`tasks.md`).
+- **Riesgo residual (aceptado provisionalmente):**
+  - No está demostrado que mantener secreta la semilla garantice por sí solo
+    la impredecibilidad del caso.
+  - Existe un riesgo residual de predicción de los hechos, por ejemplo por
+    inferencia del estado del PRNG o por una fuga de la semilla.
+  - El modelo de amenazas actual corresponde a una aplicación local de un
+    solo jugador. Se revisará si cambia el despliegue.
 
 ## 6. Contrato `case_narrate`
 
@@ -540,7 +573,8 @@ técnica importante para descartarla.
 ### 10.2 Gateway, registro y logs
 
 - **Gateway** (`gateway/server.py`, FastMCP del SDK oficial, stdio): una sola
-  herramienta en S1, `case_narrate(request, timeout_s, seed)`. Valida
+  herramienta en S1, `case_narrate(request, timeout_s, seed)`, donde `seed`
+  es la **semilla narrativa** (§5.1), nunca la semilla privada del motor. Valida
   `request` con `contracts.NarrativeRequest` y tamaño ≤ 16 KB; renderiza el
   prompt versionado `gateway/prompts/case_narrate.v1.md` (los datos van como
   JSON delimitado y se declaran "datos, no instrucciones"); `httpx.AsyncClient`
@@ -578,7 +612,7 @@ el p90 de un intento medido en T16), `num_predict=1500`, `temperature=0.7`.
 | Situación | Clase (BR-14) | Acción | HTTP |
 |---|---|---|---|
 | `CoherenceValidator` falla (hechos canónicos o textos base: b, c, d, e, f, h, i, j, k, V-ded, V-loc) | Hechos canónicos | **Se detiene** la generación antes de llamar al LLM; sin reintento narrativo ni nueva semilla (R-21, AC-35) | 500 `GENERATION_FAILED` |
-| JSON/esquema inválido (R-5, a) | Narrativa | Reintento con los mismos hechos si `restante − RESERVE_S − QUIESCE_S ≥ MIN_ATTEMPT_S`; `seed+attempt` (R-22, AC-36) | 502 si se agotan |
+| JSON/esquema inválido (R-5, a) | Narrativa | Reintento con los mismos hechos si `restante − RESERVE_S − QUIESCE_S ≥ MIN_ATTEMPT_S`; `narrative_seed+attempt` (§5.1; R-22, AC-36) | 502 si se agotan |
 | `NarrativeValidator` falla (a, c, e, g, j, N-7, N-9..N-11) | Narrativa | Reintento con los mismos hechos y `feedback` (códigos) (R-22, AC-36) | 502 si se agotan |
 | `AiUnavailable` (MCP u Ollama caídos; sesión no recreable) | Infraestructura | Sin reintento | 503 |
 | Timeout de un intento | Infraestructura | Reintento solo si queda plazo suficiente; reciclado de sesión si el timeout fue del cliente | 504 si se agota el plazo |
@@ -613,6 +647,7 @@ textos (D10).
 | Unitarias dominio | Hechos que fallan `CoherenceValidator` (motor sustituido por un doble) → 0 llamadas a `AiProvider`, 1 solo intento, error, sin partida, sin fallback | AC-35 |
 | Unitarias dominio | Narrativa inválida ×2 y válida al 3.º → éxito con el mismo `CanonicalCase` (identidad) en los 3 intentos; inválida ×3 → fallo; sin plazo suficiente → no hay 3.º | AC-36 |
 | Unitarias dominio | Logs capturados (`caplog`) durante generaciones con fallos: no contienen culpable, método, motivo, coartadas, textos ni semilla | AC-14 (D10) |
+| Unitarias dominio | Aislamiento de semillas (§5.1): con un Fake que registra sus llamadas, la semilla del motor no llega al proveedor ni a `NarrativeRequest`; la semilla narrativa es distinta de la del motor y no se deriva de ella; ninguna de las dos aparece en `caplog` | AC-14, AC-30 (D10) |
 | Unitarias agente | `NarrativeRequest` no contiene valores privados (método, motivo, coartadas, secretos, culpable) | AC-14 (NFR-1) |
 | Integración repo | Separación de tablas; UPDATE/DELETE de hechos → `IntegrityError`; inspección sí; idempotencia; sin caso parcial | AC-11, AC-15, AC-25–AC-27 |
 | Integración API (Fake) | Escaneo de claves y valores privados en todas las respuestas **y en los cuerpos de error**; evidencias no descubiertas ausentes; 409 concurrente; reabrir; semilla ausente | AC-1, AC-12–AC-17, AC-24, AC-26–AC-30 |
@@ -722,6 +757,7 @@ herramienta.
 | Patrón fijo 4 lugares / 2-1-1-1 repetitivo | Variedad | Catálogos ricos; medir variedad efectiva |
 | Proxy de Vite o navegador cortan peticiones de 300 s | Error falso | `proxyTimeout` ≥ 320 s; prueba E2E con retraso simulado |
 | La semilla almacenada equivale a la solución | Fuga | Solo en tabla privada; prueba AC-30 |
+| Predicción de los hechos con `random.Random` (S2245) o fuga de la semilla hacia MCP, Ollama o logs | Fuga de la solución | Semilla privada con `secrets.randbits(63)`; semilla narrativa independiente; pruebas de aislamiento en T9–T12 (§5.1). Riesgo residual aceptado provisionalmente para la aplicación local |
 | Ollama no detiene la generación al desconectar | CPU ocupada tras 504; latencia de la siguiente | Reciclado antes de liberar el lock (§2.1); D17; medición en T15 |
 | Sesión persistente: cierre del transporte en otra tarea (`RuntimeError` de cancel scope) o error del gateway que cancele el lifespan | Caída o apagado sucio del backend | Tarea propietaria única que captura todo; pruebas de ciclo de vida en T14 |
 | Uvicorn en Windows con bucle sin subprocesos asíncronos (p. ej. con `--reload`) | El SDK usa `FallbackProcess` (hilos) | Arranque sin `--reload` (§2.1); T14 registra la variante usada |

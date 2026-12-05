@@ -44,6 +44,7 @@ with ModuleNotFoundError (lazy `importlib`) until the developer creates it.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import random
@@ -171,7 +172,8 @@ def internal_keys(case: CanonicalCase) -> list[str]:
 # API surface, level and controlled errors
 # ---------------------------------------------------------------------------
 def test_rf01_r3_engine_version_constant_is_stamped_on_the_case(engine_module, engine):
-    assert isinstance(engine_module.ENGINE_VERSION, str) and engine_module.ENGINE_VERSION.strip()
+    assert isinstance(engine_module.ENGINE_VERSION, str)
+    assert engine_module.ENGINE_VERSION.strip()
     case = engine.generate(level=Level.EASY, seed=1)
     assert isinstance(case, CanonicalCase)
     assert case.engine_version == engine_module.ENGINE_VERSION
@@ -195,6 +197,32 @@ def test_rf01_ac30_same_seed_gives_identical_case(engine, seed):
     assert first == second
     assert first.model_dump() == second.model_dump()
     assert first.model_dump_json() == second.model_dump_json()
+
+
+# Golden de reproducibilidad (AC-30, R-19): SHA-256 del JSON canonico de cada caso.
+# Valido para Python 3.13, catalogo easy-v1 y motor facts-engine-1. Prueba de
+# caracterizacion: detecta cambios de hechos tras un refactor. Regenerar solo con
+# aprobacion del director si cambia la version del catalogo o del motor.
+GOLDEN_CASE_SHA256 = {
+    0: "f215c53d9bd29d8c2a9e2f5e59cdc065ff4e9dd2c1e1eb9f08f4db58b4c34c60",
+    1: "84de6d2d4c50a04fd3ed4fb95c8d231dccb47328f7bcc9d747d11afd05c3ab48",
+    2: "1bd4dd3d3e5e47ea4565541ddf00596b3c191958b850bb972b36802d8501f799",
+    3: "06df2d25b4b8a0dd656736362d3a8df49076a29ed585a7e4aaa200194581bfd3",
+    7: "7c9866f76d194469dfe8b1501e5a0c16bf7269d29eaccb68c1fbc9ed1d79df0d",
+    42: "9ecf0f70c2cc7433807aa9b865c259c3690a047ce508d07d9decc756e0ad2f77",
+    99: "77db29421f08173a3135c6c3f7e435d7542bf7f9b275e2dcd5e342387af05295",
+    123: "526a29e75bbfa7bada3e51623df61b244c33af436351a502c200e22674e64dde",
+    500: "399cca05ca1724e2a855cdec760bd394961a1a8a664e7a47cf471031dc84c144",
+    999: "bc989f83cb4b1ec63bb0c2ffcf4438b3620b1b1ea59fa3a85f92fba3a0afc78e",
+}
+
+
+@pytest.mark.parametrize("seed", sorted(GOLDEN_CASE_SHA256))
+def test_rf01_ac30_golden_hash_of_generated_case_is_unchanged(engine, seed):
+    """Non-regression golden: a refactor of `generate` must not change the facts."""
+    case = engine.generate(level=Level.EASY, seed=seed)
+    digest = hashlib.sha256(case.model_dump_json().encode("utf-8")).hexdigest()
+    assert digest == GOLDEN_CASE_SHA256[seed]
 
 
 def test_rf01_ac30_seed_is_not_part_of_the_case(engine):

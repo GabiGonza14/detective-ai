@@ -88,7 +88,8 @@ def test_nfr8_fixture_provenance_is_complete_and_matches_sha256sums(path):
     assert isinstance(provenance, dict), "fixture has no provenance block"
     for key in PROVENANCE_KEYS:
         value = provenance.get(key)
-        assert isinstance(value, str) and value.strip(), f"provenance.{key} missing or empty"
+        assert isinstance(value, str), f"provenance.{key} missing or empty"
+        assert value.strip(), f"provenance.{key} missing or empty"
 
     source = provenance["source_path"]
     assert source.startswith(PILOT_PREFIX), f"source outside the pilot folder: {source}"

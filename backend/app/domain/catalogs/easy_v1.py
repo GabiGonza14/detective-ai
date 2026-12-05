@@ -21,6 +21,8 @@ CATALOG_VERSION = "easy-v1"
 # Franjas de la hora real del robo: rejilla de 15 min entre 19:00 y 22:00 (plan s3).
 _THEFT_TIME_SLOTS = 13
 
+SELF_BENEFICIARY = "el propio sospechoso"
+
 
 @dataclass(frozen=True)
 class StolenObject:
@@ -419,7 +421,7 @@ MOTIVES: tuple[MotiveTemplate, ...] = (
         id="disputed_inheritance",
         text="Quería compensarse por una herencia que creía injustamente repartida "
         "entre la familia.",
-        beneficiary="el propio sospechoso",
+        beneficiary=SELF_BENEFICIARY,
         reason="una herencia que consideraba mal repartida",
         keywords=("herencia", "testamento"),
     ),
@@ -427,7 +429,7 @@ MOTIVES: tuple[MotiveTemplate, ...] = (
         id="unfair_dismissal",
         text="Guardaba rencor por un despido sin indemnización y quería cobrarse lo "
         "que le debían.",
-        beneficiary="el propio sospechoso",
+        beneficiary=SELF_BENEFICIARY,
         reason="un despido sin indemnización que consideraba injusto",
         keywords=("despido", "indemnización"),
     ),
@@ -451,7 +453,7 @@ MOTIVES: tuple[MotiveTemplate, ...] = (
         id="revenge",
         text="Buscaba venganza por una humillación pública sufrida delante de sus "
         "compañeros de trabajo.",
-        beneficiary="el propio sospechoso",
+        beneficiary=SELF_BENEFICIARY,
         reason="una humillación pública que no había perdonado",
         keywords=("venganza", "humillación"),
     ),

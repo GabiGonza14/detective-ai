@@ -300,11 +300,9 @@ def test_rf01_r3_case_discovery_minute_out_of_range_fails(build, models, theft, 
             location_key="loc_office",
         ),
     )
+    solution = build.solution(timeline=build.timeline(events))
     with pytest.raises(ValidationError):
-        build.case(
-            discovery_minute=discovery,
-            solution=build.solution(timeline=build.timeline(events)),
-        )
+        build.case(discovery_minute=discovery, solution=solution)
 
 
 def test_rf01_r3_case_discovery_minute_at_upper_edge_is_valid(build, models):
@@ -420,8 +418,9 @@ def test_rf01_r7_unknown_case_level_location_reference_fails(build, field):
 
 
 def test_rf01_r7_unknown_culprit_key_fails(build):
+    solution = build.solution(culprit_key="s_missing")
     with pytest.raises(ValidationError):
-        build.case(solution=build.solution(culprit_key="s_missing"))
+        build.case(solution=solution)
 
 
 def test_rf01_r7_unknown_evidence_location_fails(build):
@@ -441,15 +440,17 @@ def test_rf01_r7_unknown_evidence_subject_fails(build):
 def test_rf01_r7_unknown_timeline_location_fails(build, models):
     events = list(build.events())
     events[0] = build.replace(events[0], location_key="loc_missing")
+    solution = build.solution(timeline=build.timeline(tuple(events)))
     with pytest.raises(ValidationError):
-        build.case(solution=build.solution(timeline=build.timeline(tuple(events))))
+        build.case(solution=solution)
 
 
 def test_rf01_r7_unknown_timeline_actor_fails(build):
     events = list(build.events())
     events[0] = build.replace(events[0], actor_key="s_missing")
+    solution = build.solution(timeline=build.timeline(tuple(events)))
     with pytest.raises(ValidationError):
-        build.case(solution=build.solution(timeline=build.timeline(tuple(events))))
+        build.case(solution=solution)
 
 
 def test_rf01_r7_unknown_declared_alibi_location_fails(build):
@@ -517,11 +518,9 @@ def test_rf01_ac33_discovery_minute_equal_to_theft_fails(build, models):
     discovery_at_theft = build.replace(events[3], minute=THEFT_MINUTE)
     # Order by (minute, seq): arrive(400,0), theft(437,1), discovery(437,3).
     timeline = build.timeline((events[0], events[1], discovery_at_theft))
+    solution = build.solution(timeline=timeline)
     with pytest.raises(ValidationError):
-        build.case(
-            discovery_minute=THEFT_MINUTE,
-            solution=build.solution(timeline=timeline),
-        )
+        build.case(discovery_minute=THEFT_MINUTE, solution=solution)
 
 
 def test_rf01_ac33_discovery_before_theft_fails(build, models):
@@ -533,42 +532,45 @@ def test_rf01_ac33_discovery_before_theft_fails(build, models):
         seq=1, minute=THEFT_MINUTE, kind=models.EventKind.THEFT, actor_key="s_ana",
         location_key="loc_office",
     )
+    solution = build.solution(timeline=build.timeline((early, theft)))
     with pytest.raises(ValidationError):
-        build.case(
-            discovery_minute=400,
-            solution=build.solution(timeline=build.timeline((early, theft))),
-        )
+        build.case(discovery_minute=400, solution=solution)
 
 
 def test_rf01_ac33_missing_discovery_event_fails(build):
     events = tuple(e for e in build.events() if e.kind.value != "discovery")
+    solution = build.solution(timeline=build.timeline(events))
     with pytest.raises(ValidationError):
-        build.case(solution=build.solution(timeline=build.timeline(events)))
+        build.case(solution=solution)
 
 
 def test_rf01_ac33_missing_theft_event_fails(build):
     events = tuple(e for e in build.events() if e.kind.value != "theft")
+    solution = build.solution(timeline=build.timeline(events))
     with pytest.raises(ValidationError):
-        build.case(solution=build.solution(timeline=build.timeline(events)))
+        build.case(solution=solution)
 
 
 # ---------------------------------------------------------------------------
 # Fixed-length tuples (4 locations, 3 suspects)
 # ---------------------------------------------------------------------------
 def test_rf01_ac37_three_locations_fail(build):
+    locations = build.locations()[:3]
     with pytest.raises(ValidationError):
-        build.case(locations=build.locations()[:3])
+        build.case(locations=locations)
 
 
 def test_rf01_ac37_five_locations_fail(build):
     extra = build.replace(build.locations()[0], key="loc_extra")
+    locations = (*build.locations(), extra)
     with pytest.raises(ValidationError):
-        build.case(locations=(*build.locations(), extra))
+        build.case(locations=locations)
 
 
 def test_rf01_ac37_two_suspects_fail(build):
+    suspects = build.suspects()[:2]
     with pytest.raises(ValidationError):
-        build.case(suspects=build.suspects()[:2])
+        build.case(suspects=suspects)
 
 
 def test_rf01_ac37_four_suspects_fail(build):
@@ -603,9 +605,12 @@ def test_rf03_ac24_public_view_exposes_victim_and_public_data(canonical_case, mo
 
 
 def test_rf03_ac24_public_view_is_deterministic_and_frozen(canonical_case):
-    assert canonical_case.public_view() == canonical_case.public_view()
+    first = canonical_case.public_view()
+    second = canonical_case.public_view()
+    assert first == second
+    view = canonical_case.public_view()
     with pytest.raises(ValidationError):
-        canonical_case.public_view().title = "otro"
+        view.title = "otro"
 
 
 def test_rf03_ac33_public_view_has_no_private_field_names(canonical_case):

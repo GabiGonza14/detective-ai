@@ -185,10 +185,12 @@ def test_rf02_result_contract_on_failure(build, validate):
 
     result = validate(make_case(build, mut, strict=True))
     assert result.ok is False
-    assert isinstance(result.violations, tuple) and result.violations
+    assert isinstance(result.violations, tuple)
+    assert result.violations
     for violation in result.violations:
         assert CODE_RE.match(violation.code), violation.code
-        assert isinstance(violation.message, str) and violation.message.strip()
+        assert isinstance(violation.message, str)
+        assert violation.message.strip()
 
 
 def test_rf02_validation_is_deterministic_and_does_not_mutate(build, validate):

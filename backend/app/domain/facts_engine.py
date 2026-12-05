@@ -70,6 +70,125 @@ def _clock(minute: int) -> str:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
+def _draw_suspects(
+    *,
+    names: list[str],
+    roles: list[str],
+    culprit_index: int,
+    motive_place_id: str,
+    innocent_place_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Build the suspect draws, sorted alphabetically and keyed s1..s3 (no rng)."""
+    # Suspects in a random draw order; the public order is alphabetical afterwards.
+    draws: list[dict[str, Any]] = [
+        {"name": names[1 + i], "role": roles[i], "culprit": i == culprit_index}
+        for i in range(3)
+    ]
+    spare_places = iter(innocent_place_ids)
+    for draw in draws:
+        draw["place"] = motive_place_id if draw["culprit"] else next(spare_places)
+    draws.sort(key=lambda d: _sort_key(d["name"]))
+    for position, draw in enumerate(draws, start=1):
+        draw["key"] = f"s{position}"
+    return draws
+
+
+def _build_timeline(
+    rng: random.Random,
+    *,
+    draws: list[dict[str, Any]],
+    culprit_key: str,
+    scene_id: str,
+) -> tuple[Timeline, int, int, int, int]:
+    """Draw the crime times and build the timeline.
+
+    Returns ``(timeline, theft, arrive, leave, discovery)``.
+    """
+    theft = _GRID_START + _GRID_STEP * rng.randrange(_GRID_SLOTS)
+    arrive = theft - rng.randint(10, 20)
+    leave = theft + rng.randint(5, 10)
+    discovery = theft + rng.randint(45, min(120, _LAST_MINUTE - theft))
+    events: list[tuple[int, EventKind, str | None, str]] = [
+        (arrive, EventKind.ARRIVE, culprit_key, scene_id),
+        (theft, EventKind.THEFT, culprit_key, scene_id),
+        (leave, EventKind.LEAVE, culprit_key, scene_id),
+    ]
+    for draw in draws:
+        if not draw["culprit"]:
+            stay = rng.randint(theft - 45, theft + 45)
+            events.append((stay, EventKind.STAY, draw["key"], draw["place"]))
+    events.append((discovery, EventKind.DISCOVERY, None, scene_id))
+    events.sort(key=lambda e: e[0])  # stable: ties keep the insertion order
+    timeline = Timeline(
+        events=tuple(
+            TimelineEvent(
+                seq=seq, minute=minute, kind=kind, actor_key=actor, location_key=loc
+            )
+            for seq, (minute, kind, actor, loc) in enumerate(events)
+        )
+    )
+    return timeline, theft, arrive, leave, discovery
+
+
+def _evidence_specs(
+    rng: random.Random,
+    *,
+    draws: list[dict[str, Any]],
+    culprit_key: str,
+    scene_id: str,
+    motive_place_id: str,
+    crime: tuple[int, int],
+) -> tuple[list[dict[str, Any]], dict[str, tuple[int, int]]]:
+    """Draw the evidence specs (2/1/1/1) and the innocents' cover windows."""
+    arrive, leave = crime
+    presence_minute = rng.randint(arrive, leave)
+    specs: list[dict[str, Any]] = [
+        {
+            "kind": "presence",
+            "place": scene_id,
+            "subject": culprit_key,
+            "stance": Stance.INCRIMINATING,
+            "minute": presence_minute,
+            "window": (arrive, leave),
+        },
+        {
+            "kind": "method_trace",
+            "place": scene_id,
+            "subject": culprit_key,
+            "stance": Stance.INCRIMINATING,
+            "minute": None,
+            "window": None,
+        },
+        {
+            "kind": "motive",
+            "place": motive_place_id,
+            "subject": culprit_key,
+            "stance": Stance.INCRIMINATING,
+            "minute": None,
+            "window": None,
+        },
+    ]
+    cover: dict[str, tuple[int, int]] = {}
+    for draw in draws:
+        if draw["culprit"]:
+            continue
+        cover[draw["key"]] = (
+            arrive - rng.randint(5, 30),
+            leave + rng.randint(5, 30),
+        )
+        specs.append(
+            {
+                "kind": "exculpatory",
+                "place": draw["place"],
+                "subject": draw["key"],
+                "stance": Stance.EXCULPATORY,
+                "minute": None,
+                "window": cover[draw["key"]],
+            }
+        )
+    return specs, cover
+
+
 class CaseFactsEngine:
     """Builds a `CanonicalCase` from a seed and a catalog module (plan section 3)."""
 
@@ -98,125 +217,32 @@ class CaseFactsEngine:
         motive_place_id, *innocent_place_ids = rng.sample(remaining, 3)
         places = {p.id: p for p in scenario.places}
 
-        # Suspects in a random draw order; the public order is alphabetical afterwards.
-        draws = [
-            {"name": names[1 + i], "role": roles[i], "culprit": i == culprit_index}
-            for i in range(3)
-        ]
-        spare_places = iter(innocent_place_ids)
-        for draw in draws:
-            draw["place"] = motive_place_id if draw["culprit"] else next(spare_places)
-        draws.sort(key=lambda d: _sort_key(d["name"]))
-        for position, draw in enumerate(draws, start=1):
-            draw["key"] = f"s{position}"
+        draws = _draw_suspects(
+            names=names,
+            roles=roles,
+            culprit_index=culprit_index,
+            motive_place_id=motive_place_id,
+            innocent_place_ids=innocent_place_ids,
+        )
         culprit_draw = next(d for d in draws if d["culprit"])
         culprit_key = culprit_draw["key"]
 
         # 3. Timeline.
-        theft = _GRID_START + _GRID_STEP * rng.randrange(_GRID_SLOTS)
-        arrive = theft - rng.randint(10, 20)
-        leave = theft + rng.randint(5, 10)
-        discovery = theft + rng.randint(45, min(120, _LAST_MINUTE - theft))
-        events: list[tuple[int, EventKind, str | None, str]] = [
-            (arrive, EventKind.ARRIVE, culprit_key, scene_id),
-            (theft, EventKind.THEFT, culprit_key, scene_id),
-            (leave, EventKind.LEAVE, culprit_key, scene_id),
-        ]
-        for draw in draws:
-            if not draw["culprit"]:
-                stay = rng.randint(theft - 45, theft + 45)
-                events.append((stay, EventKind.STAY, draw["key"], draw["place"]))
-        events.append((discovery, EventKind.DISCOVERY, None, scene_id))
-        events.sort(key=lambda e: e[0])  # stable: ties keep the insertion order
-        timeline = Timeline(
-            events=tuple(
-                TimelineEvent(seq=seq, minute=minute, kind=kind, actor_key=actor, location_key=loc)
-                for seq, (minute, kind, actor, loc) in enumerate(events)
-            )
+        timeline, theft, arrive, leave, discovery = _build_timeline(
+            rng, draws=draws, culprit_key=culprit_key, scene_id=scene_id
         )
 
         # 4. Evidence (2/1/1/1), shuffled so that the list order carries no information.
-        by_key = {d["key"]: d for d in draws}
-        presence_minute = rng.randint(arrive, leave)
-        specs: list[dict[str, Any]] = [
-            {
-                "kind": "presence",
-                "place": scene_id,
-                "subject": culprit_key,
-                "stance": Stance.INCRIMINATING,
-                "minute": presence_minute,
-                "window": (arrive, leave),
-            },
-            {
-                "kind": "method_trace",
-                "place": scene_id,
-                "subject": culprit_key,
-                "stance": Stance.INCRIMINATING,
-                "minute": None,
-                "window": None,
-            },
-            {
-                "kind": "motive",
-                "place": motive_place_id,
-                "subject": culprit_key,
-                "stance": Stance.INCRIMINATING,
-                "minute": None,
-                "window": None,
-            },
-        ]
-        cover: dict[str, tuple[int, int]] = {}
-        for draw in draws:
-            if draw["culprit"]:
-                continue
-            cover[draw["key"]] = (arrive - rng.randint(5, 30), leave + rng.randint(5, 30))
-            specs.append(
-                {
-                    "kind": "exculpatory",
-                    "place": draw["place"],
-                    "subject": draw["key"],
-                    "stance": Stance.EXCULPATORY,
-                    "minute": None,
-                    "window": cover[draw["key"]],
-                }
-            )
-        evidence_items: list[dict[str, Any]] = []
-        for spec in specs:
-            template = rng.choice([t for t in cat.EVIDENCE_TEMPLATES if t.kind == spec["kind"]])
-            subject = by_key[spec["subject"]]
-            values = {
-                "place": places[spec["place"]].name,
-                "suspect": subject["name"],
-                "role": subject["role"].lower(),
-                "reason": motive.reason,
-                "beneficiary": motive.beneficiary,
-                "start": "",
-                "end": "",
-            }
-            interval = None
-            if spec["kind"] == "presence" and "{end}" not in template.text:
-                values["start"] = _clock(spec["minute"])
-            elif spec["window"] is not None:
-                interval = Interval(start=spec["window"][0], end=spec["window"][1])
-                values["start"], values["end"] = _clock(interval.start), _clock(interval.end)
-            if spec["kind"] == "method_trace":
-                values["trace"] = method.trace_template.format(**values)
-            evidence_items.append(
-                {
-                    "kind": _EVIDENCE_KIND[spec["kind"]],
-                    "template_id": template.id,
-                    "location_key": spec["place"],
-                    "subject_key": spec["subject"],
-                    "stance": spec["stance"],
-                    "directness": "direct",
-                    "minute": spec["minute"],
-                    "interval": interval,
-                    "mentions": (subject["name"],) if "{suspect}" in template.text else (),
-                    "base_text": template.text.format(**values),
-                }
-            )
-        rng.shuffle(evidence_items)
-        evidence = tuple(
-            EvidenceFact(key=f"e{i}", **item) for i, item in enumerate(evidence_items, start=1)
+        evidence, cover = self._build_evidence(
+            rng,
+            draws=draws,
+            places=places,
+            motive=motive,
+            method=method,
+            culprit_key=culprit_key,
+            scene_id=scene_id,
+            motive_place_id=motive_place_id,
+            crime=(arrive, leave),
         )
 
         # 5. Suspects: public data and authorized private context.
@@ -284,6 +310,92 @@ class CaseFactsEngine:
                 timeline=timeline,
             ),
         )
+
+    def _build_evidence(
+        self,
+        rng: random.Random,
+        *,
+        draws: list[dict[str, Any]],
+        places: dict[str, Any],
+        motive: Any,
+        method: Any,
+        culprit_key: str,
+        scene_id: str,
+        motive_place_id: str,
+        crime: tuple[int, int],
+    ) -> tuple[tuple[EvidenceFact, ...], dict[str, tuple[int, int]]]:
+        """Build the shuffled evidence and the innocents' cover windows."""
+        by_key = {d["key"]: d for d in draws}
+        specs, cover = _evidence_specs(
+            rng,
+            draws=draws,
+            culprit_key=culprit_key,
+            scene_id=scene_id,
+            motive_place_id=motive_place_id,
+            crime=crime,
+        )
+        evidence_items = [
+            self._evidence_item(
+                rng,
+                spec=spec,
+                subject=by_key[spec["subject"]],
+                places=places,
+                motive=motive,
+                method=method,
+            )
+            for spec in specs
+        ]
+        rng.shuffle(evidence_items)
+        evidence = tuple(
+            EvidenceFact(key=f"e{i}", **item)
+            for i, item in enumerate(evidence_items, start=1)
+        )
+        return evidence, cover
+
+    def _evidence_item(
+        self,
+        rng: random.Random,
+        *,
+        spec: dict[str, Any],
+        subject: dict[str, Any],
+        places: dict[str, Any],
+        motive: Any,
+        method: Any,
+    ) -> dict[str, Any]:
+        """Pick a template with ``rng`` and render one evidence item."""
+        template = rng.choice(
+            [t for t in self._catalog.EVIDENCE_TEMPLATES if t.kind == spec["kind"]]
+        )
+        values = {
+            "place": places[spec["place"]].name,
+            "suspect": subject["name"],
+            "role": subject["role"].lower(),
+            "reason": motive.reason,
+            "beneficiary": motive.beneficiary,
+            "start": "",
+            "end": "",
+        }
+        interval = None
+        if spec["kind"] == "presence" and "{end}" not in template.text:
+            values["start"] = _clock(spec["minute"])
+        elif spec["window"] is not None:
+            interval = Interval(start=spec["window"][0], end=spec["window"][1])
+            values["start"] = _clock(interval.start)
+            values["end"] = _clock(interval.end)
+        if spec["kind"] == "method_trace":
+            values["trace"] = method.trace_template.format(**values)
+        return {
+            "kind": _EVIDENCE_KIND[spec["kind"]],
+            "template_id": template.id,
+            "location_key": spec["place"],
+            "subject_key": spec["subject"],
+            "stance": spec["stance"],
+            "directness": "direct",
+            "minute": spec["minute"],
+            "interval": interval,
+            "mentions": (subject["name"],) if "{suspect}" in template.text else (),
+            "base_text": template.text.format(**values),
+        }
 
     def _build_suspect(
         self,

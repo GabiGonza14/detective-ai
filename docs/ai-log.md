@@ -965,3 +965,240 @@
   restaurar ni modificar el proyecto ajeno y autorizó el Gate B.
 - Estado: Gate B autorizado. Commit, push y Pull Request hacia `main` con
   `Closes #14`; merge pendiente del director.
+
+### LOG-013 - Núcleo determinista del dominio de casos (T1 a T4)
+
+- Fecha: 04/12/2026 a 05/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tareas T1 a T4.
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer y
+  developer).
+- Modo: TDD (Red → Green → Refactor) con ejecución centralizada en el
+  orquestador.
+- Agente / Rol:
+  - qa-engineer, con la Skill `test-driven-development`: pruebas y fixtures.
+  - developer, con la misma Skill: código de producción.
+  - reviewer, con la Skill `project-code-review`: revisión independiente.
+  - Orquestador: Issue, rama, ejecución de comandos, dos ajustes de formato
+    (E501) y registro.
+  - Director: Gate A y decisiones.
+- Tarea: Implementar el núcleo determinista del dominio de casos según las
+  filas T1 a T4 de `docs/specs/slice-1/tasks.md`.
+- Seguimiento de LOG-012: el director integró el PR #15 (merge `429b970`) y el
+  Issue #14 se cerró.
+- Resultado:
+  - **T1** (`backend/app/domain/models.py`): modelos canónicos congelados,
+    solo tuplas, `extra="forbid"`, validadores de unicidad, integridad
+    referencial, cronología ordenada, minutos en 0..1439 y hora del hallazgo
+    posterior al robo. Proyección pública `public_view()` sin claves ni datos
+    privados.
+  - **T2** (`backend/app/domain/catalogs/easy_v1.py`): catálogo inmutable
+    con 4 escenarios, 28 nombres, 6 métodos, 7 motivos y plantillas de
+    evidencia, coartada y secreto. Estimación combinatoria informativa:
+    1.168.347.608.064.000 combinaciones (no es un número de casos válidos).
+  - **T3** (`backend/app/domain/coherence.py`): `CoherenceValidator` con las
+    reglas V-b, V-c, V-d (incluida la pertenencia al catálogo), V-e, V-f,
+    V-h, V-i, V-j, V-k, V-ded y V-loc. Funciona también sobre casos sin
+    validar (`model_construct`). Cuatro fixtures adaptados del piloto (robo
+    duplicado, evidencia duplicada, motivo de relleno e ID interno en el
+    texto) con su procedencia y SHA-256.
+  - **T4** (`backend/app/domain/facts_engine.py`): `CaseFactsEngine`
+    determinista con `random.Random(seed)` local, sin estado global ni reloj.
+- Evidencia Red/Green (salida real del orquestador):
+  - T1: Red con 57 errores (módulo ausente). Green con 59 pruebas.
+  - T2: Red con error de recolección (módulo ausente). Green con 26 pruebas.
+  - T3: Red con 115 errores (módulo ausente) y 44 pruebas que ya pasaban (las
+    que rechaza el modelo de T1 y las de integridad del piloto). Green con 244
+    pruebas en la suite.
+  - Cierre de V-d (pertenencia al catálogo): Red con 12 fallos por aserción.
+    Green con el resto de la suite.
+  - T4: Red con 52 errores (módulo ausente). Green con 322 pruebas.
+  - Hallazgos del reviewer: Red con 12 fallos por aserción. La primera
+    corrección dejó 2 falsos positivos de V-b, que se corrigieron en una
+    segunda iteración.
+  - Contracción del título: Red con 13 fallos y Green con 372 pruebas.
+  - Final: 372 pruebas pasan, `ruff check` limpio y `pip check` sin errores.
+- Evaluación de 1.000 semillas (NFR-6, semillas 0 a 999):
+  - 1000/1000 casos válidos según el `CoherenceValidator`, sin violaciones.
+  - 13 de 13 minutos de robo posibles.
+  - Culpable por posición alfabética: 34,3 %, 30,3 % y 35,4 %.
+  - Variedad: 893 combinaciones distintas de escenario, objeto, método, motivo
+    y rol del culpable, en 4 escenarios.
+- Revisión del reviewer:
+  - Primera ronda: aprobable con cambios. Un hallazgo importante (V-b no
+    detectaba un actor en dos lugares si los eventos no coincidían en el
+    mismo minuto) y ocho menores.
+  - Se corrigieron con TDD el hallazgo importante y seis menores: rango de
+    minutos, normalización única, pruebas de la exclusión del sustantivo
+    "robo" y de la ventana N-6, apellidos en el catálogo, minuto real del
+    robo ausente del payload público y docstring del motor.
+  - Uno se documentó (reproducibilidad limitada a Python 3.13 y a la versión
+    de catálogo y motor) y otro se pospuso a T5 (`presence_camera` y las horas
+    permitidas en N-4).
+  - Ronda final: aprobable. Un menor sobre un comentario de prueba, corregido
+    por el qa-engineer con un caso nuevo.
+- **Problemas detectados:**
+  - El caso válido del `conftest` no cumplía BR-13 ni V-ded. El qa-engineer
+    lo corrigió y una prueba lo comprueba.
+  - Las primeras pruebas de T3 usaban IDs de método y motivo inexistentes en
+    el catálogo, así que V-d no comprobaba la pertenencia. Se corrigió con
+    TDD.
+  - La plantilla de motivo producía "a el propio sospechoso" (214 de 1.000
+    semillas). Se corrigió como refactor del catálogo.
+  - El título `"Robo de " + nombre` producía "Robo de el …" y la descripción
+    de la víctima "de el …" en 661 de 1.000 semillas. El ejemplo del plan §6
+    usaba "Robo del broche de esmeraldas", en contradicción con la fórmula.
+  - **Decisión del director (05/12/2026):** contraer "de el" a "del" en el
+    título y en la descripción de la víctima, conservando los artículos del
+    catálogo ("Robo del manuscrito iluminado", "Robo de la pintura
+    antigua"), sin reemplazos indiscriminados.
+    - Implementación con TDD: función pura `with_de` en el motor. Red con 13
+      fallos (9 por la función ausente y 4 en el título, la víctima y las
+      1.000 semillas). Green con toda la suite.
+    - `plan.md` (§3, §4 y §12) actualizado con la fórmula
+      `"Robo " + de(nombre)`. R-3 de `spec.md` no contiene la fórmula, así
+      que no se modificó.
+    - Resultado en 1.000 semillas: 0 secuencias "de el" o "a el" en los
+      textos públicos base; los títulos usan "Robo del …" o "Robo de la …".
+  - En `docs/deliverables/preliminary/` aparecieron tres archivos ajenos sin
+    seguimiento (`.msi`, `.pdf` y `.pptx`). No se abrieron ni se movieron y
+    quedan fuera de Git.
+- Intervención humana: el director autorizó el Gate A (Issue #16 y rama
+  `feat/case-domain` desde `429b970`) y el uso de qa-engineer, developer y
+  reviewer.
+- Validación:
+  - `pytest -s`: 372 pruebas pasan, incluidas las 1.000 semillas.
+  - `ruff check .`: limpio. `pip check`: sin dependencias rotas.
+  - Sin dependencias nuevas, sin Ollama ni inferencias.
+  - En `docs/specs/` solo cambia `plan.md` (fórmula del título, autorizada).
+    Sin cambios en `spec.md`, `tasks.md`, `docs/architecture/`,
+    `experiments/` ni `CLAUDE.md`; la etiqueta `architecture-original` sigue en `3954ba4`. El
+    proyecto ajeno de `C:\Users\gabig` no cambió.
+  - Antes de cada comando con efectos se aplicó la regla de la sección 9 de
+    `CLAUDE.md`.
+- Limitaciones pendientes:
+  - AC-24, AC-25, AC-33 y AC-34 se cumplen solo en el nivel de modelo; la API
+    y la interfaz se verifican en T9 a T12. AC-3 se completa en T9, y la
+    ausencia de la semilla en la API (AC-30), en T10.
+  - Las validaciones son estructurales y léxicas; no garantizan coherencia
+    semántica (NFR-7).
+  - Las 1.000 semillas (0 a 999) son una muestra: no demuestran la coherencia
+    de todos los casos posibles.
+  - La prueba de imports por AST (regla de dependencias del dominio)
+    corresponde a T10.
+- Evidencia: Issue #16, rama `feat/case-domain`.
+- Revisión del director: aprobó T1–T4, la revisión final del reviewer y la
+  contracción del título, y autorizó el Gate B.
+- Estado: Gate B autorizado. Commit, push y Pull Request hacia `main` con
+  `Closes #16`; merge pendiente del director.
+- **Corrección del Quality Gate de SonarCloud (PR #17, 05/12/2026):**
+  - Causa: el Quality Gate falló por Reliability C y Security C en el código
+    nuevo (se exige A). El orquestador consultó las 46 anotaciones del check
+    run sobre `d61e90a`:
+    - S2245 (PRNG, vulnerabilidad MEDIUM): 20 en `facts_engine.py`. Causa
+      Security C.
+    - S5863 (misma expresión a ambos lados de la aserción, bug MEDIUM): 2.
+      Causa Reliability C.
+    - Code smells: S3776 (complejidad cognitiva) 4, S1192 (literal
+      duplicado) 1, S5778 (varias invocaciones en `pytest.raises`) 12 y
+      S9073 (aserciones compuestas) 7.
+  - qa-engineer:
+    - corrigió las pruebas de S5863, S5778 y S9073 sin eliminar ninguna
+      aserción;
+    - añadió una prueba del valor combinatorio conocido;
+    - añadió un golden SHA-256 de 10 semillas (AC-30) como prueba de
+      caracterización.
+  - developer:
+    - refactorizó `generate` (21), `_check_timeline` (18),
+      `_check_distribution` (16) y `_check_deducibility` (22) con funciones
+      auxiliares privadas;
+    - extrajo la constante `SELF_BENEFICIARY`.
+    - S2245 no se modificó: `random.Random(seed)` es un requisito aprobado.
+  - Equivalencia: el orquestador capturó antes del refactor el SHA-256 de
+    `model_dump_json()` para las semillas 0 a 999. Después del refactor, los
+    1.000 hashes son idénticos (agregado `ddb83f31…5527`).
+  - Golden visto en rojo: con una mutación temporal de la semilla del `rng`,
+    aplicada en memoria y sin modificar archivos, fallaron 10 de 10 casos.
+  - reviewer: aprobable.
+    - Confirmó que `coherence.py` conserva las condiciones, los códigos, los
+      mensajes y el orden de emisión, y que `generate` conserva la secuencia
+      del `rng`.
+    - Señaló dos menores. La aserción `first is not second` sin respaldo en
+      ningún AC se eliminó. Ver en rojo el golden se resolvió con la mutación
+      descrita.
+  - Validación:
+    - `pytest -s`: 383 pruebas pasan.
+    - NFR-6: 1000/1000 casos válidos, sin violaciones, 13 de 13 minutos,
+      culpable 34,3 %, 30,3 % y 35,4 %, y 893 combinaciones; todo igual que
+      antes.
+    - `ruff check`: limpio. `pip check`: sin errores. `git diff --check`:
+      sin errores.
+  - Análisis de S2245:
+    - El reviewer considera que no son una vulnerabilidad real si la semilla
+      es privada e impredecible (`secrets.randbits(63)` en T9, plan §4).
+    - Advierte además que el `seed` que el plan pasaba a `case_narrate` y a
+      Ollama (§10) no debía ser la semilla del motor.
+  - Decisión del director (05/12/2026):
+    - Aprobó las 26 correcciones, las 383 pruebas y la equivalencia de las
+      1.000 semillas.
+    - S2245: se mantiene provisionalmente `random.Random(seed)`. El director
+      no considera demostrado que mantener secreta la semilla garantice por
+      sí solo la impredecibilidad del caso.
+      - Queda documentado en el plan §5.1: el uso es exclusivo para contenido
+        ficticio reproducible, no para autenticación, tokens ni
+        identificadores criptográficos. La semilla se generará en T9 con
+        `secrets.randbits(63)` y será privada. Hay un riesgo residual de
+        predicción de los hechos, y el modelo de amenazas es el de una
+        aplicación local.
+      - Las 20 incidencias siguen abiertas, sin marcar como Safe, Accepted ni
+        False Positive y sin NOSONAR. Security C se mantendrá en SonarCloud.
+    - Separación de semillas: aprobó la recomendación del reviewer y
+      autorizó actualizar `plan.md` y `tasks.md`.
+      - `plan.md`: §2 paso 4, nueva §5.1, §10.2, §11, §12 y §16.
+      - `tasks.md`: T9 a T12.
+      - Contenido: la semilla del motor y la narrativa son independientes; la
+        del motor nunca va a MCP ni a Ollama; ninguna semilla se expone en la
+        API pública ni en los logs normales; T9 a T12 lo comprueban con
+        pruebas.
+      - No se implementa todavía.
+    - Autorizó el commit `refactor: address SonarCloud findings in case
+      domain`, el push a `feat/case-domain` y la actualización del PR #17,
+      sin merge.
+  - Commit `da125ce` en `feat/case-domain`, con push y la descripción del
+    PR #17 actualizada.
+    - El nuevo análisis de SonarCloud solo falló por Security C: 10
+      incidencias S2245 abiertas en `facts_engine.py`, líneas 205, 206, 207,
+      209, 210, 213, 214, 215, 217 y 249.
+    - Reliability ya no falló.
+- **Aceptación del riesgo S2245 (decisión humana, 05/12/2026):**
+  - El director revisó las 10 incidencias S2245 en SonarCloud y las marcó
+    personalmente como **Accepted**. El orquestador no marcó ninguna
+    incidencia, no añadió NOSONAR, no desactivó reglas ni modificó el
+    Quality Gate.
+  - Decisión: mantener `random.Random(seed)` exclusivamente para la
+    generación determinista de contenido ficticio y aceptar temporalmente el
+    riesgo residual bajo las condiciones documentadas en el plan §5.1.
+  - Justificación:
+    - El PRNG no se usa para autenticación, tokens ni identificadores que
+      requieran seguridad criptográfica.
+    - La semilla privada del motor se generará en T9 con
+      `secrets.randbits(63)`, será independiente de la semilla narrativa y
+      nunca se enviará a MCP, a Ollama, a la API pública ni a los logs
+      normales.
+    - El modelo de amenazas actual es el de una aplicación local de un solo
+      jugador.
+  - Alcance:
+    - La aceptación **no constituye una corrección de la vulnerabilidad** ni
+      una demostración de seguridad criptográfica.
+    - Persiste un riesgo residual de predicción de los hechos.
+  - Condiciones:
+    - Las pruebas de aislamiento de semillas de T9 a T12 (`tasks.md`) son
+      **obligatorias**.
+    - El riesgo debe **reevaluarse antes de cualquier exposición pública o
+      multiusuario**.
+  - Resultado: el director aceptó las incidencias a las 06:12 UTC y
+    SonarCloud recalculó el análisis de `da125ce` sin una nueva ejecución.
+    El Quality Gate pasó a **Passed**, con 0 incidencias nuevas, 10 aceptadas
+    y 0 Security Hotspots. El check de GitHub quedó en `success`.
+  - Estado: Quality Gate en verde. Commit documental `docs: record SonarCloud
+    risk acceptance` autorizado. Merge pendiente del director.

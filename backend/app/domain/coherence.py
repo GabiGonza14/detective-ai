@@ -1,0 +1,567 @@
+"""Deterministic coherence validator for canonical case facts and base texts.
+
+Spec refs: R-6 b-f/h-k, R-21, BR-2, BR-3, BR-6, BR-8, BR-13, BR-14; AC-2, AC-5..AC-9,
+AC-18, AC-19, AC-32..AC-34, AC-37 (plan sections 3.1, 7 and 7.1).
+
+The validator is pure (no I/O, no clock, no LLM) and reports every violated rule.
+It does not assume that the model invariants hold: it must also work on instances
+built with `model_construct` (defense in depth). Messages never include private
+texts (alibis, secrets, solution texts).
+
+The lexicon below (N-2 internal ids, N-6 authorship, filler list, evidence terms) is
+exposed as module constants so that the narrative validator can reuse it.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+
+from app.domain.catalogs import easy_v1
+from app.domain.models import (
+    CanonicalCase,
+    EventKind,
+    EvidenceKind,
+    Level,
+    Stance,
+    Suspect,
+    TimelineEvent,
+    normalize_text,
+)
+
+_METHOD_IDS = frozenset(m.id for m in easy_v1.METHODS)
+_MOTIVE_IDS = frozenset(m.id for m in easy_v1.MOTIVES)
+
+# ---------------------------------------------------------------------------
+# Lexicon (normalized text: lowercase, no accents)
+# ---------------------------------------------------------------------------
+# N-2: internal ids (applied to normalized text, hence lowercase letters only).
+INTERNAL_ID_RE = re.compile(r"\b[psel]-?\d{1,2}\b")
+INTERNAL_UUID_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+)
+INTERNAL_WORD_RE = re.compile(r"\b(culprit|points_to|slot|key|seed)\b")
+INTERNAL_ID_PATTERNS = (INTERNAL_ID_RE, INTERNAL_UUID_RE, INTERNAL_WORD_RE)
+
+# N-6: authorship statements.
+AUTHORSHIP_RE = re.compile(
+    r"culpable|\bladr(?:on|ona|ones|onas)\b|\bautor(?:a|es|as)? del robo\b"
+    r"|\bresponsables? del robo\b|confes|\bfue quien\b"
+)
+# N-6: verbs robar/sustraer/llevarse within AUTHORSHIP_WINDOW words of a person name.
+AUTHORSHIP_VERBS = frozenset(
+    {
+        "robar", "roba", "robo", "robaba", "robaron", "robado", "robada", "robe",
+        "robando", "llevarse", "llevo", "llevaron", "llevandose",
+    }
+)  # fmt: skip
+AUTHORSHIP_VERB_PREFIXES = ("sustra",)
+AUTHORSHIP_WINDOW = 6
+# "robo" right after one of these words is the noun ("el robo", "del robo"), not the verb.
+NOUN_CONTEXT_WORDS = frozenset(
+    {"el", "del", "al", "un", "ese", "este", "aquel", "otro", "ningun", "tras", "de", "por", "su"}
+)
+
+# V-d: concrete method/motive.
+MIN_CONCRETE_TEXT_CHARS = 20
+FILLER_EXACT = frozenset(
+    {
+        "robo", "vandalismo", "robo y vandalismo", "hurto", "sin motivo", "ninguno",
+        "ninguna", "n/a", "nada",
+    }
+)  # fmt: skip
+FILLER_PHRASES = (
+    "no especificado",
+    "no especificada",
+    "no esta especificado",
+    "no esta especificada",
+    "sin especificar",
+    "desconocido",
+    "desconocida",
+    "no se sabe",
+    "por determinar",
+)
+
+# V-loc / N-10: evidence terms, hours.
+EVIDENCE_TERMS_RE = re.compile(
+    r"\b(pistas?|evidencias?|indicios?|pruebas?|huellas?|rastros?|coartadas?)\b"
+)
+HOUR_RES = (
+    re.compile(r"\b\d{1,2}:\d{2}\b"),
+    re.compile(r"\blas?\s+\d{1,2}\b"),
+    re.compile(r"\b\d{1,2}\s?h\b"),
+)
+
+MIN_NAME_TOKEN_CHARS = 3
+EXPECTED_SUSPECTS = 3
+EXPECTED_LOCATIONS = 4
+EXPECTED_EVIDENCE = 5
+
+
+def _actor_spans(events: Iterable[TimelineEvent]) -> list[tuple[str, int, int]]:
+    """(location, start, end) occupation spans of ONE actor's time-ordered events.
+
+    ARRIVE opens a span closed by the next LEAVE at the same place (open: until 1439).
+    STAY events are independent presence points (start == end); they are not merged,
+    since a merged [min, max] could wrap a visit elsewhere that lies between them.
+    """
+    spans: list[tuple[str, int, int]] = []
+    open_at: dict[str, int] = {}
+    for e in events:
+        if e.kind == EventKind.ARRIVE:
+            open_at.setdefault(e.location_key, e.minute)
+        elif e.kind == EventKind.LEAVE:
+            start = open_at.pop(e.location_key, None)
+            if start is not None:
+                spans.append((e.location_key, start, e.minute))
+        elif e.kind == EventKind.STAY:
+            spans.append((e.location_key, e.minute, e.minute))
+    spans.extend((loc, start, 1439) for loc, start in open_at.items())
+    return spans
+
+
+def _actor_in_two_places(case: CanonicalCase) -> bool:
+    by_actor: dict[str, list[TimelineEvent]] = {}
+    for e in case.solution.timeline.events:
+        if e.actor_key is not None:
+            by_actor.setdefault(e.actor_key, []).append(e)
+    for actor_events in by_actor.values():
+        spans = _actor_spans(sorted(actor_events, key=lambda e: (e.minute, e.seq)))
+        for i, (loc_a, start_a, end_a) in enumerate(spans):
+            for loc_b, start_b, end_b in spans[i + 1 :]:
+                if loc_a != loc_b and start_a <= end_b and start_b <= end_a:
+                    return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Result types
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Violation:
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class CoherenceResult:
+    ok: bool
+    violations: tuple[Violation, ...]
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def _words(normalized: str) -> list[str]:
+    return re.findall(r"\w+", normalized)
+
+
+def _name_tokens(names: Iterable[str]) -> frozenset[str]:
+    return frozenset(
+        token
+        for name in names
+        for token in _words(normalize_text(name))
+        if len(token) >= MIN_NAME_TOKEN_CHARS
+    )
+
+
+def _public_texts(case: CanonicalCase) -> Iterator[tuple[str, str]]:
+    """(slot, text) of every public base text, title included."""
+    yield "title", case.title
+    yield "victim", case.victim.name
+    yield "victim", case.victim.relation
+    yield "victim", case.victim.base_description
+    yield "item", case.stolen_item.name
+    yield "item", case.stolen_item.base_description
+    for loc in case.locations:
+        yield "location", loc.name
+        yield "location", loc.base_description
+    for suspect in case.suspects:
+        yield "suspect", suspect.public.name
+        yield "suspect", suspect.public.role
+        yield "suspect", suspect.public.base_description
+    for ev in case.evidence:
+        yield "evidence", ev.base_text
+
+
+def _authorship_texts(case: CanonicalCase) -> Iterator[tuple[str, str]]:
+    yield "victim", case.victim.base_description
+    yield "item", case.stolen_item.base_description
+    for loc in case.locations:
+        yield "location", loc.base_description
+    for suspect in case.suspects:
+        yield "suspect", suspect.public.base_description
+    for ev in case.evidence:
+        yield "evidence", ev.base_text
+
+
+def _has_authorship_verb_near_name(normalized: str, names: frozenset[str]) -> bool:
+    words = _words(normalized)
+    name_positions = [i for i, w in enumerate(words) if w in names]
+    if not name_positions:
+        return False
+    for i, word in enumerate(words):
+        is_verb = word in AUTHORSHIP_VERBS or word.startswith(AUTHORSHIP_VERB_PREFIXES)
+        if not is_verb:
+            continue
+        if word == "robo" and i > 0 and words[i - 1] in NOUN_CONTEXT_WORDS:
+            continue
+        if any(abs(i - j) <= AUTHORSHIP_WINDOW for j in name_positions):
+            return True
+    return False
+
+
+def _crime_window(case: CanonicalCase) -> tuple[int, int] | None:
+    culprit = case.solution.culprit_key
+    events = case.solution.timeline.events
+    arrivals = [e.minute for e in events if e.kind == EventKind.ARRIVE and e.actor_key == culprit]
+    departures = [e.minute for e in events if e.kind == EventKind.LEAVE and e.actor_key == culprit]
+    if not arrivals or not departures:
+        return None
+    start, end = min(arrivals), max(departures)
+    return (start, end) if start <= end else None
+
+
+class _Collector:
+    def __init__(self) -> None:
+        self.items: list[Violation] = []
+
+    def add(self, code: str, message: str) -> None:
+        self.items.append(Violation(code=code, message=message))
+
+
+# ---------------------------------------------------------------------------
+# Validator
+# ---------------------------------------------------------------------------
+class CoherenceValidator:
+    """BR-14 checks on canonical facts and base texts (plan section 7.1)."""
+
+    def validate(self, case: CanonicalCase) -> CoherenceResult:
+        out = _Collector()
+        self._check_timeline(case, out)  # V-b
+        self._check_duplicates(case, out)  # V-c
+        self._check_concrete_solution(case, out)  # V-d
+        self._check_internal_ids(case, out)  # V-e
+        self._check_easy_level(case, out)  # V-f
+        self._check_evidence_stances(case, out)  # V-h
+        self._check_distribution(case, out)  # V-i
+        self._check_authorship(case, out)  # V-j
+        self._check_contradicted_alibi(case, out)  # V-k
+        self._check_deducibility(case, out)  # V-ded
+        self._check_location_texts(case, out)  # V-loc
+        violations = tuple(out.items)
+        return CoherenceResult(ok=not violations, violations=violations)
+
+    # -- V-b -----------------------------------------------------------------
+    @staticmethod
+    def _check_timeline(case: CanonicalCase, out: _Collector) -> None:
+        events = case.solution.timeline.events
+        thefts = [e for e in events if e.kind == EventKind.THEFT]
+        discoveries = [e for e in events if e.kind == EventKind.DISCOVERY]
+
+        _check_timeline_shape(events, thefts, discoveries, out)
+        if _actor_in_two_places(case):
+            out.add("V-b", "an actor is in two places at the same time")
+        _check_timeline_references(case, out)
+        _check_theft_scene(case, thefts, out)
+        _check_discovery_order(case, thefts, discoveries, out)
+
+    # -- V-c -----------------------------------------------------------------
+    @staticmethod
+    def _check_duplicates(case: CanonicalCase, out: _Collector) -> None:
+        evidence = case.evidence
+        if len({e.key for e in evidence}) != len(evidence):
+            out.add("V-c", "duplicated evidence key")
+        if len({(e.template_id, e.subject_key) for e in evidence}) != len(evidence):
+            out.add("V-c", "duplicated evidence (template, subject)")
+        if len({normalize_text(e.base_text) for e in evidence}) != len(evidence):
+            out.add("V-c", "duplicated evidence base text")
+
+    # -- V-d -----------------------------------------------------------------
+    @staticmethod
+    def _check_concrete_solution(case: CanonicalCase, out: _Collector) -> None:
+        sol = case.solution
+        for label, ident, text, known in (
+            ("method", sol.method_id, sol.method_text, _METHOD_IDS),
+            ("motive", sol.motive_id, sol.motive_text, _MOTIVE_IDS),
+        ):
+            if not ident.strip():
+                out.add("V-d", f"{label} id is empty")
+            elif ident not in known:
+                out.add("V-d", f"{label} id is not a catalog id")
+            if not _is_concrete(text):
+                out.add("V-d", f"{label} text is empty, too short or filler")
+
+    # -- V-e -----------------------------------------------------------------
+    @staticmethod
+    def _check_internal_ids(case: CanonicalCase, out: _Collector) -> None:
+        for slot, text in _public_texts(case):
+            normalized = normalize_text(text)
+            if any(pattern.search(normalized) for pattern in INTERNAL_ID_PATTERNS):
+                out.add("V-e", f"internal id in a public base text ({slot})")
+
+    # -- V-f -----------------------------------------------------------------
+    @staticmethod
+    def _check_easy_level(case: CanonicalCase, out: _Collector) -> None:
+        suspects = case.suspects
+        keys = [s.public.key for s in suspects]
+        if case.level != Level.EASY:
+            out.add("V-f", "level must be easy")
+        if len(suspects) != EXPECTED_SUSPECTS or len(set(keys)) != len(keys):
+            out.add("V-f", "easy level requires exactly 3 distinct suspects")
+        if case.solution.culprit_key not in keys:
+            out.add("V-f", "the culprit must be one of the suspects")
+        if any(not s.private.cooperative for s in suspects):
+            out.add("V-f", "all suspects must be cooperative at easy level")
+        if any(e.directness != "direct" for e in case.evidence):
+            out.add("V-f", "all evidence must be direct at easy level")
+
+    # -- V-h -----------------------------------------------------------------
+    @staticmethod
+    def _check_evidence_stances(case: CanonicalCase, out: _Collector) -> None:
+        culprit = case.solution.culprit_key
+        evidence = case.evidence
+        innocents = [s.public.key for s in case.suspects if s.public.key != culprit]
+        if len(evidence) != EXPECTED_EVIDENCE:
+            out.add("V-h", "the case must have exactly 5 evidence items")
+
+        incriminating = [e for e in evidence if e.stance == Stance.INCRIMINATING]
+        kinds = sorted(str(e.kind) for e in incriminating)
+        wanted = sorted(
+            str(k) for k in (EvidenceKind.PRESENCE, EvidenceKind.METHOD_TRACE, EvidenceKind.MOTIVE)
+        )
+        if kinds != wanted or any(e.subject_key != culprit for e in incriminating):
+            out.add("V-h", "expected 3 incriminating items (presence, method, motive)")
+
+        exculpatory = Counter(e.subject_key for e in evidence if e.stance == Stance.EXCULPATORY)
+        if exculpatory != Counter(innocents):
+            out.add("V-h", "expected exactly 1 exculpatory item per innocent suspect")
+
+    # -- V-i -----------------------------------------------------------------
+    @staticmethod
+    def _check_distribution(case: CanonicalCase, out: _Collector) -> None:
+        keys = [loc.key for loc in case.locations]
+        known = set(keys)
+        scene, motive = case.scene_key, case.motive_location_key
+        if len(keys) != EXPECTED_LOCATIONS or len(known) != len(keys):
+            out.add("V-i", "the case must have exactly 4 distinct locations")
+        if scene not in known or motive not in known or scene == motive:
+            out.add("V-i", "scene and motive locations must be two distinct known locations")
+        if any(e.location_key not in known for e in case.evidence):
+            out.add("V-i", "evidence placed in an unknown location")
+
+        by_location = _evidence_by_location(case, known)
+        for key in keys:
+            items = by_location.get(key, [])
+            if not _is_location_distribution_ok(key, items, scene, motive):
+                out.add("V-i", "evidence distribution violates 2/1/1/1 (BR-13)")
+
+    # -- V-j -----------------------------------------------------------------
+    @staticmethod
+    def _check_authorship(case: CanonicalCase, out: _Collector) -> None:
+        names = _name_tokens(s.public.name for s in case.suspects)
+        for slot, text in _authorship_texts(case):
+            normalized = normalize_text(text)
+            if AUTHORSHIP_RE.search(normalized) or _has_authorship_verb_near_name(
+                normalized, names
+            ):
+                out.add("V-j", f"authorship statement in a base text ({slot})")
+
+    # -- V-k -----------------------------------------------------------------
+    @staticmethod
+    def _check_contradicted_alibi(case: CanonicalCase, out: _Collector) -> None:
+        culprit = _find_suspect(case, case.solution.culprit_key)
+        if culprit is None:
+            out.add("V-k", "culprit not found, alibi cannot be contradicted")
+            return
+        alibi = culprit.private.declared_alibi
+        contradicted = any(
+            e.kind == EvidenceKind.PRESENCE
+            and e.subject_key == culprit.public.key
+            and e.minute is not None
+            and e.location_key != alibi.location_key
+            and alibi.interval.start <= e.minute <= alibi.interval.end
+            for e in case.evidence
+        )
+        if not contradicted:
+            out.add("V-k", "no evidence contradicts the culprit's declared alibi")
+
+    # -- V-ded ---------------------------------------------------------------
+    @staticmethod
+    def _check_deducibility(case: CanonicalCase, out: _Collector) -> None:
+        culprit_key = case.solution.culprit_key
+        window = _crime_window(case)
+        suspects = case.suspects
+        innocents = [s for s in suspects if s.public.key != culprit_key]
+
+        if window is None:
+            out.add("V-ded", "the crime window (culprit ARRIVE..LEAVE) cannot be determined")
+        else:
+            _check_innocents_cleared(case, innocents, window, out)
+            _check_presence_in_window(case, window, out)
+
+        for e in case.evidence:
+            if e.stance == Stance.INCRIMINATING and e.subject_key != culprit_key:
+                out.add("V-ded", "an incriminating item is compatible with an innocent suspect")
+
+        culprit = _find_suspect(case, culprit_key)
+        if culprit is not None:
+            role = normalize_text(culprit.public.role)
+            if any(normalize_text(s.public.role) == role for s in innocents):
+                out.add(
+                    "V-ded", "the method trace attribute (role) is not exclusive to the culprit"
+                )
+
+    # -- V-loc ---------------------------------------------------------------
+    @staticmethod
+    def _check_location_texts(case: CanonicalCase, out: _Collector) -> None:
+        names = _name_tokens(
+            [case.victim.name, *(s.public.name for s in case.suspects)]
+        )
+        for loc in case.locations:
+            normalized = normalize_text(loc.base_description)
+            if any(r.search(normalized) for r in HOUR_RES):
+                out.add("V-loc", "location description contains an hour")
+            if EVIDENCE_TERMS_RE.search(normalized):
+                out.add("V-loc", "location description contains evidence terms")
+            if any(word in names for word in _words(normalized)):
+                out.add("V-loc", "location description contains a person name")
+
+
+def _is_concrete(text: str) -> bool:
+    stripped = text.strip()
+    if len(stripped) < MIN_CONCRETE_TEXT_CHARS:
+        return False
+    plain = " ".join(re.sub(r"[^\w\s/]", " ", normalize_text(stripped)).split())
+    if not plain or plain in FILLER_EXACT:
+        return False
+    return not any(re.search(rf"\b{re.escape(p)}\b", plain) for p in FILLER_PHRASES)
+
+
+def _check_timeline_shape(
+    events: Sequence[TimelineEvent],
+    thefts: list[TimelineEvent],
+    discoveries: list[TimelineEvent],
+    out: _Collector,
+) -> None:
+    """V-b: event cardinality, strict ordering and duplicated events."""
+    if len(thefts) != 1:
+        out.add("V-b", "timeline must contain exactly one THEFT event")
+    if len(discoveries) != 1:
+        out.add("V-b", "timeline must contain exactly one DISCOVERY event")
+
+    order = [(e.minute, e.seq) for e in events]
+    if any(a >= b for a, b in zip(order, order[1:], strict=False)):
+        out.add("V-b", "timeline is not strictly ordered by (minute, seq)")
+
+    counts = Counter((e.minute, str(e.kind), e.actor_key) for e in events)
+    if any(n > 1 for n in counts.values()):
+        out.add("V-b", "timeline has duplicated events (minute, kind, actor)")
+
+
+def _check_timeline_references(case: CanonicalCase, out: _Collector) -> None:
+    """V-b: every event points to a known location and actor."""
+    events = case.solution.timeline.events
+    location_keys = {loc.key for loc in case.locations}
+    suspect_keys = {s.public.key for s in case.suspects}
+    if any(e.location_key not in location_keys for e in events) or any(
+        e.actor_key is not None and e.actor_key not in suspect_keys for e in events
+    ):
+        out.add("V-b", "timeline references an unknown location or actor")
+
+
+def _check_theft_scene(
+    case: CanonicalCase, thefts: list[TimelineEvent], out: _Collector
+) -> None:
+    """V-b: the culprit is at the scene at the THEFT event."""
+    culprit = case.solution.culprit_key
+    for theft in thefts:
+        if theft.actor_key != culprit or theft.location_key != case.scene_key:
+            out.add("V-b", "the culprit must be at the scene at the THEFT event")
+            break
+
+
+def _check_discovery_order(
+    case: CanonicalCase,
+    thefts: list[TimelineEvent],
+    discoveries: list[TimelineEvent],
+    out: _Collector,
+) -> None:
+    """V-b: the discovery minute matches its event and follows the theft."""
+    if len(discoveries) == 1 and case.discovery_minute != discoveries[0].minute:
+        out.add("V-b", "discovery_minute differs from the DISCOVERY event minute")
+    if thefts and case.discovery_minute <= min(t.minute for t in thefts):
+        out.add("V-b", "discovery must be later than the theft")
+    if thefts and discoveries and min(d.minute for d in discoveries) <= min(
+        t.minute for t in thefts
+    ):
+        out.add("V-b", "DISCOVERY event must be later than the THEFT event")
+
+
+def _evidence_by_location(
+    case: CanonicalCase, known: set[str]
+) -> dict[str, list[tuple[str, str]]]:
+    """Group the (kind, stance) of each evidence item by known location."""
+    by_location: dict[str, list[tuple[str, str]]] = {k: [] for k in known}
+    for e in case.evidence:
+        if e.location_key in known:
+            by_location[e.location_key].append((str(e.kind), str(e.stance)))
+    return by_location
+
+
+def _is_location_distribution_ok(
+    key: str, items: list[tuple[str, str]], scene: str, motive: str
+) -> bool:
+    """V-i: whether a location holds exactly the evidence expected for its role."""
+    kinds = sorted(kind for kind, _ in items)
+    if key == scene:
+        expected = sorted(
+            str(k) for k in (EvidenceKind.PRESENCE, EvidenceKind.METHOD_TRACE)
+        )
+        return kinds == expected
+    if key == motive:
+        return kinds == [str(EvidenceKind.MOTIVE)]
+    return len(items) == 1 and items[0][1] == str(Stance.EXCULPATORY)
+
+
+def _check_innocents_cleared(
+    case: CanonicalCase,
+    innocents: list[Suspect],
+    window: tuple[int, int],
+    out: _Collector,
+) -> None:
+    """V-ded: each innocent has exculpatory evidence covering the crime window."""
+    start, end = window
+    for innocent in innocents:
+        covered = any(
+            e.stance == Stance.EXCULPATORY
+            and e.subject_key == innocent.public.key
+            and e.interval is not None
+            and e.interval.start <= start
+            and e.interval.end >= end
+            and e.location_key != case.scene_key
+            for e in case.evidence
+        )
+        if not covered:
+            out.add("V-ded", "an innocent suspect is not cleared over the crime window")
+
+
+def _check_presence_in_window(
+    case: CanonicalCase, window: tuple[int, int], out: _Collector
+) -> None:
+    """V-ded: incriminating presence evidence lies inside the crime window."""
+    start, end = window
+    for e in case.evidence:
+        if e.kind == EvidenceKind.PRESENCE and e.stance == Stance.INCRIMINATING and (
+            e.minute is None or not start <= e.minute <= end
+        ):
+            out.add("V-ded", "presence evidence is outside the crime window")
+
+
+def _find_suspect(case: CanonicalCase, key: str) -> Suspect | None:
+    for suspect in case.suspects:
+        if suspect.public.key == key:
+            return suspect
+    return None

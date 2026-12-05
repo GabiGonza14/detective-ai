@@ -1,0 +1,91 @@
+{
+  "provenance": {
+    "source_path": "experiments/ollama-pilot/results/cases/case_2.json",
+    "sha256": "bf29aed572651fc9f909f193a74442230d8a2c0b9d17e07a694d1cecb7b31556",
+    "defect": "Evidencias duplicadas: en case_2 e1 = e5 (\"Impresion de papel con texto extraño\") y e2 = e4 (\"Cinta de seguridad cortada\", apuntando a sospechosos distintos).",
+    "transformation": "Se parte de un caso canonico valido hecho a mano y el texto base de la evidencia e5 pasa a ser el de e4 con otra capitalizacion y un espacio doble, para ejercitar la normalizacion. Se conservan sujeto, plantilla y lugar de e5, como en el patron e2 = e4 del piloto."
+  },
+  "expected": {
+    "codes": ["V-c"],
+    "model_rejects": true
+  },
+  "case": {
+    "engine_version": "engine-1",
+    "catalog_version": "easy-v1",
+    "level": "easy",
+    "setting_id": "gallery",
+    "title": "Robo de relicario de plata",
+    "discovery_minute": 482,
+    "victim": {
+      "name": "Marta Ibanez",
+      "relation": "propietaria de la galeria",
+      "base_description": "Coleccionista jubilada que dirige la galeria desde hace muchos anos."
+    },
+    "stolen_item": {
+      "name": "relicario de plata",
+      "base_description": "Pequeno relicario de plata labrada con una inscripcion en el reverso."
+    },
+    "scene_key": "loc_office",
+    "motive_location_key": "loc_hall",
+    "locations": [
+      {"key": "loc_hall", "name": "Vestibulo principal", "base_description": "Amplio vestibulo con suelo de marmol y un mostrador de recepcion."},
+      {"key": "loc_office", "name": "Despacho de la directora", "base_description": "Despacho de paredes verdes con un escritorio de roble y una vitrina."},
+      {"key": "loc_garden", "name": "Jardin interior", "base_description": "Patio con una fuente seca y bancos de piedra bajo los naranjos."},
+      {"key": "loc_storage", "name": "Almacen de restauracion", "base_description": "Sala fria con estanterias metalicas llenas de cajas y herramientas."}
+    ],
+    "suspects": [
+      {
+        "public": {"key": "s_ana", "name": "Ana Beltran", "role": "restauradora", "base_description": "Restauradora meticulosa que trabaja en la galeria desde hace seis anos."},
+        "private": {
+          "cooperative": true,
+          "declared_alibi": {"location_key": "loc_garden", "interval": {"start": 420, "end": 480}, "base_text": "Afirma que estuvo en el jardin interior revisando unas macetas."},
+          "whereabouts": [["loc_hall", {"start": 400, "end": 420}], ["loc_office", {"start": 430, "end": 450}]],
+          "secret": "Ana debia dinero a un anticuario y necesitaba vender el relicario.",
+          "authorized_facts": ["Conoce el valor del relicario."]
+        }
+      },
+      {
+        "public": {"key": "s_bruno", "name": "Bruno Salcedo", "role": "guardia de seguridad", "base_description": "Guardia nocturno, de pocas palabras, que hace la ronda cada hora."},
+        "private": {
+          "cooperative": true,
+          "declared_alibi": {"location_key": "loc_garden", "interval": {"start": 420, "end": 480}, "base_text": "Dice que hizo la ronda por el jardin interior toda la manana."},
+          "whereabouts": [["loc_garden", {"start": 420, "end": 480}]],
+          "secret": "Bruno se durmio unos minutos durante su turno.",
+          "authorized_facts": ["Hizo la ronda del jardin."]
+        }
+      },
+      {
+        "public": {"key": "s_carla", "name": "Carla Quispe", "role": "contadora", "base_description": "Contadora externa que revisa las cuentas de la galeria cada mes."},
+        "private": {
+          "cooperative": true,
+          "declared_alibi": {"location_key": "loc_storage", "interval": {"start": 400, "end": 470}, "base_text": "Asegura que estuvo en el almacen esperando a un cliente."},
+          "whereabouts": [["loc_storage", {"start": 400, "end": 470}]],
+          "secret": "Carla oculta que busca otro empleo.",
+          "authorized_facts": ["Espero a un cliente en el almacen."]
+        }
+      }
+    ],
+    "evidence": [
+      {"key": "e1", "kind": "presence", "template_id": "presence_camera", "location_key": "loc_office", "subject_key": "s_ana", "stance": "incriminating", "directness": "direct", "minute": 435, "interval": null, "mentions": ["Ana Beltran"], "base_text": "Una camara del despacho registro a Ana Beltran frente a la vitrina."},
+      {"key": "e2", "kind": "method_trace", "template_id": "trace_tool", "location_key": "loc_office", "subject_key": "s_ana", "stance": "incriminating", "directness": "direct", "minute": null, "interval": null, "mentions": [], "base_text": "Una pinza de restauracion con restos de plata quedo junto a la vitrina forzada."},
+      {"key": "e3", "kind": "motive", "template_id": "motive_letter", "location_key": "loc_hall", "subject_key": "s_ana", "stance": "incriminating", "directness": "direct", "minute": null, "interval": null, "mentions": ["Ana Beltran"], "base_text": "Una carta de cobro de un anticuario dirigida a Ana Beltran."},
+      {"key": "e4", "kind": "alibi_proof", "template_id": "alibi_log", "location_key": "loc_garden", "subject_key": "s_bruno", "stance": "exculpatory", "directness": "direct", "minute": null, "interval": {"start": 420, "end": 480}, "mentions": ["Bruno Salcedo"], "base_text": "El registro de rondas confirma que Bruno Salcedo recorrio el jardin."},
+      {"key": "e5", "kind": "alibi_proof", "template_id": "alibi_ticket", "location_key": "loc_storage", "subject_key": "s_carla", "stance": "exculpatory", "directness": "direct", "minute": null, "interval": {"start": 400, "end": 470}, "mentions": ["Carla Quispe"], "base_text": "EL registro de rondas confirma que  Bruno Salcedo recorrio el jardin."}
+    ],
+    "solution": {
+      "culprit_key": "s_ana",
+      "method_id": "forced_lock",
+      "method_text": "Forzó la cerradura del recinto con una ganzúa y salió con la pieza oculta bajo la ropa.",
+      "motive_id": "gambling_debt",
+      "motive_text": "Necesitaba dinero con urgencia para saldar una deuda de apuestas con un prestamista.",
+      "timeline": {
+        "events": [
+          {"seq": 0, "minute": 425, "kind": "arrive", "actor_key": "s_ana", "location_key": "loc_office"},
+          {"seq": 1, "minute": 437, "kind": "theft", "actor_key": "s_ana", "location_key": "loc_office"},
+          {"seq": 2, "minute": 450, "kind": "leave", "actor_key": "s_ana", "location_key": "loc_office"},
+          {"seq": 3, "minute": 482, "kind": "discovery", "actor_key": null, "location_key": "loc_office"}
+        ]
+      }
+    }
+  }
+}

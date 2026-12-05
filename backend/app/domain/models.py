@@ -265,3 +265,15 @@ class ApprovedCase(Frozen):
     facts: CanonicalCase
     texts: NarrativeTexts
     origin: Literal["llm", "template"]
+
+    @model_validator(mode="after")
+    def _check_text_keys(self) -> Self:
+        groups = (
+            ("locations", [loc.key for loc in self.facts.locations], self.texts.locations),
+            ("suspects", [s.public.key for s in self.facts.suspects], self.texts.suspects),
+            ("evidence", [e.key for e in self.facts.evidence], self.texts.evidence),
+        )
+        for name, fact_keys, pairs in groups:
+            if sorted(key for key, _ in pairs) != sorted(fact_keys):
+                raise ValueError(f"texts.{name} keys must match the facts exactly")
+        return self

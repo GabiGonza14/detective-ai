@@ -409,6 +409,13 @@ calidad semántica se mide con la rúbrica humana (§13, C1 y C2). Ningún
 documento, prueba ni informe del slice afirmará ausencia de contradicciones
 semánticas.
 
+**Límite de N-3 (decisión del director, 05/12/2026):** detecta nombres
+completos y nombres de pila del pool del catálogo, y los tratamientos
+(`señor`, `doña`, …) seguidos de un nombre. No detecta apellidos aislados,
+para evitar falsos positivos con palabras comunes ("barrera", "pardo"). Por
+tanto **no garantiza** detectar todas las referencias a personas no
+autorizadas.
+
 ## 8. Persistencia SQLite
 
 | Tabla | Columnas clave | Clase | Trigger |
@@ -490,9 +497,13 @@ el acceso directo a `/games/{id}` funcionan. `fetch` con `AbortController` a
 ## 10. Integración de IA
 
 - **Puerto** (`domain/ports.py`):
-  `AiProvider.narrate_case(request: NarrativeRequest, *, timeout_s: float, attempt: int) -> NarrativeResult`
+  `AiProvider.narrate_case(request: NarrativeRequest, *, timeout_s: float, attempt: int, seed: int) -> NarrativeResult`
   (`content: str`, `meta`); excepciones de dominio `AiUnavailable`,
-  `AiTimeout`, `AiProviderError`.
+  `AiTimeout`, `AiProviderError`. `seed` es **exclusivamente la semilla
+  narrativa** (`narrative_seed + attempt`, §5.1 y §11), nunca la semilla
+  privada del motor (decisión del director, 05/12/2026). `AiProviderError` se
+  trata como fallo narrativo reintentable dentro del máximo de intentos y del
+  plazo total (§11).
 - **`FakeAiProvider`:** cola de resultados guionizados (válido = textos del
   `TemplateRenderer`, JSON roto, slot que altera hora/nombre, declaración de
   autoría, retraso simulado con `Clock` falso, caída). Lo usan las pruebas
@@ -627,7 +638,8 @@ activo y la generación falla definitivamente, `TemplateRenderer` produce el
 draft, pasa por el **mismo** `NarrativeValidator`, se persiste con
 `origin="template"` y se muestra "Caso por plantillas" (AC-22, AC-23,
 BR-10). Un fallo de hechos canónicos (R-21) **no activa** el fallback: los
-hechos son los mismos para cualquier narrativa. El log interno registra
+hechos son los mismos para cualquier narrativa. Tampoco se activa cuando se
+ha agotado el plazo total (decisión del director, 05/12/2026). El log interno registra
 `game_id`, intento, códigos de regla y duraciones; nunca hechos, solución ni
 textos (D10).
 

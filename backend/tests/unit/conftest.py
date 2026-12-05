@@ -8,6 +8,7 @@ or broken module does not break collection of unrelated unit tests.
 from __future__ import annotations
 
 import importlib
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -280,6 +281,26 @@ class CaseBuilder:
         kwargs = self.case_kwargs()
         kwargs.update(overrides)
         return self.m.CanonicalCase(**kwargs)
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """Pin the anyio pytest plugin to asyncio (no trio, no real sleeps)."""
+    return "asyncio"
+
+
+@pytest.fixture
+def make_case() -> Callable[[int], Any]:
+    """Factory of engine-generated canonical cases: `make_case(seed)` (T4 engine)."""
+    facts_engine = importlib.import_module("app.domain.facts_engine")
+    easy = importlib.import_module("app.domain.catalogs.easy_v1")
+    models_mod = importlib.import_module("app.domain.models")
+    engine = facts_engine.CaseFactsEngine(catalog=easy)
+
+    def _make(seed: int) -> Any:
+        return engine.generate(level=models_mod.Level.EASY, seed=seed)
+
+    return _make
 
 
 @pytest.fixture

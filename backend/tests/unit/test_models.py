@@ -18,6 +18,7 @@ import types
 import typing
 from typing import Any
 
+import _approved_case_helpers as helpers
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -672,3 +673,32 @@ def test_rf03_ac33_public_view_has_no_dict_list_set_annotations(models):
         cls = getattr(models, name)
         for field_name, field in cls.model_fields.items():
             assert _find_forbidden(field.annotation) == [], f"{name}.{field_name}"
+
+
+# ---------------------------------------------------------------------------
+# ApprovedCase: the text keys must be exactly the canonical keys (AC-3, plan 4)
+# ---------------------------------------------------------------------------
+def test_rf01_ac3_approved_case_accepts_the_exact_canonical_keys(canonical_case, models):
+    texts = helpers.build_texts(models, canonical_case)
+    approved = models.ApprovedCase(facts=canonical_case, texts=texts, origin="template")
+    assert approved.facts is canonical_case
+    assert approved.texts == texts
+
+
+@pytest.mark.parametrize("group", helpers.GROUP_NAMES)
+@pytest.mark.parametrize(
+    "defect",
+    [
+        pytest.param(helpers.unknown_key, id="unknown-key"),
+        pytest.param(helpers.missing_key, id="missing-key"),
+        pytest.param(helpers.duplicated_key, id="duplicated-key"),
+        pytest.param(helpers.extra_key, id="extra-key"),
+    ],
+)
+def test_rf01_ac3_approved_case_rejects_text_keys_that_differ_from_the_facts(
+    canonical_case, models, group, defect
+):
+    broken = defect(helpers.canonical_pairs(canonical_case)[group])
+    texts = helpers.build_texts(models, canonical_case, group, broken)
+    with pytest.raises(ValidationError):
+        models.ApprovedCase(facts=canonical_case, texts=texts, origin="template")

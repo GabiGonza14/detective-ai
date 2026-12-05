@@ -39,6 +39,7 @@ import unicodedata
 import pytest
 
 from app.domain.catalogs import easy_v1 as cat
+from app.domain.models import normalize_text
 
 # --- Expresiones copiadas literalmente del plan (no son API de dominio) ------
 
@@ -359,6 +360,59 @@ def test_ac34_place_descriptions_have_no_method_or_motive_keywords():
         n = norm(d)
         for k in keywords:
             assert not re.search(rf"\b{re.escape(k)}\b", n), (ref, k)
+
+
+# --- Descripciones de lugar sin referencias a otros lugares (N-5) ---------------
+
+_CONTROL_PLACE = "Sala de Exhibición"
+_CONTROL_PLACE_NORM = "sala de exhibicion"
+_CONTROL_OTHER_PLACE = "Muelle Trasero"
+
+
+def _referenced_place_names(text: str, own_name: str, place_names: tuple[str, ...]) -> list[str]:
+    """Normalized place names (other than `own_name`) that appear in `text` as whole phrases."""
+    normalized_text = normalize_text(text)
+    own = normalize_text(own_name)
+    found = []
+    for name in place_names:
+        candidate = normalize_text(name)
+        if candidate == own:
+            continue
+        if re.search(rf"\b{re.escape(candidate)}\b", normalized_text):
+            found.append(candidate)
+    return found
+
+
+def test_n5_detector_finds_full_place_name_ignoring_case_and_accents():
+    text = "Lleva desde la SALA DE EXHIBICIÓN hasta el fondo."
+    found = _referenced_place_names(text, _CONTROL_OTHER_PLACE, (_CONTROL_PLACE,))
+    assert found == [_CONTROL_PLACE_NORM]
+
+
+def test_n5_detector_ignores_loose_words_of_a_place_name():
+    text = "Una sala amplia con vitrinas y una exhibicion de cuadros."
+    assert _referenced_place_names(text, _CONTROL_OTHER_PLACE, (_CONTROL_PLACE,)) == []
+
+
+def test_n5_detector_ignores_the_places_own_name():
+    text = f"La {_CONTROL_PLACE} es amplia."
+    assert _referenced_place_names(text, _CONTROL_PLACE, (_CONTROL_PLACE,)) == []
+
+
+def test_n5_detector_requires_word_boundaries():
+    text = "Pasa por la ultrasala de exhibicion y por las salas de exhibicion."
+    assert _referenced_place_names(text, _CONTROL_OTHER_PLACE, (_CONTROL_PLACE,)) == []
+
+
+def test_n5_place_descriptions_do_not_mention_other_catalog_places():
+    place_names = tuple(p.name for s in cat.SCENARIOS for p in s.places)
+    offenders = []
+    for s in cat.SCENARIOS:
+        for p in s.places:
+            found = _referenced_place_names(p.base_description, p.name, place_names)
+            if found:
+                offenders.append(f"escenario={s.id} lugar={p.name!r} menciona={found}")
+    assert not offenders, offenders
 
 
 # --- Inmutabilidad -------------------------------------------------------------

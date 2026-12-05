@@ -301,8 +301,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             PlaceTemplate(
                 "service_corridor",
                 "Pasillo de Carga",
-                "Corredor ancho de suelo de cemento que lleva desde la sala de "
-                "exhibición hasta el muelle trasero.",
+                "Corredor ancho de suelo de cemento que lleva hasta el muelle trasero.",
             ),
             PlaceTemplate(
                 "outdoor_area",

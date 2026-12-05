@@ -1202,3 +1202,181 @@
     y 0 Security Hotspots. El check de GitHub quedó en `success`.
   - Estado: Quality Gate en verde. Commit documental `docs: record SonarCloud
     risk acceptance` autorizado. Merge pendiente del director.
+
+### LOG-014 - Contratos, generación narrativa y persistencia (T5 a T8)
+
+- Fecha: 05/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tareas T5 a T8.
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer y
+  developer).
+- Modo: TDD (Red → Green → Refactor) con ejecución centralizada en el
+  orquestador. T8 se desarrolló en paralelo a la cadena T5 → T6 → T7, sin
+  archivos compartidos.
+- Agente / Rol:
+  - qa-engineer, con la Skill `test-driven-development`: pruebas Red.
+  - developer, con la misma Skill: código de producción (Green).
+  - reviewer, con la Skill `project-code-review`: revisión independiente.
+  - Orquestador: Issue, rama, ejecución de comandos, comparación de las
+    1.000 semillas, actualización del golden y de `plan.md`, dos ajustes de
+    formato (orden de imports y parámetros de tipo) y registro.
+  - Director: Gate A y decisiones.
+- Tarea: Implementar T5 a T8 según `docs/specs/slice-1/tasks.md`.
+- Cierre de T1–T4: el director integró el PR #17 (merge `aadc8f8`). El
+  orquestador verificó:
+  - el Issue #16 está cerrado y `main` avanzó sin conflictos (fast-forward);
+  - los commits `d61e90a`, `da125ce` y `904dfa3` están integrados;
+  - el Quality Gate está en Passed;
+  - LOG-001 a LOG-013 están presentes;
+  - la arquitectura original no cambió (etiqueta en `3954ba4`) y los 20
+    archivos del piloto coinciden con `SHA256SUMS.txt`;
+  - no hay cambios pendientes.
+- Seguimiento: Issue #18 y rama `feat/case-narrative-persistence`, creada
+  desde `aadc8f8`.
+- Resultado:
+  - **T5:**
+    - `contracts/narrative.py` define `NarrativeRequest` y `NarrativeDraft`
+      con `extra="forbid"`. `NarrativeDraft` no tiene campo de título.
+    - `app/domain/templates.py` contiene el `TemplateRenderer` y la
+      correspondencia entre slots y claves.
+    - `app/agents/case_writer.py` construye el `NarrativeRequest` sin la
+      solución.
+  - **T6:**
+    - `app/domain/narrative_validator.py` implementa N-1 a N-11.
+    - `app/domain/merge.py` compone el `ApprovedCase`, cuyos hechos son el
+      mismo objeto que devolvió el motor y cuyos textos se indexan por claves
+      canónicas.
+  - **T7:**
+    - `app/domain/ports.py` define `AiProvider`, `Clock`, `NarrativeResult`
+      y las excepciones.
+    - `app/ai/fake_provider.py` implementa el `FakeAiProvider`.
+    - `CaseWriter.narrate` recibe la semilla narrativa.
+    - `app/domain/generation_policy.py` aplica D8 (300 s, 3 intentos,
+      `MIN_ATTEMPT_S=60`, `RESERVE_S=5`, `QUIESCE_S=5`), la clasificación
+      BR-14 y el fallback.
+  - **T8:**
+    - `app/infra/schema.sql` crea 9 tablas, separa las públicas de las
+      privadas y define triggers limitados. La migración es atómica.
+    - `app/infra/sqlite_repository.py` guarda todo en una transacción
+      (`BEGIN IMMEDIATE`), no tiene métodos que lean tablas privadas y la
+      semilla del motor solo existe en `case_solution`.
+- Evidencia Red/Green (salida real del orquestador):
+  - T8: Red con 69 errores (módulo ausente). Green con 69 pruebas.
+  - T5–T7: Red con 178 casos (177 por módulos ausentes y 1 por aserción).
+    El primer Green dio 629 de 630.
+  - La prueba que falló validaba los textos de plantilla. N-5 detectó que la
+    descripción del catálogo de «Pasillo de Carga» nombraba «Sala de
+    Exhibición», otro lugar del catálogo.
+  - Corrección del catálogo: Red con 1 fallo por aserción en la nueva prueba
+    de integridad, que señaló solo ese lugar. Green con 635 pruebas.
+  - Hallazgos del reviewer: Red con 15 fallos (12 `DID NOT RAISE`, 2
+    `KeyError` y 1 aserción). Green con 651 pruebas.
+- **Corrección del catálogo y actualización controlada de la línea base**
+  (decisión del director):
+  - La descripción de «Pasillo de Carga» pasa a ser «Corredor ancho de suelo
+    de cemento que lleva hasta el muelle trasero.». Se mantiene `easy-v1`
+    porque no hay partidas persistidas.
+  - Se guardó un volcado completo de los hechos de las semillas 0 a 999
+    antes y después, y se compararon campo a campo:
+    - 850 semillas quedan idénticas.
+    - **150** cambian: son exactamente las que contienen «Pasillo de Carga».
+      La única ruta modificada es `locations[].base_description`, con el
+      texto antiguo sustituido por el autorizado. No cambian la solución
+      (culpable, método, motivo y cronología), las evidencias, las coartadas
+      ni la parte privada de los sospechosos, el título, la víctima ni el
+      objeto. No hubo cambios inesperados.
+  - Corrección de una cifra: el orquestador había informado «53 semillas
+    afectadas». Ese número contaba solo los fallos de N-5, que ocurren cuando
+    «Sala de Exhibición» no pertenece al caso; las semillas que incluyen el
+    lugar son 150.
+  - El hash agregado pasó de `ddb83f31…5527` a `94a8ecd7…e853`. En el golden
+    de 10 semillas cambiaron solo la 0 y la 500.
+  - Las 1.000 semillas siguen siendo válidas.
+- Decisiones del director:
+  - `AiProvider.narrate_case(..., seed)` recibe exclusivamente la semilla
+    narrativa (`plan.md` §10).
+  - `AiProviderError` se reintenta dentro del máximo de intentos y del
+    plazo.
+  - El fallback no se activa con el plazo total agotado (`plan.md` §11).
+  - N-3 detecta nombres completos y nombres de pila, no apellidos aislados.
+    Por eso no garantiza detectar todas las referencias a personas no
+    autorizadas (`plan.md` §7.2).
+- Revisión del reviewer:
+  - Primera ronda: no aprobable.
+    - Un hallazgo crítico: `merge_narrative` guardaba los textos por slot
+      («L1») y el repositorio los buscaba por clave canónica, de modo que
+      todo caso real fallaría con `KeyError` al guardarse (AC-11 en la
+      integración).
+    - Cuatro menores.
+  - Correcciones con TDD:
+    - `NarrativeTexts` se indexa por claves canónicas.
+    - `ApprovedCase` valida que esas claves coincidan exactamente con los
+      hechos.
+    - Una prueba de integración real recorre `merge` → `save` → lectura con
+      20 semillas.
+    - Se eliminó la ambigüedad de dos pruebas de la política.
+    - La migración es atómica; se verificó con un script que falla a mitad
+      (sin tablas y con `user_version` = 0).
+  - Ronda final: aprobable. Quedan dos menores opcionales, sin impacto
+    funcional, que se aplazan:
+    - `slot_keys` (`templates.py`) usa un único mapa slot → clave para los
+      tres grupos, así que un slot `P1` dentro de `locations` se traduciría a
+      una clave de sospechoso. Se aplaza porque N-1 rechaza antes cualquier
+      slot fuera de su grupo y `ApprovedCase` también rechazaría la clave. Es
+      un refactor de robustez.
+    - La prueba de integración `merge` → `save` compara los textos de
+      evidencia en conjunto después de inspeccionar todos los lugares, de
+      modo que no detectaría textos intercambiados entre lugares. Se aplaza
+      porque la asignación de cada texto a su entidad ya la cubre la prueba
+      unitaria de `merge`, con 20 semillas. Se puede reforzar en T10 al
+      probar la inspección por lugar en la API.
+- Archivos del cambio: 25, de los cuales 16 son nuevos y 9 modificados,
+  incluidos `plan.md` y este log. El informe previo al director dijo 26 por
+  un error de conteo: contó `plan.md` dos veces. El conjunto de archivos es
+  el mismo.
+- **Problemas detectados:**
+  - El defecto del catálogo, que el `CoherenceValidator` no detectaba porque
+    V-loc no comprueba nombres de otros lugares. Una prueba de integridad del
+    catálogo lo cubre ahora.
+  - El defecto crítico de integración entre T6 y T8 descrito arriba.
+  - Ruff detectó un import desordenado y un `TypeVar` reemplazable por
+    parámetros de tipo; el orquestador los corrigió.
+- Limitaciones documentadas:
+  - Si el último intento termina en `AiTimeout` y aún queda plazo, se lanza
+    `GenerationTimeout` sin fallback. Con un proveedor que respete
+    `timeout_s`, en la práctica no queda plazo.
+  - N-5 puede dar falsos positivos con nombres de lugar de una sola palabra
+    («Recepción», «Bodega»). Se medirá en T16.
+  - N-3 no detecta apellidos aislados.
+  - Las validaciones son estructurales y léxicas (NFR-7).
+- Intervención humana: el director autorizó el Gate A de T5–T8, aprobó la
+  corrección del catálogo, la actualización controlada de la línea base y
+  las cuatro decisiones listadas.
+- Validación:
+  - `pytest -s`: 651 pruebas pasan, incluidas las 1.000 semillas.
+  - NFR-6: 1000/1000 casos válidos, sin violaciones, 13 de 13 minutos y 893
+    combinaciones. El culpable cae en cada posición con 34,3 %, 30,3 % y
+    35,4 %.
+  - `NarrativeValidator` sobre los textos del `TemplateRenderer`: 1000/1000
+    válidos, sin violaciones.
+  - Los hechos coinciden con la línea base posterior a la corrección del
+    catálogo.
+  - `ruff check`: limpio. `pip check`: sin errores. `git diff --check`: sin
+    errores.
+  - Capas: `domain` no importa `api`, `ai`, `agents`, `infra`, `gateway`,
+    `httpx` ni `mcp`, y `contracts` no importa `app.*`.
+  - Sin dependencias nuevas, sin Ollama, sin modelos ni inferencias. Sin
+    cambios en la arquitectura original ni en las evidencias del piloto.
+    Los cinco archivos ajenos siguen fuera de Git.
+  - Antes de cada comando con efectos se aplicó la regla de la sección 9 de
+    `CLAUDE.md`.
+- Pendiente para tareas posteriores:
+  - T9: semillas `secrets` independientes, lock y 409, `asyncio.timeout`
+    real, cero filas ante un fallo, cadena `GameService` → repositorio y
+    pruebas de aislamiento de semillas.
+  - T10: convertir el `IntegrityError` de un lugar inexistente en 404
+    `LOCATION_NOT_FOUND`, escaneo de la API y prueba de imports por AST.
+  - T13–T16: gateway MCP real y evaluaciones.
+- Evidencia: Issue #18, rama `feat/case-narrative-persistence`.
+- Estado: implementado y verificado localmente, sin commit. Pendiente del
+  Gate B del director.

@@ -1,0 +1,337 @@
+"""SQLite persistence for canonical cases (plan section 8).
+
+Spec refs: R-7, R-12, R-13, R-14; BR-11; AC-11, AC-15, AC-25..AC-27, AC-29, AC-33.
+
+Private tables (case_solution, suspect_private, evidence_private) are write-only here:
+no method reads them in slice 1. Public ids are random UUIDs assigned on persistence;
+canonical keys never leave this module.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from app.domain.models import ApprovedCase
+
+_SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+
+_ID = "id"
+_NAME = "name"
+_TEXT = "text"
+_LOCATION_ID = "location_id"
+
+_Ids = dict[str, str]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _new_ids(keys: Any) -> _Ids:
+    return {key: str(uuid.uuid4()) for key in keys}
+
+
+def _evidence_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {_ID: row[0], _LOCATION_ID: row[1], _TEXT: row[2]}
+
+
+class SqliteCaseRepository:
+    """Concrete repository; one short-lived connection per operation."""
+
+    def __init__(self, path: str) -> None:
+        self._path = path
+        self._migrate()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self._path, isolation_level=None)
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            yield conn
+        finally:
+            conn.close()
+
+    def _migrate(self) -> None:
+        with self._connect() as conn:
+            if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
+                conn.executescript(_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+    # ------------------------------------------------------------------ writes
+    def save_new_case(
+        self, approved: ApprovedCase, *, seed: int, model_id: str | None, attempts: int
+    ) -> str:
+        """Persist the whole case atomically and return its public game id."""
+        game_id = str(uuid.uuid4())
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._insert_case(conn, game_id, approved, seed, model_id, attempts)
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+        return game_id
+
+    def _insert_case(
+        self,
+        conn: sqlite3.Connection,
+        game_id: str,
+        approved: ApprovedCase,
+        seed: int,
+        model_id: str | None,
+        attempts: int,
+    ) -> None:
+        case = approved.facts
+        locations = _new_ids(loc.key for loc in case.locations)
+        suspects = _new_ids(s.public.key for s in case.suspects)
+        evidence = _new_ids(e.key for e in case.evidence)
+        _insert_game(conn, game_id, approved, model_id, attempts)
+        _insert_case_public(conn, game_id, approved)
+        _insert_locations(conn, game_id, approved, locations)
+        _insert_suspects(conn, game_id, approved, suspects)
+        _insert_evidence(conn, game_id, approved, locations, evidence)
+        _insert_solution(conn, game_id, approved, seed, suspects)
+        _insert_suspect_private(conn, game_id, approved, suspects)
+        _insert_evidence_private(conn, game_id, approved, suspects, evidence)
+
+    def inspect_location(self, game_id: str, location_id: str) -> list[dict[str, Any]]:
+        """Mark a location as inspected (idempotent) and return its public evidence."""
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO location_inspections (game_id, location_id, inspected_at) "
+                "VALUES (?, ?, ?)",
+                (game_id, location_id, _now()),
+            )
+            rows = conn.execute(
+                "SELECT id, location_id, text FROM evidence_public "
+                "WHERE game_id = ? AND location_id = ? ORDER BY display_order",
+                (game_id, location_id),
+            ).fetchall()
+        return [_evidence_dict(row) for row in rows]
+
+    # ------------------------------------------------------------------- reads
+    def get_public_case(self, game_id: str) -> dict[str, Any] | None:
+        """Return the public projection of a case, or None if the game is unknown."""
+        with self._connect() as conn:
+            head = conn.execute(
+                "SELECT c.title, c.discovery_minute, c.victim_name, c.victim_relation, "
+                "c.victim_text, c.item_name, c.item_text, g.origin "
+                "FROM case_public c JOIN games g ON g.id = c.game_id WHERE c.game_id = ?",
+                (game_id,),
+            ).fetchone()
+            if head is None:
+                return None
+            suspects = _read_suspects(conn, game_id)
+            locations = _read_locations(conn, game_id)
+        return {
+            "game_id": game_id,
+            "title": head[0],
+            "discovery_minute": head[1],
+            "origin": head[7],
+            "victim": {_NAME: head[2], "relation": head[3], _TEXT: head[4]},
+            "item": {_NAME: head[5], _TEXT: head[6]},
+            "suspects": suspects,
+            "locations": locations,
+        }
+
+    def list_discovered_evidence(self, game_id: str) -> list[dict[str, Any]]:
+        """Public evidence of the locations already inspected."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT e.id, e.location_id, e.text FROM evidence_public e "
+                "JOIN location_inspections i "
+                "ON i.game_id = e.game_id AND i.location_id = e.location_id "
+                "WHERE e.game_id = ? ORDER BY e.display_order",
+                (game_id,),
+            ).fetchall()
+        return [_evidence_dict(row) for row in rows]
+
+
+def _read_suspects(conn: sqlite3.Connection, game_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, name, role, text FROM suspects_public WHERE game_id = ? "
+        "ORDER BY display_order",
+        (game_id,),
+    ).fetchall()
+    return [{_ID: r[0], _NAME: r[1], "role": r[2], _TEXT: r[3]} for r in rows]
+
+
+def _read_locations(conn: sqlite3.Connection, game_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT l.id, l.name, l.text, i.location_id IS NOT NULL FROM locations l "
+        "LEFT JOIN location_inspections i ON i.game_id = l.game_id AND i.location_id = l.id "
+        "WHERE l.game_id = ? ORDER BY l.display_order",
+        (game_id,),
+    ).fetchall()
+    return [{_ID: r[0], _NAME: r[1], _TEXT: r[2], "inspected": bool(r[3])} for r in rows]
+
+
+def _insert_game(
+    conn: sqlite3.Connection,
+    game_id: str,
+    approved: ApprovedCase,
+    model_id: str | None,
+    attempts: int,
+) -> None:
+    case = approved.facts
+    conn.execute(
+        "INSERT INTO games (id, level, origin, created_at, engine_version, catalog_version, "
+        "model_id, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            game_id,
+            case.level.value,
+            approved.origin,
+            _now(),
+            case.engine_version,
+            case.catalog_version,
+            model_id,
+            attempts,
+        ),
+    )
+
+
+def _insert_case_public(conn: sqlite3.Connection, game_id: str, approved: ApprovedCase) -> None:
+    case = approved.facts
+    conn.execute(
+        "INSERT INTO case_public (game_id, title, discovery_minute, victim_name, "
+        "victim_relation, victim_text, item_name, item_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            game_id,
+            case.title,
+            case.discovery_minute,
+            case.victim.name,
+            case.victim.relation,
+            approved.texts.victim,
+            case.stolen_item.name,
+            approved.texts.item,
+        ),
+    )
+
+
+def _insert_locations(
+    conn: sqlite3.Connection, game_id: str, approved: ApprovedCase, ids: _Ids
+) -> None:
+    texts = dict(approved.texts.locations)
+    rows = [
+        (ids[loc.key], game_id, loc.name, texts[loc.key], order)
+        for order, loc in enumerate(approved.facts.locations)
+    ]
+    conn.executemany(
+        "INSERT INTO locations (id, game_id, name, text, display_order) VALUES (?, ?, ?, ?, ?)",
+        rows,
+    )
+
+
+def _insert_suspects(
+    conn: sqlite3.Connection, game_id: str, approved: ApprovedCase, ids: _Ids
+) -> None:
+    texts = dict(approved.texts.suspects)
+    rows = [
+        (ids[s.public.key], game_id, s.public.name, s.public.role, texts[s.public.key], order)
+        for order, s in enumerate(approved.facts.suspects)
+    ]
+    conn.executemany(
+        "INSERT INTO suspects_public (id, game_id, name, role, text, display_order) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+
+
+def _insert_evidence(
+    conn: sqlite3.Connection,
+    game_id: str,
+    approved: ApprovedCase,
+    locations: _Ids,
+    evidence: _Ids,
+) -> None:
+    texts = dict(approved.texts.evidence)
+    rows = [
+        (evidence[e.key], game_id, locations[e.location_key], texts[e.key], order)
+        for order, e in enumerate(approved.facts.evidence)
+    ]
+    conn.executemany(
+        "INSERT INTO evidence_public (id, game_id, location_id, text, display_order) "
+        "VALUES (?, ?, ?, ?, ?)",
+        rows,
+    )
+
+
+def _insert_solution(
+    conn: sqlite3.Connection, game_id: str, approved: ApprovedCase, seed: int, suspects: _Ids
+) -> None:
+    solution = approved.facts.solution
+    conn.execute(
+        "INSERT INTO case_solution (game_id, seed, culprit_suspect_id, method_id, method_text, "
+        "motive_id, motive_text, timeline_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            game_id,
+            seed,
+            suspects[solution.culprit_key],
+            solution.method_id,
+            solution.method_text,
+            solution.motive_id,
+            solution.motive_text,
+            _dumps(solution.timeline.model_dump(mode="json")),
+        ),
+    )
+
+
+def _insert_suspect_private(
+    conn: sqlite3.Connection, game_id: str, approved: ApprovedCase, suspects: _Ids
+) -> None:
+    rows = []
+    for suspect in approved.facts.suspects:
+        private = suspect.private.model_dump(mode="json")
+        rows.append(
+            (
+                suspects[suspect.public.key],
+                game_id,
+                int(suspect.private.cooperative),
+                _dumps(private["declared_alibi"]),
+                _dumps(private["whereabouts"]),
+                suspect.private.secret,
+                _dumps(private["authorized_facts"]),
+            )
+        )
+    conn.executemany(
+        "INSERT INTO suspect_private (suspect_id, game_id, cooperative, declared_alibi_json, "
+        "whereabouts_json, secret, authorized_facts_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+
+
+def _insert_evidence_private(
+    conn: sqlite3.Connection,
+    game_id: str,
+    approved: ApprovedCase,
+    suspects: _Ids,
+    evidence: _Ids,
+) -> None:
+    rows = [
+        (
+            evidence[e.key],
+            game_id,
+            e.kind.value,
+            e.stance.value,
+            suspects[e.subject_key],
+            _dumps(e.model_dump(mode="json")),
+        )
+        for e in approved.facts.evidence
+    ]
+    conn.executemany(
+        "INSERT INTO evidence_private (evidence_id, game_id, kind, stance, "
+        "subject_suspect_id, fact_json) VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )

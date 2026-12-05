@@ -146,8 +146,11 @@ plazo.
   plantillas de coartada y secretos.
 - **Algoritmo:**
   1. Escenario → objeto robado → víctima/propietario (nombre del pool, relación).
-     **Título** público determinista: `"Robo de " + stolen_item.name` (R-3:
-     no lo decide el LLM).
+     **Título** público determinista: `"Robo " + de(stolen_item.name)` (R-3:
+     no lo decide el LLM), donde `de()` antepone "de" y lo contrae a "del"
+     solo ante el artículo inicial "el" del nombre ("Robo del manuscrito…",
+     "Robo de la pintura…"; decisión del director, 05/12/2026). La misma
+     regla se aplica a la descripción base de la víctima.
   2. 3 sospechosos: nombres distintos entre sí y de la víctima; roles distintos.
   3. Culpable uniforme entre los 3; método compatible; motivo.
   4. Lugares (BR-13, D6 aprobada): exactamente 4 — escena + lugar del motivo +
@@ -244,8 +247,8 @@ class ApprovedCase(Frozen): facts: CanonicalCase; texts: NarrativeTexts; origin:
   integridad referencial de todos los `*_key`; `Timeline` ordenada
   estrictamente por `(minute, seq)`; `(template_id, subject_key)` único;
   `base_text` normalizado único.
-- **Título** (público): determinista, `"Robo de " + stolen_item.name`; no lo
-  redacta el LLM.
+- **Título** (público): determinista, `"Robo " + de(stolen_item.name)`, con
+  la contracción "de el" → "del" de §3; no lo redacta el LLM.
 - **Hora del hallazgo** (`discovery_minute`, pública) frente a **hora real del
   robo** (minuto del evento `THEFT`, privada): el validador de modelo exige
   `discovery_minute == minuto de DISCOVERY` y `discovery_minute > THEFT`. No
@@ -602,7 +605,7 @@ textos (D10).
 | Unitarias dominio | Fixtures adaptados del piloto (robo duplicado, evidencia duplicada, motivo "no especificado"/relleno, "escritorio de s1") → fallan | AC-5–AC-8 |
 | Unitarias dominio | Casos construidos con 2/4 sospechosos, no cooperativo, distribución ≠ 3/1/1, coartada no contradicha, inocente sin exculpatoria que cubra `W`, rastro compatible con un inocente → fallan | AC-9, AC-18, AC-19 |
 | Unitarias dominio | BR-13: 3 o 5 lugares, lugar sin evidencias, lugar con 3, escena con 1, presencia fuera de la escena, motivo fuera de su lugar → fallan | AC-37 |
-| Unitarias dominio | Hora del hallazgo ≠ `DISCOVERY` o anterior al `THEFT` → falla; título = `"Robo de " + objeto` | AC-33 |
+| Unitarias dominio | Hora del hallazgo ≠ `DISCOVERY` o anterior al `THEFT` → falla; título = `"Robo " + de(objeto)` (contracción "del" de §3) | AC-33 |
 | Unitarias dominio | Descripción de lugar con hora, nombre, palabra clave de evidencia o "dos pistas" → falla (base: V-loc; narrativa: N-10) | AC-34 |
 | Unitarias dominio | Motor: reproducible por semilla; 1.000 semillas pasan `CoherenceValidator`; hechos finales = hechos del motor | AC-2, AC-3, AC-30, AC-37 |
 | Unitarias dominio | Narrativa que cambia nombre, lugar, hora, añade persona ajena o declara autor → falla | AC-10, AC-32 |

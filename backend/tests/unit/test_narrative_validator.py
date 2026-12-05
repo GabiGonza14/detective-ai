@@ -47,6 +47,10 @@ import pytest
 from app.domain.catalogs import easy_v1
 from app.domain.models import EventKind, EvidenceKind
 
+# Private helpers are imported on purpose: the "never matches" pattern returned for empty
+# lists is internal, so characterizing it needs them (the public API stays untouched).
+from app.domain.narrative_validator import _keywords_re, _phrases_re
+
 SEED = 11
 N_SEEDS = 50
 
@@ -643,6 +647,84 @@ def test_rf01_ac3_validation_does_not_modify_the_facts(
     before = case.model_dump()
     validator.validate(case, base_draft)
     assert case.model_dump() == before
+
+
+# ---------------------------------------------------------------------------
+# Regex helpers: characterization (empty list never matches; non-empty lists unchanged)
+# ---------------------------------------------------------------------------
+PLACE = "sala norte"
+KEY_WORD = "llave"
+POISON_WORD = "veneno"
+LONG_NORMALIZED_TEXT = (
+    "el hallazgo ocurrio en la sala, junto a la vitrina; nadie vio nada.\n"
+    "luego, entre murmullos (y mucha prisa), se cerro la puerta... ¿quien sabe?\n"
+    "a las 21:40 todo seguia igual: el pasillo, la escalera y el patio."
+)
+NORMALIZED_SAMPLES = [
+    pytest.param("", id="empty"),
+    pytest.param("   ", id="spaces"),
+    pytest.param("\n\t", id="whitespace-controls"),
+    pytest.param("casa", id="word"),
+    pytest.param("21:40", id="hour"),
+    pytest.param("lucia marin", id="name"),
+    pytest.param("!?.,;:", id="punctuation"),
+    pytest.param(LONG_NORMALIZED_TEXT, id="long-text"),
+]
+
+
+@pytest.mark.parametrize("sample", NORMALIZED_SAMPLES)
+def test_rf01_ac10_empty_phrase_list_never_matches(sample: str):
+    assert _phrases_re([]).search(sample) is None
+
+
+@pytest.mark.parametrize("sample", NORMALIZED_SAMPLES)
+def test_rf01_ac14_empty_keyword_tuple_never_matches(sample: str):
+    assert _keywords_re(()).search(sample) is None
+
+
+def _first_match(pattern: re.Pattern[str], text: str) -> str | None:
+    found = pattern.search(text)
+    return found.group(0) if found else None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(f"la {PLACE} esta cerrada", PLACE, id="inside-text"),
+        pytest.param(PLACE, PLACE, id="whole-text"),
+        pytest.param(f"({PLACE}).", PLACE, id="punctuation-around"),
+        pytest.param("la sala nortena", None, id="longer-word-after"),
+        pytest.param("la casala norte", None, id="longer-word-before"),
+        pytest.param("la sala", None, id="partial-phrase"),
+    ],
+)
+def test_rf01_ac10_phrase_pattern_matches_whole_phrase_on_word_boundaries(
+    text: str, expected: str | None
+):
+    assert _first_match(_phrases_re([PLACE]), text) == expected
+
+
+def test_rf01_ac10_phrase_pattern_prefers_the_longest_phrase():
+    pattern = _phrases_re(["sala", PLACE])
+    assert _first_match(pattern, f"entro en la {PLACE}") == PLACE
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(f"la {KEY_WORD} rota", KEY_WORD, id="exact-word"),
+        pytest.param("las llaves rotas", KEY_WORD, id="plural-inflection"),
+        pytest.param("un llavero viejo", KEY_WORD, id="derived-word"),
+        pytest.param(f"un {POISON_WORD} fuerte", POISON_WORD, id="second-keyword"),
+        pytest.param("la allave", None, id="keyword-inside-word"),
+        pytest.param("estaba envenenado", None, id="keyword-not-at-word-start"),
+        pytest.param("nada que ver", None, id="no-keyword"),
+    ],
+)
+def test_rf01_ac14_keyword_pattern_matches_word_starts_with_inflections(
+    text: str, expected: str | None
+):
+    assert _first_match(_keywords_re((KEY_WORD, POISON_WORD)), text) == expected
 
 
 # ---------------------------------------------------------------------------

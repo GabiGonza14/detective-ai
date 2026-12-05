@@ -42,6 +42,8 @@ class _VirtualClock:
         return self._now
 
     async def sleep(self, seconds: float) -> None:
+        # `async` is required by the `Clock` port (awaited by GenerationPolicy);
+        # the virtual clock advances instantly, so there is nothing to await.
         self._now += seconds
 
 

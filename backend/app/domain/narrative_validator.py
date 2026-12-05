@@ -72,7 +72,7 @@ TODO_RE = re.compile(r"\bTODO\b")  # case sensitive: "todo" is a Spanish word
 # N-3: honorific followed by a capitalized name, on accent-free text ("senor", "dona").
 HONORIFIC_RE = re.compile(r"\b(?:[Ss]enora?|[Ss]ra?\.|[Dd]ona?)\s+([A-Z][a-z]+)")
 
-_NEVER = re.compile(r"(?!)")
+_NEVER = re.compile(r"\b\B")  # never matches: a position cannot be both a word boundary and not one
 _METHODS = {m.id: m for m in easy_v1.METHODS}
 _MOTIVES = {m.id: m for m in easy_v1.MOTIVES}
 

@@ -1378,5 +1378,85 @@
     `LOCATION_NOT_FOUND`, escaneo de la API y prueba de imports por AST.
   - T13–T16: gateway MCP real y evaluaciones.
 - Evidencia: Issue #18, rama `feat/case-narrative-persistence`.
-- Estado: implementado y verificado localmente, sin commit. Pendiente del
-  Gate B del director.
+- Estado: Gate B autorizado. Commit `dcd41d1`, push y PR #19 hacia `main`
+  con `Closes #18`.
+- **Análisis de SonarCloud del PR #19 (commit `dcd41d1`):**
+  - Resultado: falló la ejecución del análisis, no el Quality Gate. El check
+    terminó como `cancelled`, con el título «SonarQube Cloud analysis failed»
+    y el resumen «The last analysis has failed». Aun así, publicó 18
+    anotaciones. La causa del fallo no es visible sin acceso al proyecto
+    privado.
+  - Incidencias:
+    - `plsql:CreateOrReplaceCheck`: 15 en `schema.sql`, una por trigger
+      (CODE_SMELL, CRITICAL). El informe al director dijo 16 por error; las
+      anotaciones del check suman 18 en total (15 + 1 + 1 + 1).
+    - `plsql:S1192`: literal repetido 15 veces en `schema.sql` (CODE_SMELL,
+      CRITICAL).
+    - `python:S6331`: grupo vacío en `narrative_validator.py:75`
+      (CODE_SMELL, MAJOR).
+    - `python:S7503`: `async` sin `await` en `fake_provider.py:44`
+      (CODE_SMELL, MINOR).
+  - Dialecto: SonarCloud analiza `schema.sql` como **PL/SQL de Oracle**,
+    como muestra el prefijo `plsql:` de las reglas.
+  - Reproducción: en SQLite 3.49.1 (`:memory:`), `CREATE OR REPLACE TRIGGER`
+    y `CREATE OR REPLACE TABLE` fallan con `OperationalError: near "OR":
+    syntax error`, mientras que `CREATE TRIGGER IF NOT EXISTS` funciona. La
+    sintaxis oficial (sqlite.org, `lang_createtrigger` y `lang_createtable`)
+    no tiene `OR REPLACE`; solo admite `IF NOT EXISTS`.
+  - El esquema del proyecto no se modificó.
+  - Literal duplicado:
+    - SQLite no tiene constantes en el DDL.
+    - Desde la 3.47, `RAISE` admite una expresión, pero no hay dónde definir
+      la constante salvo una tabla auxiliar o generando el SQL desde Python.
+      Las dos opciones añaden complejidad y alteran el `schema.sql`
+      versionado (plan §8), así que no se cambió.
+  - Corregido (`python:S6331`):
+    - `_NEVER` pasa de `(?!)` a `\b\B`, un patrón que tampoco coincide nunca.
+    - Antes se añadieron 30 pruebas de caracterización de `_phrases_re` y
+      `_keywords_re`, vacías y no vacías. Pasaban antes del cambio y siguen
+      pasando después.
+    - Se comprobó también con 20.000 textos aleatorios.
+  - Justificado por contrato (`python:S7503`):
+    - El puerto `Clock` define `async def sleep` y `GenerationPolicy` lo
+      espera con `await`.
+    - Se añadió un comentario explicativo, sin operaciones asíncronas
+      artificiales.
+  - reviewer: el cambio es aprobable. Coincide en que:
+    - `CreateOrReplaceCheck` son False Positive;
+    - `S1192` debe mantenerse;
+    - `S7503` está justificado por el contrato.
+    - Además, sugiere como alternativa configurar SonarCloud para que no
+      analice `.sql` como PL/SQL, decisión que corresponde al director.
+  - Validación:
+    - `pytest`: 681 pruebas pasan (70 de integración y persistencia).
+    - NFR-6: 1000/1000 casos válidos; textos de plantilla: 1000/1000
+      válidos.
+    - Los hechos coinciden con la línea base (`94a8ecd7…e853`).
+    - `ruff`, `pip check` y `git diff --check`: sin errores.
+  - Archivos `.sql` rastreados: solo `backend/app/infra/schema.sql`. Está
+    en dialecto SQLite: usa `PRAGMA user_version`, `RAISE(ABORT, …)` y
+    `BEGIN`/`COMMIT`, y se aplica con `sqlite3.executescript`.
+  - Fallo de ejecución frente a Quality Gate:
+    - El check de `dcd41d1` es un fallo de **ejecución** del análisis
+      (`cancelled`, «The last analysis has failed»). No calculó ni publicó un
+      Quality Gate, así que no consta un rechazo.
+    - Si el nuevo análisis se completa, su Quality Gate se evaluará aparte.
+  - Decisión del director (05/12/2026):
+    - Aprobó la corrección de S6331, sus 30 pruebas de regresión y el diff
+      revisado.
+    - Corregirá él mismo en SonarCloud la asociación del dialecto SQL,
+      después de comprobar su alcance.
+    - `schema.sql` se mantiene intacto.
+    - Se mantiene `async` en el reloj falso. El director revisará y aceptará
+      S7503 con su justificación.
+    - El orquestador no marcó incidencias ni desactivó reglas.
+  - Alcance de la corrección del dialecto: evita aplicar reglas de Oracle
+    PL/SQL a SQLite, pero **no aporta análisis estático específico de
+    SQLite**. Las garantías del esquema siguen dependiendo de las pruebas.
+  - Controles obligatorios que se conservan: las pruebas de integración de
+    persistencia, la separación pública/privada, los triggers de
+    inmutabilidad (UPDATE y DELETE devuelven `IntegrityError`), la
+    inspección idempotente, que no quede ninguna fila tras un fallo y la
+    migración atómica (`user_version`).
+  - Estado: commit `fix: address SonarCloud findings in narrative pipeline`
+    autorizado (cuatro archivos). Merge pendiente del director.

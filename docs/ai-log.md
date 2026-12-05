@@ -1164,5 +1164,41 @@
     - Autorizó el commit `refactor: address SonarCloud findings in case
       domain`, el push a `feat/case-domain` y la actualización del PR #17,
       sin merge.
-  - Estado: corrección aprobada; commit y push autorizados. El nuevo análisis
-    de SonarCloud se revisará antes del merge.
+  - Commit `da125ce` en `feat/case-domain`, con push y la descripción del
+    PR #17 actualizada.
+    - El nuevo análisis de SonarCloud solo falló por Security C: 10
+      incidencias S2245 abiertas en `facts_engine.py`, líneas 205, 206, 207,
+      209, 210, 213, 214, 215, 217 y 249.
+    - Reliability ya no falló.
+- **Aceptación del riesgo S2245 (decisión humana, 05/12/2026):**
+  - El director revisó las 10 incidencias S2245 en SonarCloud y las marcó
+    personalmente como **Accepted**. El orquestador no marcó ninguna
+    incidencia, no añadió NOSONAR, no desactivó reglas ni modificó el
+    Quality Gate.
+  - Decisión: mantener `random.Random(seed)` exclusivamente para la
+    generación determinista de contenido ficticio y aceptar temporalmente el
+    riesgo residual bajo las condiciones documentadas en el plan §5.1.
+  - Justificación:
+    - El PRNG no se usa para autenticación, tokens ni identificadores que
+      requieran seguridad criptográfica.
+    - La semilla privada del motor se generará en T9 con
+      `secrets.randbits(63)`, será independiente de la semilla narrativa y
+      nunca se enviará a MCP, a Ollama, a la API pública ni a los logs
+      normales.
+    - El modelo de amenazas actual es el de una aplicación local de un solo
+      jugador.
+  - Alcance:
+    - La aceptación **no constituye una corrección de la vulnerabilidad** ni
+      una demostración de seguridad criptográfica.
+    - Persiste un riesgo residual de predicción de los hechos.
+  - Condiciones:
+    - Las pruebas de aislamiento de semillas de T9 a T12 (`tasks.md`) son
+      **obligatorias**.
+    - El riesgo debe **reevaluarse antes de cualquier exposición pública o
+      multiusuario**.
+  - Resultado: el director aceptó las incidencias a las 06:12 UTC y
+    SonarCloud recalculó el análisis de `da125ce` sin una nueva ejecución.
+    El Quality Gate pasó a **Passed**, con 0 incidencias nuevas, 10 aceptadas
+    y 0 Security Hotspots. El check de GitHub quedó en `success`.
+  - Estado: Quality Gate en verde. Commit documental `docs: record SonarCloud
+    risk acceptance` autorizado. Merge pendiente del director.

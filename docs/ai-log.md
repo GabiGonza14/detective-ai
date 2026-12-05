@@ -1460,3 +1460,24 @@
     migración atómica (`user_version`).
   - Estado: commit `fix: address SonarCloud findings in narrative pipeline`
     autorizado (cuatro archivos). Merge pendiente del director.
+- **Causa real del fallo del análisis del PR #19 y solución:**
+  - Análisis de `a50c9ee`: el check run 145775520190 volvió a terminar como
+    `cancelled` («The last analysis has failed»), sin Quality Gate. Solo
+    publicó una anotación: `python:S7503` en `fake_provider.py:44`.
+  - Causa, identificada por el director en SonarCloud: la organización había
+    superado el **límite de 50.000 líneas de código** del plan. No era un
+    defecto de Detective AI ni de su configuración.
+  - Solución aplicada por el director (05/12/2026): eliminó de SonarCloud,
+    y solo de SonarCloud, los proyectos `app-sagaf` y `semestralfirgear`
+    para liberar capacidad.
+  - Relanzamiento sin cambios de código, autorizado por el director:
+    - El repositorio no tiene workflows de GitHub Actions; SonarCloud usa
+      análisis automático mediante su app de GitHub.
+    - El check suite 128583875693 figura como `rerequestable`, pero
+      `POST …/check-suites/{id}/rerequest` y `POST …/check-runs/{id}/rerequest`
+      devolvieron **404** con el token del usuario. GitHub solo acepta esas
+      llamadas de la app propietaria del check.
+    - Los mecanismos que quedan son el botón «Re-run» del check en GitHub o
+      SonarCloud, o un nuevo push a la rama del PR.
+  - El orquestador no modificó el esquema SQLite, no desactivó reglas ni
+    marcó incidencias, no hizo el merge y no comenzó T9.

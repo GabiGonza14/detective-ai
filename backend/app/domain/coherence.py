@@ -565,3 +565,9 @@ def _find_suspect(case: CanonicalCase, key: str) -> Suspect | None:
         if suspect.public.key == key:
             return suspect
     return None
+
+
+# Public names of the helpers reused by the narrative validator (same objects).
+words = _words
+name_tokens = _name_tokens
+has_authorship_verb_near_name = _has_authorship_verb_near_name

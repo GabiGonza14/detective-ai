@@ -1,0 +1,100 @@
+"""Scripted `AiProvider` for unit tests, the API tests and `AI_PROVIDER=fake` (plan section 10).
+
+Results are consumed in FIFO order. A delay only advances the injected clock: nothing
+waits for real. No network, no model.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+
+from app.domain.ports import AiProviderError, AiTimeout, Clock, NarrativeResult
+from contracts.narrative import NarrativeDraft, NarrativeRequest, SlotText
+
+BROKEN_JSON = '{"victim": "texto cortado", '
+
+
+@dataclass(frozen=True)
+class FakeCall:
+    """One recorded call to `narrate_case`."""
+
+    request: NarrativeRequest
+    timeout_s: float
+    attempt: int
+    seed: int
+
+
+@dataclass(frozen=True)
+class _Scripted:
+    content: str | None  # None: the base texts of the request, as the template renderer does
+    error: Exception | None
+    delay_s: float
+
+
+class _VirtualClock:
+    """Default clock: time only moves when `sleep` is called, without waiting."""
+
+    def __init__(self) -> None:
+        self._now = 0.0
+
+    def monotonic(self) -> float:
+        return self._now
+
+    async def sleep(self, seconds: float) -> None:
+        # `async` is required by the `Clock` port (awaited by GenerationPolicy);
+        # the virtual clock advances instantly, so there is nothing to await.
+        self._now += seconds
+
+
+def _base_draft_json(request: NarrativeRequest) -> str:
+    """JSON of the draft that only repeats the base texts of `request`."""
+    draft = NarrativeDraft(
+        victim=request.victim.base,
+        item=request.item.base,
+        locations=[SlotText(slot=e.slot, text=e.base) for e in request.locations],
+        suspects=[SlotText(slot=e.slot, text=e.base) for e in request.suspects],
+        evidence=[SlotText(slot=e.slot, text=e.base) for e in request.evidence],
+    )
+    return draft.model_dump_json()
+
+
+class FakeAiProvider:
+    """Implements `AiProvider` with a queue of scripted results."""
+
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock: Clock = clock if clock is not None else _VirtualClock()
+        self._queue: deque[_Scripted] = deque()
+        self.calls: list[FakeCall] = []
+
+    def push_valid(self, *, delay_s: float = 0.0) -> None:
+        """Queue a valid draft made of the base texts of the request."""
+        self._queue.append(_Scripted(None, None, delay_s))
+
+    def push_content(self, content: str, *, delay_s: float = 0.0) -> None:
+        """Queue an arbitrary raw content."""
+        self._queue.append(_Scripted(content, None, delay_s))
+
+    def push_broken_json(self, *, delay_s: float = 0.0) -> None:
+        """Queue a content that is not valid JSON."""
+        self._queue.append(_Scripted(BROKEN_JSON, None, delay_s))
+
+    def push_error(self, exc: Exception, *, delay_s: float = 0.0) -> None:
+        """Queue an exception to raise (for example `AiUnavailable()`)."""
+        self._queue.append(_Scripted(None, exc, delay_s))
+
+    async def narrate_case(
+        self, request: NarrativeRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult:
+        self.calls.append(FakeCall(request, timeout_s, attempt, seed))
+        if not self._queue:
+            raise AiProviderError("fake provider has no scripted result")
+        scripted = self._queue.popleft()
+        if scripted.delay_s > timeout_s:
+            await self._clock.sleep(timeout_s)
+            raise AiTimeout
+        await self._clock.sleep(scripted.delay_s)
+        if scripted.error is not None:
+            raise scripted.error
+        content = scripted.content if scripted.content is not None else _base_draft_json(request)
+        return NarrativeResult(content=content, meta={})

@@ -203,8 +203,10 @@ def test_rf01_ac30_same_seed_gives_identical_case(engine, seed):
 # Valido para Python 3.13, catalogo easy-v1 y motor facts-engine-1. Prueba de
 # caracterizacion: detecta cambios de hechos tras un refactor. Regenerar solo con
 # aprobacion del director si cambia la version del catalogo o del motor.
+# Regenerado (05/12/2026, aprobado por el director): semillas 0 y 500 tras corregir
+# la descripcion de "Pasillo de Carga"; solo cambia ese texto (LOG-014).
 GOLDEN_CASE_SHA256 = {
-    0: "f215c53d9bd29d8c2a9e2f5e59cdc065ff4e9dd2c1e1eb9f08f4db58b4c34c60",
+    0: "7298891efb37024d528a97aa4d864e729dd5765ada333c593e68395969477601",
     1: "84de6d2d4c50a04fd3ed4fb95c8d231dccb47328f7bcc9d747d11afd05c3ab48",
     2: "1bd4dd3d3e5e47ea4565541ddf00596b3c191958b850bb972b36802d8501f799",
     3: "06df2d25b4b8a0dd656736362d3a8df49076a29ed585a7e4aaa200194581bfd3",
@@ -212,7 +214,7 @@ GOLDEN_CASE_SHA256 = {
     42: "9ecf0f70c2cc7433807aa9b865c259c3690a047ce508d07d9decc756e0ad2f77",
     99: "77db29421f08173a3135c6c3f7e435d7542bf7f9b275e2dcd5e342387af05295",
     123: "526a29e75bbfa7bada3e51623df61b244c33af436351a502c200e22674e64dde",
-    500: "399cca05ca1724e2a855cdec760bd394961a1a8a664e7a47cf471031dc84c144",
+    500: "df640a44dc2deb4dc49cbcaa08c08c1c6bbee92a9095185c28fe275f76129424",
     999: "bc989f83cb4b1ec63bb0c2ffcf4438b3620b1b1ea59fa3a85f92fba3a0afc78e",
 }
 

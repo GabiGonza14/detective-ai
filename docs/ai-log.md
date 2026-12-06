@@ -1823,3 +1823,260 @@
   credenciales, rutas personales ni datos del entorno local.
 - Evidencia: Issue #20, rama `feat/case-web-integration`.
 - Estado: aprobado por el director (Gate B). Commit, push y PR autorizados.
+
+### LOG-016 - Gateway MCP y adaptador del proveedor de IA (T13 y T14)
+
+- Fecha: 06/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tareas T13 y T14 (frontera
+  MCP hacia Ollama, sin inferencias reales).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer y
+  developer).
+- Modo: TDD (Red → Green → Refactor) con ejecución centralizada en el
+  orquestador.
+- Agente / Rol:
+  - qa-engineer, con la Skill `test-driven-development`: pruebas Red.
+  - developer, con la misma Skill: código de producción (Green).
+  - reviewer, con la Skill `project-code-review`: revisión independiente en
+    dos rondas.
+  - Orquestador:
+    - cierre de T9–T12, Issue, rama y diseño interno de T13–T14;
+    - comprobación de compatibilidad del SDK;
+    - ejecución de comandos y experimento de terminación de procesos;
+    - acotar en el tiempo una prueba que se colgaba en Red;
+    - ajuste manual de 8 líneas largas (E501) sin cambios de lógica;
+    - `.gitignore` y registro.
+  - Director: merge del PR #21, Gate A de T13–T14, aprobación del canal de
+    PID, de las correcciones del cierre no confirmado y del fallo de
+    arranque (opción a), del ajuste de dos pruebas intermitentes y
+    autorización del Gate B condicionada a la regresión y al reviewer.
+- Cierre de T9–T12 (verificado por el orquestador):
+  - PR #21 integrado (merge `d4de930`) e Issue #20 cerrado;
+  - `main` avanzó por fast-forward y su árbol es idéntico al commit aprobado
+    `e01a294`;
+  - Quality Gate de SonarCloud del PR #21 en Passed;
+  - LOG-001 a LOG-015 presentes;
+  - `docs/architecture` sin cambios desde la etiqueta `architecture-original`
+    (`3954ba4`), y `experiments/ollama-pilot` y los fixtures del piloto sin
+    cambios;
+  - los cinco archivos ajenos siguen fuera de Git;
+  - sin cambios pendientes en archivos rastreados.
+- Seguimiento: Issue #22 y rama `feat/mcp-ai-integration`, creada desde
+  `d4de930`.
+- Compatibilidad mcp 1.28.0 con anyio 4.16.0 (el diseño se había analizado
+  con 4.12.1):
+  - Comprobada leyendo el código instalado:
+    - mcp declara `anyio>=4.5`;
+    - `CancelScope.__exit__` sigue prohibiendo salir de un cancel scope
+      desde otra tarea;
+    - `stdio_client` cierra stdin, espera 2 s y termina el árbol de
+      procesos con un Job Object;
+    - `send_request` convierte el timeout de lectura en `McpError(408)`;
+    - el cliente no envía `notifications/cancelled`;
+    - Uvicorn usa `ProactorEventLoop` en Windows.
+  - Confirmada de forma experimental con un subproceso real del gateway:
+    sesión persistente, reciclado, cancelación nativa de `asyncio.timeout`,
+    apagado del lifespan sin `RuntimeError` de cancel scope y
+    `process=native` en las 22 sesiones medidas.
+- Implementación:
+  - T13 (`backend/gateway/`):
+    - `server.py`: FastMCP `detective-ai-gateway` por stdio, con logs
+      `WARNING`;
+    - herramienta `case_narrate(request, timeout_s, seed)`:
+      - valida el tamaño (≤ 16 KB), `NarrativeRequest`, `timeout_s` y `seed`;
+      - renderiza el prompt versionado
+        `prompts/case_narrate.v1.md` (datos en JSON delimitado y declarados
+        como datos, no instrucciones; `prompt_sha256`);
+      - devuelve `{content, meta}` o `{error: UNAVAILABLE | TIMEOUT |
+        PROVIDER_ERROR | INVALID_REQUEST}`;
+    - modo registro (`GATEWAY_RECORD_DIR`) solo si está definido;
+    - `ollama_client.py`: `POST /api/chat` con `stream=false`, `format` igual
+      al esquema de `NarrativeDraft`, `num_ctx=4096`, `temperature=0.7`,
+      `num_predict=1500`, `seed` y `keep_alive="2m"`. Plazo `timeout_s − 2`,
+      aplicado como timeout de `httpx` y como plazo total, para que una
+      respuesta enviada a goteo no lo supere;
+    - el gateway no importa `app.*`; los contratos se comparten en
+      `contracts/`.
+  - T14:
+    - `app/ai/mcp_session.py` (`GatewaySessionManager`, D7):
+      - una tarea propietaria abre y cierra `stdio_client` y
+        `ClientSession` en la misma tarea;
+      - estados `idle`, `starting`, `ready`, `recycling`, `dead` y `closed`;
+      - recreación en la siguiente generación, sin bucles de reinicio;
+      - reciclado protegido y acotado a `QUIESCE_S`;
+      - nunca coexisten dos subprocesos;
+      - nunca propaga errores al lifespan, salvo cancelación,
+        `KeyboardInterrupt` y `SystemExit`;
+      - registra el bucle, `process=native|fallback`, `startup_s` y
+        `recycle_s`.
+    - `app/ai/mcp_provider.py` (`McpAiProvider`, compatible con
+      `AiProvider`):
+      - el tiempo consumido por `ensure_ready` se descuenta del intento;
+      - mapeo de errores: `TIMEOUT` → `AiTimeout`, `UNAVAILABLE` y
+        conexión cerrada → `AiUnavailable`, y error de la herramienta o
+        excepción inesperada → `AiProviderError`, sin `str(exc)`;
+      - timeout del cliente o cancelación → reciclado antes de devolver.
+    - `config.py` y `main.py`:
+      - `AI_PROVIDER=mcp`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL` y
+        `GATEWAY_RECORD_DIR` (opcional);
+      - el entorno del subproceso solo lleva estas variables, además de las
+        básicas del SDK;
+      - el lifespan arranca la tarea propietaria sin esperarla, así que la
+        aplicación arranca aunque el gateway esté roto;
+      - `FakeAiProvider` sigue siendo el proveedor por defecto y con `fake`
+        no se lanza ningún subproceso.
+  - `.gitignore`: `*.tsbuildinfo`.
+- Hallazgo y corrección durante Green (limitación del SDK en Windows):
+  - Problema:
+    - `terminate_windows_process_tree` hace `TerminateJobObject` y
+      `terminate()` sin esperar;
+    - el `python.exe` del venv es un lanzador cuyo hijo es el intérprete
+      real.
+  - Efecto: la prueba de timeout del cliente falló 2 de 5 veces. En un
+    experimento, el intérprete real seguía vivo unos milisegundos tras
+    volver la llamada (1 de 6).
+  - Corrección:
+    - el gateway anuncia `{"pid", "ppid"}` en
+      `InitializeResult.instructions`;
+    - la tarea propietaria espera a que terminen esos procesos (ctypes en
+      Windows, `os.kill` en POSIX), acotado a `QUIESCE_S`.
+  - Después de la corrección: 10/10 en verde.
+  - El reviewer considera aceptable este canal y señala que es un pequeño
+    contrato entre gateway y backend. El director lo **aprobó** el
+    06/12/2026 y pidió documentarlo (plan §10.1.1): propósito, problema en
+    Windows, formato, validación de los PID, relación con `QUIESCE_S`,
+    limitación por reutilización de PID y que es una convención interna, no
+    una garantía de MCP.
+- Revisión independiente: primera ronda «Aprobable con cambios».
+  - Hallazgos importantes:
+    1. faltaban los tiempos de reciclado y la variante de proceso;
+    2. faltaba una prueba del límite duro real con la cancelación nativa de
+       `asyncio.timeout`;
+    3. `ensure_ready` no se descontaba del presupuesto del intento.
+  - Hallazgos menores:
+    - excepción inesperada sin mapear;
+    - `restype` sobre `ctypes.windll` compartido;
+    - cota de `close()` corta;
+    - `KeyboardInterrupt` absorbido.
+  - Todos se corrigieron con TDD: Red con 4 fallos de aserción y 1 cuelgue,
+    que el orquestador acotó con `fail_after(5)`; después, Green.
+  - La prueba del límite duro (`test_t14_d16_hard_limit_cancels_recycles_and_frees_the_lock`)
+    pasó ya en Red: no se vio fallar (CLAUDE.md §4). Se registra como
+    **prueba de caracterización y regresión**, no como evidencia Red: confirma
+    D16 con la cancelación nativa de `asyncio.timeout`.
+- Revisión de cierre (primera versión): «Aprobable», sin hallazgos críticos
+  ni importantes abiertos. Quedaban como menores el canal de PID (pendiente
+  de decisión) y lo anterior sobre la prueba del límite duro. Validación de
+  esa versión: T13–T14 66/66 en tres ejecuciones seguidas y `pytest`
+  925/925.
+- Comprobación previa al Gate B de las cinco condiciones del director
+  (orquestador): fallaban las condiciones 1 y 2.
+  - `_wait_processes_gone` solo registraba un aviso si los PID seguían vivos
+    tras `QUIESCE_S`, y el estado pasaba a `dead`; la siguiente generación
+    podía arrancar otro gateway sin confirmar el fin del anterior.
+  - Con PID ausentes o inválidos no se esperaba nada.
+- Corrección 1 (aprobada por el director, TDD con qa-engineer → developer →
+  reviewer): estado nuevo `unconfirmed`, distinto de `dead`.
+  - PID vivos tras `QUIESCE_S` → `unconfirmed` con los PID pendientes; la
+    tarea propietaria nunca arranca otro gateway en ese estado;
+    `ensure_ready` vuelve a consultar los PID dentro de su presupuesto y, si
+    terminaron, pide un único arranque; si no, 503 `AI_UNAVAILABLE`.
+  - Identidad ausente o inválida → inicialización rechazada (aviso fijo
+    «gateway identity missing»), cierre por el SDK y `unconfirmed` con
+    identidad desconocida (503 hasta la recuperación manual).
+  - `recycle()` devuelve `False` en `unconfirmed`; `close()` funciona desde
+    cualquier estado. Los PID solo se consultan y no aparecen en logs ni API.
+  - Pruebas nuevas (`test_mcp_unconfirmed_shutdown.py`, 10): Red con 8
+    fallos («DID NOT RAISE AiUnavailable») y 2 salvaguardas que ya pasaban;
+    Green 10/10.
+- Revisión de la corrección 1: «Aprobable con cambios», con dos hallazgos
+  importantes:
+  1. un fallo de `initialize()` con el proceso ya lanzado dejaba `dead` y
+     permitía otro arranque sin confirmar el fin del anterior;
+  2. dos pruebas antiguas
+     (`test_t14_d16_hard_limit_cancels_recycles_and_frees_the_lock` y
+     `test_t14_d16_external_cancellation_recycles_before_leaving`) fallaron
+     de forma intermitente en 3 de 4 ejecuciones de la suite con «old
+     gateway alive»: los PID anunciados sí terminaron, pero psutil veía vivo
+     un tercer proceso del árbol. El árbol real en Windows es lanzador
+     `python.exe` → `conhost.exe` + intérprete `python.exe`. **Causa
+     probable, no confirmada:** `conhost.exe`, que el canal no supervisa,
+     sobrevive unos milisegundos. Tras el diagnóstico no se reprodujo en 8
+     ejecuciones más.
+- Decisión del director (06/12/2026): opción (a) y ajuste de las dos
+  pruebas.
+  - Corrección 2 (TDD): si el proceso llegó a lanzarse y `initialize()`
+    falla o agota `STARTUP_S` antes de recibir una identidad válida →
+    `unconfirmed` con identidad desconocida y 503; un fallo anterior al
+    lanzamiento efectivo sigue en `dead` y se reintenta. Pruebas nuevas
+    (`test_mcp_startup_failure.py`, 5): Red con 3 fallos
+    (`'dead' == 'unconfirmed'`) y 2 guardas del fallo previo al lanzamiento
+    que ya pasaban; Green 5/5.
+  - Ajuste de pruebas: helper `assert_tree_gone` en `_mcp_helpers.py`
+    (nombres capturados con los procesos vivos; Python y procesos
+    desconocidos se comprueban de forma estricta; `conhost.exe` espera como
+    mucho 2 s con `psutil.wait_procs`; si queda algo, la prueba falla con
+    nombre, pid y estado). Autopruebas del helper en
+    `test_mcp_process_assertions.py` (7). Sin cambios en los timeouts de
+    producción.
+  - El orquestador ajustó a mano una línea larga (E501) de una prueba.
+  - `plan.md` actualizado: §2.1 punto 7, excepción en §10.1 punto 3 y
+    §10.1.1 (canal de PID, procesos supervisados: lanzador e intérprete, no
+    `conhost.exe`, y recuperación manual).
+- Recuperación manual (identidad desconocida): detener el backend, comprobar
+  que no queda ningún proceso `gateway.server` (comando documentado en el
+  plan §10.1.1, verificado con resultado 0), y reiniciar el backend.
+- Validación final:
+  - suites T13–T14 (7 archivos, 88 pruebas): 88/88 en 5 ejecuciones
+    consecutivas (unos 145 s cada una), sin procesos del gateway huérfanos;
+  - `pytest` completo: 947/947. Un aviso de terceros:
+    `IncompleteFieldDefinitionWarning` de `pydantic_settings` al importar
+    FastMCP;
+  - `ruff check` del backend, `pip check` y `git diff --check` limpios;
+  - NFR-6 1000/1000 y plantillas 1000/1000;
+  - aislamiento de semillas y datos privados: conjunto explícito de 20
+    pruebas (`test_api_no_private_data.py` y las de AC-14/AC-30 de semillas,
+    más la integración que comprueba que Ollama recibe solo la semilla
+    narrativa), 20/20;
+  - Vitest 56/56, `tsc` y build correctos;
+  - Playwright en modo fake 11/11.
+  - Sin Ollama real, sin descargas y sin inferencias: Ollama falso con
+    `http.server` en 127.0.0.1 y `httpx.MockTransport`.
+- Mediciones (22 sesiones de las pruebas de integración, Ollama falso):
+  - `startup_s`: mínimo 1,09, máximo 2,57 y media 1,37;
+  - `recycle_s`: mínimo 0,02, máximo 2,04 y media 0,30. El máximo
+    corresponde al gateway suspendido: 2 s de espera del SDK más la
+    terminación;
+  - `ProactorEventLoop` con `process=native` en 22/22. `process=` se
+    **deduce** del tipo de bucle, la misma condición con la que el SDK pasa
+    a `FallbackProcess`; no se observa directamente en el SDK.
+- Decisiones respetadas: D7 (sesión persistente en tarea propietaria), D9
+  (prompt versionado en el gateway y `contracts/` compartido), D10 (logs sin
+  datos privados y registro solo con `GATEWAY_RECORD_DIR`), D16 (reciclado
+  antes de liberar el lock, error dentro de 300 s, 503 sin llegar a Ollama) y
+  D17 (no se modifica el entorno de Ollama).
+- Limitaciones:
+  - no se asume que cerrar el gateway o cancelar una petición detenga la
+    inferencia en Ollama; se medirá en T15 con Ollama real;
+  - los tiempos medidos son con un Ollama falso;
+  - el canal de PID es una convención interna, no una garantía de MCP;
+  - reutilización de PID: puede retrasar la recuperación o mantener el
+    servicio indisponible hasta que termine el proceso ajeno, al que nunca
+    se envía nada;
+  - identidad desconocida (identidad ausente o fallo de `initialize()` con
+    el proceso lanzado): 503 hasta la recuperación manual;
+  - `conhost.exe` no se supervisa; la causa de la intermitencia no está
+    confirmada;
+  - riesgo residual teórico (reviewer, menor): si el SDK lanzara el proceso
+    y fallara antes de devolver sus canales, el estado quedaría `dead`; no
+    se observó en el código revisado ni hay prueba que lo cubra;
+  - si `close()` agota su cota, el SDK no termina el árbol (caso
+    improbable).
+- Evidencia: Issue #22, rama `feat/mcp-ai-integration`.
+- Revisión final del reviewer: «Aprobable», sin hallazgos críticos ni
+  importantes; las cinco condiciones del director se cumplen. Dos menores
+  atendidos en documentación (remisión a la excepción en plan §10.1 punto 2
+  y el riesgo residual teórico anterior).
+- Estado: implementado, verificado localmente y aprobado por el reviewer.
+  Gate B (commit, push y PR hacia `main` con `Closes #22`) autorizado por el
+  director; el merge queda a cargo del director.

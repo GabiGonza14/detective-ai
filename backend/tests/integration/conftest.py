@@ -181,3 +181,20 @@ def api_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
             )
 
     return _open
+
+
+# ---------------------------------------------------------------------------
+# MCP harness (tasks T13/T14): fake Ollama served by the stdlib in a thread
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def fake_ollama() -> Iterator[Any]:
+    from _mcp_helpers import FakeOllama
+
+    server = FakeOllama().start()
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def errlog_path(tmp_path: Path) -> Path:
+    return tmp_path / "gateway-stderr.log"

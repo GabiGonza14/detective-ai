@@ -112,11 +112,12 @@ plazo.
    del SDK más la terminación del Job Object). Solo después `GameService` libera el
    lock. El límite duro es `DEADLINE_S − QUIESCE_S` (295 s), de modo que la
    respuesta de error llega dentro de 300 s.
-7. **Invariante de respaldo:** si el reciclado no se confirma dentro de
-   `QUIESCE_S`, la sesión queda marcada `dead` y la siguiente generación
-   **primero cierra la anterior** (la tarea propietaria cierra y luego crea,
-   en serie). Ninguna llamada nueva llega a Ollama mientras exista el
-   subproceso anterior.
+7. **Invariante de respaldo** (corregido el 06/12/2026, ver §10.1.1): si el
+   fin de los procesos del gateway no se confirma dentro de `QUIESCE_S`, la
+   sesión queda en estado `unconfirmed` (distinto de `dead`) y **no se arranca
+   otro gateway** hasta confirmar que el anterior terminó. Mientras tanto, cada
+   generación recibe 503 `AI_UNAVAILABLE`. Ninguna llamada nueva llega a Ollama
+   mientras exista el subproceso anterior.
 8. **Recuperación que excede el plazo (D16, P-22):** el error controlado se
    devuelve siempre dentro de 300 s. Mientras la recuperación no concluya de
    forma segura, la generación queda **temporalmente no disponible** (503
@@ -588,14 +589,21 @@ una única **tarea propietaria** dedicada. Evidencia revisada (solo lectura):
    stdio_client(...)`, `async with ClientSession(...)`, `initialize()`,
    estado `ready`; espera un evento `recycle` o `close`; sale de ambos
    contextos **en la misma tarea**. Todo el bloque va en `try/except` (también
-   `ExceptionGroup`): un fallo marca `dead`, se registra solo el código y no
+   `ExceptionGroup`): un fallo marca `dead` (salvo la excepción del punto 3),
+   se registra solo el código y no
    se propaga al lifespan. Tras `dead`, la tarea espera una petición
    `ensure_ready` antes de recrear (sin bucles de reinicio en caliente).
 3. **`ensure_ready(timeout)`** (llamado al inicio de cada generación, dentro
    del plazo): si `ready`, devuelve la sesión; si `dead`, pide a la tarea
    propietaria que recree la sesión y espera hasta `STARTUP_S` (D16,
    aprobada: 15 s; se mide en T14). Así, **si el subproceso muere o la sesión falla, se
-   recrea en la siguiente generación**.
+   recrea en la siguiente generación**. **Excepción** (director, 06/12/2026):
+   si el proceso llegó a lanzarse pero `initialize()` falla o agota
+   `STARTUP_S` antes de recibir una identidad válida, no se recrea
+   automáticamente; el estado pasa a `unconfirmed` con identidad desconocida y
+   la generación queda no disponible (503) hasta la recuperación manual de
+   §10.1.1. Un fallo **anterior** al lanzamiento efectivo del proceso sigue
+   dejando el estado `dead` y se reintenta en la siguiente generación.
 4. **Uso:** solo el titular del lock de generación llama a `call_tool`; la
    sesión es única por proceso.
 5. **Reciclado** (timeout del cliente, cancelación o error de transporte): la
@@ -607,6 +615,67 @@ una única **tarea propietaria** dedicada. Evidencia revisada (solo lectura):
    del árbol) y el task group del lifespan espera su fin.
 7. **Ollama:** la sesión persistente **no** mantiene cargado el modelo;
    `keep_alive` corto (2 min) se conserva en cada petición del gateway.
+
+#### 10.1.1 Canal de identidad del gateway (PID) y cierre no confirmado (T14, 06/12/2026)
+
+- **Propósito:** confirmar que los procesos del gateway anterior terminaron
+  antes de arrancar otro, para cumplir el invariante de §2.1 (punto 7).
+- **Problema observado en Windows:** `terminate_windows_process_tree` del SDK
+  llama a `TerminateJobObject` y a `process.terminate()` **sin esperar** su
+  fin. Además, el `python.exe` del entorno virtual es un lanzador: el árbol es
+  lanzador → `conhost.exe` + intérprete real (nieto). Al salir de
+  `stdio_client`, el gateway puede seguir vivo unos instantes. Antes del canal,
+  una prueba de timeout del cliente falló 2 de 5 veces; con el canal, 10 de 10.
+- **Formato:** el gateway anuncia en el campo `instructions` de la respuesta a
+  `initialize` el JSON `{"pid": os.getpid(), "ppid": os.getppid()}`
+  (`FastMCP(instructions=...)`).
+- **Validación de los PID recibidos** (`_parse_pids`): JSON objeto; claves
+  `pid` y `ppid`; enteros positivos (se excluyen booleanos); se descarta el PID
+  del propio backend. Si no queda ningún PID válido (ausentes, JSON inválido o
+  valores inválidos), la inicialización **se rechaza**: la sesión nunca pasa a
+  `ready`, se registra un aviso fijo «gateway identity missing», se cierra la
+  sesión mediante el SDK y el estado queda `unconfirmed` con identidad
+  desconocida (503 hasta reiniciar el backend).
+- **Relación con `QUIESCE_S`:** al terminar una sesión, el backend consulta si
+  los PID siguen vivos (Windows: `OpenProcess` con `SYNCHRONIZE |
+  PROCESS_QUERY_LIMITED_INFORMATION` + `WaitForSingleObject(h, 0)`; POSIX:
+  `os.kill(pid, 0)`) durante como mucho `QUIESCE_S`. Si todos terminaron →
+  `dead` (se puede recrear). Si alguno sigue vivo → `unconfirmed` con los PID
+  pendientes.
+- **Recuperación:** `ensure_ready` en `unconfirmed` vuelve a consultar los PID
+  pendientes dentro de su presupuesto (`min(timeout, STARTUP_S)`). Si
+  terminaron, pasa a `dead` y pide un único arranque con el presupuesto
+  restante; si no, 503 `AI_UNAVAILABLE` y el estado se conserva. La tarea
+  propietaria nunca arranca un gateway en `unconfirmed`; `recycle()` devuelve
+  `False` en ese estado y `close()` funciona desde cualquier estado.
+- **Procesos supervisados:** el canal supervisa el **lanzador** (`ppid`) y el
+  **intérprete** (`pid`) del gateway. No supervisa `conhost.exe`, que no
+  contacta con Ollama. Probable causa (no confirmada) de dos fallos
+  intermitentes de pruebas que exigían el fin inmediato de todo el árbol: las
+  pruebas comprueban ahora de forma estricta los procesos Python y esperan
+  como mucho 2 s a `conhost.exe` (`psutil.wait_procs`).
+- **Fallo de arranque con el proceso lanzado:** si `initialize()` falla o
+  agota `STARTUP_S` antes de recibir una identidad válida, el estado pasa a
+  `unconfirmed` con identidad desconocida (503 hasta la recuperación manual).
+  Si el fallo ocurre antes de lanzar el proceso, el estado es `dead`.
+- **Recuperación manual (identidad desconocida):**
+  1. detener el backend (Ctrl+C en Uvicorn);
+  2. comprobar que no queda ningún proceso del gateway anterior: en
+     PowerShell, `Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+     Where-Object CommandLine -like '*gateway.server*'` no debe devolver
+     nada (en POSIX, `pgrep -af gateway.server`);
+  3. si queda alguno, esperar y repetir la comprobación; si persiste, lo
+     termina el operador de forma manual tras verificar que es el gateway de
+     este proyecto (el backend nunca termina procesos por PID);
+  4. reiniciar el backend.
+- **Seguridad:** los PID solo se **consultan**; nunca se usan para terminar
+  procesos. No aparecen en logs, API, `meta` ni frontend.
+- **Limitación por reutilización de PID:** si el sistema reutiliza un PID
+  pendiente para otro proceso, la recuperación puede retrasarse o el servicio
+  seguir indisponible hasta que ese proceso ajeno termine. Nunca se le envía
+  nada.
+- **Naturaleza:** convención **interna** entre backend y gateway de este
+  proyecto; no es una garantía del estándar MCP.
 
 **Coste frente a lanzar por llamada:** ~120 líneas más y pruebas de ciclo de
 vida (T14). Beneficio estimado: evitar el arranque del intérprete, la

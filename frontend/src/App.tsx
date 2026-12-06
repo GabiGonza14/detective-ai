@@ -1,7 +1,259 @@
-export default function App() {
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  ApiError,
+  GENERIC_ERROR_MESSAGE,
+  createGame,
+  fetchLevels,
+  getGame,
+  inspectLocation,
+  listEvidence,
+} from "./api";
+import type { CaseFile, Evidence, Level } from "./api";
+import CaseFileView from "./components/CaseFileView";
+import ErrorView from "./components/ErrorView";
+import GeneratingView from "./components/GeneratingView";
+import LevelSelector from "./components/LevelSelector";
+import { navigate, useRoute } from "./router";
+
+const RETRYABLE_CODES: ReadonlySet<string> = new Set([
+  "AI_UNAVAILABLE",
+  "GENERATION_TIMEOUT",
+  "GENERATION_FAILED",
+  "GENERATION_IN_PROGRESS",
+  "CLIENT_TIMEOUT",
+  "NETWORK_ERROR",
+]);
+
+interface Failure {
+  message: string;
+  retryable: boolean;
+}
+
+function toFailure(error: unknown): Failure {
+  if (error instanceof ApiError) {
+    return { message: error.message, retryable: RETRYABLE_CODES.has(error.code) };
+  }
+  return { message: GENERIC_ERROR_MESSAGE, retryable: false };
+}
+
+function goHome(): void {
+  navigate("/");
+}
+
+function HomeView() {
+  const [levels, setLevels] = useState<Level[] | null>(null);
+  const [levelsError, setLevelsError] = useState<Failure | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
+  const [generating, setGenerating] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const mounted = useRef(true);
+  const lastLevel = useRef<string | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLevels().then(
+      (result) => {
+        if (cancelled) return;
+        setLevels(result);
+        setLevelsError(null);
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setLevelsError(toFailure(error));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [loadKey]);
+
+  const start = useCallback((levelId: string) => {
+    lastLevel.current = levelId;
+    setFailure(null);
+    setGenerating(true);
+    createGame(levelId).then(
+      ({ game_id }) => {
+        if (!mounted.current) return;
+        navigate(`/games/${encodeURIComponent(game_id)}`);
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setGenerating(false);
+        setFailure(toFailure(error));
+      },
+    );
+  }, []);
+
+  if (generating) return <GeneratingView />;
+
+  if (failure) {
+    const level = lastLevel.current;
+    return (
+      <ErrorView
+        message={failure.message}
+        onRetry={
+          failure.retryable && level !== null
+            ? () => {
+                start(level);
+              }
+            : undefined
+        }
+        onHome={() => {
+          setFailure(null);
+        }}
+      />
+    );
+  }
+
+  if (levelsError) {
+    return (
+      <ErrorView
+        message={levelsError.message}
+        onHome={() => {
+          setLevelsError(null);
+          setLoadKey((key) => key + 1);
+        }}
+      />
+    );
+  }
+
+  if (levels === null) return <GeneratingView message="Cargando niveles…" />;
+
+  return <LevelSelector levels={levels} onSelect={start} />;
+}
+
+interface LoadedGame {
+  caseFile: CaseFile;
+  evidence: Evidence[];
+}
+
+function GameView({ gameId }: { gameId: string }) {
+  const [game, setGame] = useState<LoadedGame | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const inspecting = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getGame(gameId), listEvidence(gameId)]).then(
+      ([caseFile, discovered]) => {
+        if (cancelled) return;
+        setFailure(null);
+        setGame({ caseFile, evidence: discovered.evidence });
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setFailure(toFailure(error));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [gameId, reloadKey]);
+
+  const inspect = useCallback(
+    (locationId: string) => {
+      if (inspecting.current) return;
+      inspecting.current = true;
+      setInspectError(null);
+      setBusyIds((ids) => new Set(ids).add(locationId));
+      inspectLocation(gameId, locationId).then(
+        (result) => {
+          inspecting.current = false;
+          setBusyIds((ids) => {
+            const next = new Set(ids);
+            next.delete(locationId);
+            return next;
+          });
+          setGame((current) => {
+            if (current === null) return current;
+            const known = new Set(current.evidence.map((e) => e.id));
+            return {
+              caseFile: {
+                ...current.caseFile,
+                locations: current.caseFile.locations.map((l) =>
+                  l.id === locationId ? { ...l, inspected: true } : l,
+                ),
+              },
+              evidence: [
+                ...current.evidence,
+                ...result.evidence.filter((e) => !known.has(e.id)),
+              ],
+            };
+          });
+        },
+        (error: unknown) => {
+          inspecting.current = false;
+          setBusyIds((ids) => {
+            const next = new Set(ids);
+            next.delete(locationId);
+            return next;
+          });
+          setInspectError(toFailure(error).message);
+        },
+      );
+    },
+    [gameId],
+  );
+
+  if (failure) {
+    return (
+      <ErrorView
+        message={failure.message}
+        onRetry={
+          failure.retryable
+            ? () => {
+                setFailure(null);
+                setReloadKey((key) => key + 1);
+              }
+            : undefined
+        }
+        onHome={goHome}
+      />
+    );
+  }
+
+  if (game === null) {
+    return <GeneratingView message="Cargando el expediente…" />;
+  }
+
   return (
-    <main>
-      <h1>Detective AI</h1>
+    <CaseFileView
+      caseFile={game.caseFile}
+      evidence={game.evidence}
+      busyIds={busyIds}
+      inspectError={inspectError}
+      onInspect={inspect}
+      onNew={goHome}
+    />
+  );
+}
+
+export default function App() {
+  const route = useRoute();
+  return (
+    <main className="app">
+      <header className="app-header">
+        <h1>Detective AI</h1>
+        <p className="tagline">Revisa el expediente, inspecciona los lugares y descubre evidencias.</p>
+      </header>
+      {route.name === "home" && <HomeView />}
+      {route.name === "game" && (
+        <GameView key={route.gameId} gameId={route.gameId} />
+      )}
+      {route.name === "notFound" && (
+        <ErrorView message="Página no encontrada." onHome={goHome} />
+      )}
     </main>
   );
 }

@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from app.domain.models import CanonicalCase
+from app.domain.models import ApprovedCase, CanonicalCase, Level
 from contracts.narrative import NarrativeDraft, NarrativeRequest
 
 
@@ -51,6 +51,26 @@ class AiProvider(Protocol):
     async def narrate_case(
         self, request: NarrativeRequest, *, timeout_s: float, attempt: int, seed: int
     ) -> NarrativeResult: ...
+
+
+class FactsEngine(Protocol):
+    """Port to the deterministic facts engine (seed -> canonical case)."""
+
+    def generate(self, *, level: Level, seed: int) -> CanonicalCase: ...
+
+
+class CaseRepository(Protocol):
+    """Synchronous persistence port; `GameService` calls it from a worker thread."""
+
+    def save_new_case(
+        self, approved: ApprovedCase, *, seed: int, model_id: str | None, attempts: int
+    ) -> str: ...
+
+    def get_public_case(self, game_id: str) -> dict[str, Any] | None: ...
+
+    def inspect_location(self, game_id: str, location_id: str) -> list[dict[str, Any]]: ...
+
+    def list_discovered_evidence(self, game_id: str) -> list[dict[str, Any]]: ...
 
 
 class NarrativeWriter(Protocol):

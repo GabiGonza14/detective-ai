@@ -43,6 +43,7 @@ import importlib
 import json
 import re
 import sqlite3
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -371,6 +372,75 @@ def test_r12_undiscovered_evidence_is_not_listed(
     assert len(listed) < len(case.evidence)
 
 
+def _inspection_order(case: Any) -> tuple[str, str]:
+    """(first, second) location keys whose discovery order differs from display order.
+
+    `first` holds the evidence with the highest lowest-display-order, so inspecting it
+    first and `second` (the place of the first listed evidence) later must list first's
+    evidence ahead of second's, the opposite of the global display order.
+    """
+    first_index: dict[str, int] = {}
+    for index, fact in enumerate(case.evidence):
+        first_index.setdefault(fact.location_key, index)
+    first = max(first_index, key=lambda key: first_index[key])
+    second = case.evidence[0].location_key
+    assert first != second
+    return first, second
+
+
+def test_issue20_list_discovered_evidence_follows_discovery_order(
+    repo: Any, game_id: str, case: Any
+) -> None:
+    ids = _location_ids(repo.get_public_case(game_id), case)
+    first, second = _inspection_order(case)
+    repo.inspect_location(game_id, ids[first])
+    repo.inspect_location(game_id, ids[second])
+    expected = [*_texts_in_order(case, first), *_texts_in_order(case, second)]
+    assert [e["text"] for e in repo.list_discovered_evidence(game_id)] == expected
+
+
+def test_issue20_reinspection_does_not_reorder_discovered_evidence(
+    repo: Any, game_id: str, case: Any
+) -> None:
+    ids = _location_ids(repo.get_public_case(game_id), case)
+    first, second = _inspection_order(case)
+    repo.inspect_location(game_id, ids[first])
+    repo.inspect_location(game_id, ids[second])
+    before = [e["id"] for e in repo.list_discovered_evidence(game_id)]
+    repo.inspect_location(game_id, ids[first])
+    repo.inspect_location(game_id, ids[second])
+    assert [e["id"] for e in repo.list_discovered_evidence(game_id)] == before
+
+
+def test_issue20_new_inspections_append_after_the_ones_already_discovered(
+    repo: Any, game_id: str, case: Any
+) -> None:
+    ids = _location_ids(repo.get_public_case(game_id), case)
+    first, second = _inspection_order(case)
+    repo.inspect_location(game_id, ids[first])
+    seen = [e["id"] for e in repo.list_discovered_evidence(game_id)]
+    repo.inspect_location(game_id, ids[second])
+    after = [e["id"] for e in repo.list_discovered_evidence(game_id)]
+    assert after[: len(seen)] == seen
+    assert len(after) > len(seen)
+
+
+def test_issue20_discovery_order_survives_reopening_the_repository(
+    repo: Any, game_id: str, case: Any, db_path: Path
+) -> None:
+    ids = _location_ids(repo.get_public_case(game_id), case)
+    first, second = _inspection_order(case)
+    repo.inspect_location(game_id, ids[first])
+    repo.inspect_location(game_id, ids[second])
+    expected = [e["id"] for e in repo.list_discovered_evidence(game_id)]
+    reopened = _open_repo(db_path)
+    assert [e["id"] for e in reopened.list_discovered_evidence(game_id)] == expected
+
+
+def _texts_in_order(case: Any, location_key: str) -> list[str]:
+    return [e.base_text for e in case.evidence if e.location_key == location_key]
+
+
 def test_r12_inspecting_every_location_discovers_all_evidence(
     repo: Any, game_id: str, case: Any
 ) -> None:
@@ -455,6 +525,74 @@ def test_ac3_merged_template_case_is_saved_and_read_back_by_entity(tmp_path: Pat
         listed = sorted(e["text"] for e in repo.list_discovered_evidence(game_id))
         expected = sorted(f"{TAG}{slot_of_evidence[e.base_text]}" for e in case.evidence)
         assert listed == expected, f"seed {seed}"
+
+
+# --------------------------------------------------------------------------- lock wait (#20)
+BUSY_TIMEOUT_S = 0.3
+BUSY_MAX_ELAPSED_S = 3.0
+DEFAULT_BUSY_TIMEOUT_S = 5.0
+
+
+def _open_with_timeout(path: Path, busy_timeout_s: float) -> Any:
+    module = importlib.import_module("app.infra.sqlite_repository")
+    return module.SqliteCaseRepository(str(path), busy_timeout_s=busy_timeout_s)
+
+
+def test_issue20_busy_timeout_defaults_to_5_seconds_and_is_keyword_only() -> None:
+    import inspect
+
+    module = importlib.import_module("app.infra.sqlite_repository")
+    parameter = inspect.signature(module.SqliteCaseRepository.__init__).parameters[
+        "busy_timeout_s"
+    ]
+    assert parameter.default == DEFAULT_BUSY_TIMEOUT_S
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+@pytest.mark.parametrize("explicit", [None, 1.25], ids=["default", "explicit"])
+def test_issue20_every_connection_passes_the_busy_timeout_to_sqlite(
+    explicit: float | None, db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = importlib.import_module("app.infra.sqlite_repository")
+    timeouts: list[Any] = []
+    real_connect = sqlite3.connect
+
+    def spy(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        timeouts.append(kwargs.get("timeout"))
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(module.sqlite3, "connect", spy)
+    kwargs: dict[str, Any] = {} if explicit is None else {"busy_timeout_s": explicit}
+    repo = module.SqliteCaseRepository(str(db_path), **kwargs)
+    repo.get_public_case(str(uuid.uuid4()))
+    expected = DEFAULT_BUSY_TIMEOUT_S if explicit is None else explicit
+    assert len(timeouts) >= 2  # migration + read
+    assert timeouts == [expected] * len(timeouts)
+
+
+def test_issue20_save_fails_fast_when_another_writer_holds_the_lock(
+    db_path: Path, approved: Any, engine_seed: int
+) -> None:
+    repo = _open_with_timeout(db_path, BUSY_TIMEOUT_S)  # migrates before the lock is taken
+    blocker = sqlite3.connect(str(db_path), isolation_level=None)
+    try:
+        blocker.execute("BEGIN IMMEDIATE")
+        started = time.perf_counter()
+        with pytest.raises(sqlite3.OperationalError):
+            repo.save_new_case(approved, seed=engine_seed, model_id=None, attempts=1)
+        elapsed = time.perf_counter() - started
+        blocker.execute("ROLLBACK")
+    finally:
+        blocker.close()
+    assert elapsed < BUSY_MAX_ELAPSED_S
+    check = sqlite3.connect(str(db_path))
+    try:
+        assert _counts(check) == dict.fromkeys(ALL_TABLES, 0)
+    finally:
+        check.close()
+    # once the other writer is gone the same repository saves normally
+    game_id = repo.save_new_case(approved, seed=engine_seed, model_id=None, attempts=1)
+    assert str(uuid.UUID(game_id)) == game_id
 
 
 # --------------------------------------------------------------------------- migration

@@ -137,7 +137,24 @@ plazo.
 ## 3. Motor determinista (`CaseFactsEngine`)
 
 - **Entradas:** `level=EASY`, `seed: int`, `catalog` (versión fija
-  `easy-v1`). Usa `random.Random(seed)` local; sin estado global ni reloj.
+  `easy-v2`). Usa `random.Random(seed)` local; sin estado global ni reloj.
+- **Versiones y reproducibilidad (AC-30, R-19):** un caso se reproduce a
+  partir de la terna semilla + `CATALOG_VERSION` + `ENGINE_VERSION`, que
+  se guardan con cada partida (`games.catalog_version` y
+  `games.engine_version`). La misma semilla con otra versión puede dar
+  otros textos.
+  - Versión actual: `easy-v2` / `facts-engine-2` (05/12/2026, Issue #20).
+    Los cambios son solo textuales y gramaticales: concordancia de género,
+    artículos y contracciones de lugares, y redacción de coartadas y
+    evidencias. Los hechos son idénticos a los de `easy-v1` /
+    `facts-engine-1` para las mismas semillas (comparación campo a campo de
+    1.000 semillas).
+  - Las partidas persistidas no se migran: conservan la versión con la que
+    se crearon.
+  - Reproducir un caso de una versión antigua exige ejecutar el código de
+    esa versión (el commit correspondiente). Conocer los identificadores de
+    versión no basta: el repositorio solo contiene el catálogo y el motor
+    vigentes.
 - **Catálogos** (`domain/catalogs/easy_v1.py`, datos Python inmutables):
   escenarios (cada uno con ≥ 6 lugares candidatos, objetos, roles y relación de
   la víctima), pool cerrado de nombres de persona, métodos (lugar compatible,
@@ -478,6 +495,23 @@ autorizadas.
 - Todos los DTO usan `extra="forbid"` y se construyen campo a campo desde las
   lecturas públicas del repositorio (nunca desde modelos de dominio
   completos).
+- **Errores inesperados (ampliación aprobada por el director, 05/12/2026):**
+  cualquier excepción no prevista en cualquier ruta `/api/*` devuelve 500
+  `INTERNAL_ERROR` con el mensaje fijo «Se produjo un error interno.
+  Inténtalo de nuevo.» y el mismo formato de error. Ni la respuesta ni los
+  logs incluyen el texto de la excepción, trazas, SQL, rutas locales,
+  semillas ni datos privados; el log registra solo el tipo de excepción.
+- **Origen con el proveedor simulado (decisión del director, 05/12/2026):**
+  con `AI_PROVIDER=fake`, el caso se persiste con `origin="template"` y
+  `model_id="fake"`, y la interfaz muestra «Caso por plantillas»; nunca
+  consta como generado por un LLM (BR-10). Sin cambios en `schema.sql` ni en
+  el contrato público. **Limitación:** la API no distingue un caso del
+  proveedor simulado de uno del fallback por plantillas; solo `model_id`
+  (privado, no expuesto) los diferencia.
+- Otros códigos de la implementación: 422 `INVALID_REQUEST` (cuerpo mal
+  formado, `level` de más de 32 caracteres o identificador que no es un
+  UUID, sin eco de la entrada) y 404 `NOT_FOUND` (ruta o método inexistente
+  bajo `/api`).
 
 **Frontend y enrutado (D12, aprobada):** rutas `/` y `/games/{id}` con un
 enrutador mínimo propio (`history.pushState` + `popstate`), sin librería de
@@ -628,6 +662,19 @@ el p90 de un intento medido en T16), `num_predict=1500`, `temperature=0.7`.
 | `AiUnavailable` (MCP u Ollama caídos; sesión no recreable) | Infraestructura | Sin reintento | 503 |
 | Timeout de un intento | Infraestructura | Reintento solo si queda plazo suficiente; reciclado de sesión si el timeout fue del cliente | 504 si se agota el plazo |
 | Plazo total | Infraestructura | Límite duro `DEADLINE_S − QUIESCE_S` corta todo; reciclado acotado; nada se persiste (R-15, AC-20) | 504 |
+
+**Persistencia y plazo (T9, 05/12/2026):** el límite duro de 295 s cubre la
+generación (motor, narrativa y validación). La persistencia de un caso ya
+aprobado se ejecuta después, en un hilo, con el lock tomado, y no se cancela:
+un caso aprobado no se descarta ni queda a medias. Su espera por bloqueos de
+SQLite está acotada a 5 s (`busy_timeout_s`, los segundos que quedan tras el
+límite duro cuando no hay reciclado); si se agota, la transacción se revierte
+y se responde 500 `INTERNAL_ERROR` sin partida. El tiempo de E/S de la propia
+escritura no está acotado por el plazo: el límite de 300 s se cumple salvo
+ese tiempo de escritura, que con SQLite local es del orden de milisegundos
+(se medirá en T15–T16). El lock se libera solo cuando el hilo termina el
+commit o el rollback; una cancelación de la petición durante el guardado no
+lo interrumpe.
 
 Timeout de cada intento = `restante − RESERVE_S − QUIESCE_S`. Como máximo 3
 intentos (AC-21, AC-36). Los tres intentos comparten el mismo

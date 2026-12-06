@@ -1,10 +1,16 @@
-"""Catalogo inmutable `easy-v1` del motor determinista de casos (nivel facil).
+"""Catalogo inmutable `easy-v2` del motor determinista de casos (nivel facil).
 
 Solo datos y tipos inmutables de la biblioteca estandar. Las plantillas de texto
 usan marcadores `{nombre}` que rellena el motor:
 
-- `{suspect}`, `{role}`, `{place}`, `{object}`, `{victim}`
+- `{suspect}`, `{object}`, `{victim}`
+- `{place}` (lugar con articulo, `PlaceTemplate.in_text`) y `{of_place}` (con "de"/"del")
+- `{role}` (rol con articulo segun el genero del sujeto) y `{of_role}` (con "de"/"del")
 - `{start}`, `{end}` (intervalos), `{beneficiary}`, `{reason}`
+- En los predicados de rol: `{role}` (forma sin articulo, minuscula), `{scenario}`
+  (`Scenario.in_text`) y `{of_scenario}` (con "de"/"del").
+
+El genero de cada persona es explicito en `PERSON_GENDERS`; nunca se deduce.
 
 Convencion: todo campo llamado `id` o que termina en `_id` / `_ids` es un
 identificador de catalogo. Los identificadores de lugar son compartidos por todos
@@ -16,12 +22,31 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-CATALOG_VERSION = "easy-v1"
+CATALOG_VERSION = "easy-v2"
 
 # Franjas de la hora real del robo: rejilla de 15 min entre 19:00 y 22:00 (plan s3).
 _THEFT_TIME_SLOTS = 13
 
-SELF_BENEFICIARY = "el propio sospechoso"
+SELF_BENEFICIARY = "quien escribió la nota"
+
+_JOB_PREDICATE = "trabaja como {role} en {scenario}"
+
+
+@dataclass(frozen=True)
+class Forms:
+    """Masculine and feminine forms of a noun phrase."""
+
+    masculine: str
+    feminine: str
+
+    def for_gender(self, gender: str) -> str:
+        return self.masculine if gender == "m" else self.feminine
+
+
+@dataclass(frozen=True)
+class RoleTemplate:
+    forms: Forms
+    predicate: str = _JOB_PREDICATE
 
 
 @dataclass(frozen=True)
@@ -34,6 +59,7 @@ class StolenObject:
 class PlaceTemplate:
     id: str
     name: str
+    in_text: str
     base_description: str
 
 
@@ -41,10 +67,15 @@ class PlaceTemplate:
 class Scenario:
     id: str
     name: str
-    victim_relation: str
+    in_text: str
+    victim_relation: Forms
     objects: tuple[StolenObject, ...]
-    roles: tuple[str, ...]
+    roles: tuple[RoleTemplate, ...]
     places: tuple[PlaceTemplate, ...]
+
+
+def _job(masculine: str, feminine: str) -> RoleTemplate:
+    return RoleTemplate(Forms(masculine, feminine))
 
 
 @dataclass(frozen=True)
@@ -83,56 +114,66 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="museum",
         name="Museo de Artes Plásticas Almenar",
-        victim_relation="directora del museo",
+        in_text="el Museo de Artes Plásticas Almenar",
+        victim_relation=Forms("director del museo", "directora del museo"),
         objects=(
             StolenObject("painting", "la pintura «Marea Alta»"),
             StolenObject("sculpture", "la escultura de bronce «El Viajero»"),
             StolenObject("mask", "la máscara ceremonial de jade"),
         ),
         roles=(
-            "Guardia de sala",
-            "Restaurador de obras",
-            "Guía de visitas",
-            "Técnico de iluminación",
-            "Encargado de mantenimiento",
-            "Personal de limpieza",
-            "Archivista",
-            "Transportista de arte",
+            _job("el guardia de sala", "la guardia de sala"),
+            _job("el restaurador de obras", "la restauradora de obras"),
+            _job("el guía de visitas", "la guía de visitas"),
+            _job("el técnico de iluminación", "la técnica de iluminación"),
+            _job("el encargado de mantenimiento", "la encargada de mantenimiento"),
+            RoleTemplate(
+                Forms("el personal de limpieza", "el personal de limpieza"),
+                "forma parte del personal de limpieza {of_scenario}",
+            ),
+            _job("el archivista", "la archivista"),
+            _job("el transportista de arte", "la transportista de arte"),
         ),
         places=(
             PlaceTemplate(
                 "main_hall",
                 "Sala Principal",
+                "la sala principal",
                 "Amplio vestíbulo de suelo de mármol, con bancos de madera y paneles "
                 "que orientan a los visitantes.",
             ),
             PlaceTemplate(
                 "secure_room",
                 "Cámara de Colecciones Selectas",
+                "la cámara de colecciones selectas",
                 "Habitación de muros gruesos y luz tenue donde se conservan las "
                 "piezas más valiosas del museo.",
             ),
             PlaceTemplate(
                 "office",
                 "Despacho de Dirección",
+                "el despacho de dirección",
                 "Estancia silenciosa con escritorio de roble, estanterías llenas de "
                 "catálogos y un sofá de cuero.",
             ),
             PlaceTemplate(
                 "storage",
                 "Depósito de Obras",
+                "el depósito de obras",
                 "Nave fría con estanterías metálicas, cajas de embalaje y obras "
                 "envueltas en tela.",
             ),
             PlaceTemplate(
                 "service_corridor",
                 "Pasillo de Servicio",
+                "el pasillo de servicio",
                 "Corredor estrecho de paredes lisas que comunica las salas con la "
                 "cocina y los montacargas.",
             ),
             PlaceTemplate(
                 "outdoor_area",
                 "Patio de Esculturas",
+                "el patio de esculturas",
                 "Patio abierto con esculturas de piedra, macetas de gran tamaño y un "
                 "pequeño estanque.",
             ),
@@ -141,56 +182,66 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="mansion",
         name="Mansión Villaverde",
-        victim_relation="propietaria de la mansión",
+        in_text="la Mansión Villaverde",
+        victim_relation=Forms("propietario de la mansión", "propietaria de la mansión"),
         objects=(
             StolenObject("watch", "el reloj de bolsillo de oro"),
             StolenObject("necklace", "el collar de perlas de la familia"),
             StolenObject("violin", "el violín antiguo del salón de música"),
         ),
         roles=(
-            "Mayordomo",
-            "Ama de llaves",
-            "Chófer",
-            "Jardinero",
-            "Jefe de cocina",
-            "Secretario personal",
-            "Amigo de la familia",
-            "Tutor de los hijos",
+            _job("el mayordomo", "la mayordoma"),
+            _job("el ama de llaves", "el ama de llaves"),
+            _job("el chófer", "la chófer"),
+            _job("el jardinero", "la jardinera"),
+            _job("el jefe de cocina", "la jefa de cocina"),
+            _job("el secretario personal", "la secretaria personal"),
+            RoleTemplate(
+                Forms("el amigo de la familia", "la amiga de la familia"),
+                "es {role} y visita a menudo {scenario}",
+            ),
+            _job("el tutor de los hijos", "la tutora de los hijos"),
         ),
         places=(
             PlaceTemplate(
                 "main_hall",
                 "Vestíbulo Principal",
+                "el vestíbulo principal",
                 "Recibidor de techos altos con una gran escalera de caracol y retratos "
                 "de familia en las paredes.",
             ),
             PlaceTemplate(
                 "secure_room",
                 "Gabinete de Curiosidades",
+                "el gabinete de curiosidades",
                 "Sala pequeña y cerrada con vitrinas de cristal, terciopelo verde y "
                 "una lámpara de bronce.",
             ),
             PlaceTemplate(
                 "office",
                 "Estudio del Propietario",
+                "el estudio del propietario",
                 "Despacho forrado de madera oscura con un escritorio antiguo, libros "
                 "encuadernados y olor a tabaco de pipa.",
             ),
             PlaceTemplate(
                 "storage",
                 "Bodega",
+                "la bodega",
                 "Sótano fresco de bóveda de ladrillo, con barricas, estantes de botellas "
                 "y una escalera de piedra.",
             ),
             PlaceTemplate(
                 "service_corridor",
                 "Pasillo de la Servidumbre",
+                "el pasillo de la servidumbre",
                 "Galería sencilla y bien iluminada que une la cocina con los salones "
                 "sin pasar por las estancias nobles.",
             ),
             PlaceTemplate(
                 "outdoor_area",
                 "Jardín de Invierno",
+                "el jardín de invierno",
                 "Invernadero de hierro y vidrio lleno de palmeras, helechos y sillas de "
                 "mimbre.",
             ),
@@ -199,56 +250,63 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="hotel",
         name="Hotel Costanera",
-        victim_relation="gerente del hotel",
+        in_text="el Hotel Costanera",
+        victim_relation=Forms("gerente del hotel", "gerente del hotel"),
         objects=(
             StolenObject("jewel_case", "el maletín de joyas de una huésped"),
             StolenObject("lobby_art", "el cuadro del vestíbulo"),
             StolenObject("silverware", "la vajilla de plata del salón de banquetes"),
         ),
         roles=(
-            "Recepcionista",
-            "Botones",
-            "Jefe de seguridad",
-            "Camarera de pisos",
-            "Jefe de cocina",
-            "Conserje",
-            "Técnico de mantenimiento",
-            "Encargado de lavandería",
+            _job("el recepcionista", "la recepcionista"),
+            _job("el botones", "la botones"),
+            _job("el jefe de seguridad", "la jefa de seguridad"),
+            _job("el camarero de pisos", "la camarera de pisos"),
+            _job("el jefe de cocina", "la jefa de cocina"),
+            _job("el conserje", "la conserje"),
+            _job("el técnico de mantenimiento", "la técnica de mantenimiento"),
+            _job("el encargado de lavandería", "la encargada de lavandería"),
         ),
         places=(
             PlaceTemplate(
                 "main_hall",
                 "Recepción",
+                "la recepción",
                 "Mostrador de madera pulida frente a una puerta giratoria, con sillones "
                 "bajos y un reloj de pared.",
             ),
             PlaceTemplate(
                 "secure_room",
                 "Sala de Cajas de Seguridad",
+                "la sala de cajas de seguridad",
                 "Cuarto de paredes metálicas con casilleros numerados por huésped y una "
                 "única mesa de trabajo.",
             ),
             PlaceTemplate(
                 "office",
                 "Oficina de Administración",
+                "la oficina de administración",
                 "Oficina luminosa con archivadores grises, una fotocopiadora y una "
                 "cafetera siempre encendida.",
             ),
             PlaceTemplate(
                 "storage",
                 "Almacén de Lavandería",
+                "el almacén de lavandería",
                 "Local cálido y húmedo con montones de sábanas dobladas, cestos de "
                 "mimbre y olor a jabón.",
             ),
             PlaceTemplate(
                 "service_corridor",
                 "Corredor de Servicio",
+                "el corredor de servicio",
                 "Pasaje de techo bajo con suelo de goma que recorre la planta y lleva "
                 "a los ascensores del personal.",
             ),
             PlaceTemplate(
                 "outdoor_area",
                 "Terraza Panorámica",
+                "la terraza panorámica",
                 "Terraza con vistas al mar, mesas redondas de hierro y farolillos "
                 "colgados entre las columnas.",
             ),
@@ -257,55 +315,65 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="auction_house",
         name="Casa de Subastas Ardiles",
-        victim_relation="dueña de la casa de subastas",
+        in_text="la Casa de Subastas Ardiles",
+        victim_relation=Forms("dueño de la casa de subastas", "dueña de la casa de subastas"),
         objects=(
             StolenObject("ring", "el anillo de zafiro del lote principal"),
             StolenObject("manuscript", "el manuscrito iluminado del lote estrella"),
             StolenObject("vase", "el jarrón de porcelana de la dinastía Ming"),
         ),
         roles=(
-            "Subastador",
-            "Tasador",
-            "Catalogador",
-            "Transportista",
-            "Vigilante nocturno",
-            "Asistente administrativo",
-            "Cliente habitual",
-            "Fotógrafo de lotes",
+            _job("el subastador", "la subastadora"),
+            _job("el tasador", "la tasadora"),
+            _job("el catalogador", "la catalogadora"),
+            _job("el transportista", "la transportista"),
+            _job("el vigilante nocturno", "la vigilante nocturna"),
+            _job("el asistente administrativo", "la asistente administrativa"),
+            RoleTemplate(
+                Forms("el cliente habitual", "la clienta habitual"),
+                "es {role} {of_scenario}",
+            ),
+            _job("el fotógrafo de lotes", "la fotógrafa de lotes"),
         ),
         places=(
             PlaceTemplate(
                 "main_hall",
                 "Sala de Exhibición",
+                "la sala de exhibición",
                 "Salón diáfano de paredes blancas con focos en el techo y filas de "
                 "sillas tapizadas en azul.",
             ),
             PlaceTemplate(
                 "secure_room",
                 "Cámara Acorazada",
+                "la cámara acorazada",
                 "Habitación sin ventanas de puerta gruesa, estantes de acero y una "
                 "mesa cubierta con paño oscuro.",
             ),
             PlaceTemplate(
                 "office",
                 "Oficina de Tasaciones",
+                "la oficina de tasaciones",
                 "Despacho ordenado con lupas, balanzas de precisión y carpetas "
                 "etiquetadas por colores.",
             ),
             PlaceTemplate(
                 "storage",
                 "Almacén de Lotes",
+                "el almacén de lotes",
                 "Galpón amplio con estanterías hasta el techo, cajas numeradas y una "
                 "carretilla en el centro.",
             ),
             PlaceTemplate(
                 "service_corridor",
                 "Pasillo de Carga",
+                "el pasillo de carga",
                 "Corredor ancho de suelo de cemento que lleva hasta el muelle trasero.",
             ),
             PlaceTemplate(
                 "outdoor_area",
                 "Patio de Entrada",
+                "el patio de entrada",
                 "Patio empedrado con una fuente seca, bancos de hierro y una verja "
                 "que da a la calle.",
             ),
@@ -344,14 +412,46 @@ PERSON_NAMES: tuple[str, ...] = (
     "Gonzalo Pinedo",
 )
 
+# Explicit grammatical gender of each name, in the same order as PERSON_NAMES.
+PERSON_GENDERS: tuple[tuple[str, str], ...] = (
+    ("Valeria Montoya", "f"),
+    ("Ignacio Barrera", "m"),
+    ("Elena Quiroga", "f"),
+    ("Rodrigo Ferrer", "m"),
+    ("Camila Bustos", "f"),
+    ("Gaspar Linares", "m"),
+    ("Irene Salvatierra", "f"),
+    ("Mateo Cordero", "m"),
+    ("Lucía Arriaga", "f"),
+    ("Héctor Pardo", "m"),
+    ("Natalia Ibáñez", "f"),
+    ("Joaquín Mena", "m"),
+    ("Renata Ocampo", "f"),
+    ("Emilio Sandoval", "m"),
+    ("Beatriz Lozada", "f"),
+    ("Andrés Vidal", "m"),
+    ("Carla Echeverría", "f"),
+    ("Julián Tapia", "m"),
+    ("Olivia Duarte", "f"),
+    ("Facundo Navarro", "m"),
+    ("Leonor Cisneros", "f"),
+    ("Sebastián Aguirre", "m"),
+    ("Daniela Peralta", "f"),
+    ("Víctor Montenegro", "m"),
+    ("Adriana Zubiri", "f"),
+    ("Esteban Calvo", "m"),
+    ("Teresa Landaeta", "f"),
+    ("Gonzalo Pinedo", "m"),
+)
+
 METHODS: tuple[MethodTemplate, ...] = (
     MethodTemplate(
         id="forced_lock",
         text="Forzó la cerradura del recinto con una ganzúa y salió con la pieza oculta "
         "bajo la ropa.",
         compatible_place_ids=("secure_room", "storage", "office"),
-        trace_template="En el suelo de {place} quedaron virutas metálicas de una "
-        "ganzúa, herramienta propia de {role}.",
+        trace_template="En el suelo {of_place} quedaron virutas metálicas de una "
+        "ganzúa, herramienta propia {of_role}.",
         link_kind="role",
         keywords=("cerradura", "ganzúa"),
     ),
@@ -360,7 +460,7 @@ METHODS: tuple[MethodTemplate, ...] = (
         text="Usó una llave duplicada, hecha a escondidas, para entrar sin forzar nada "
         "y volver a cerrar.",
         compatible_place_ids=("office", "storage", "secure_room"),
-        trace_template="Junto a la entrada de {place} apareció un molde de cera con la "
+        trace_template="Junto a la entrada {of_place} apareció un molde de cera con la "
         "forma de una llave, material que maneja {role}.",
         link_kind="role",
         keywords=("llave duplicada", "copia de llave"),
@@ -370,7 +470,7 @@ METHODS: tuple[MethodTemplate, ...] = (
         text="Desactivó el sistema de alarma con un código de mantenimiento antes de "
         "sacar el objeto del lugar.",
         compatible_place_ids=("service_corridor", "secure_room", "main_hall"),
-        trace_template="El panel de {place} muestra un acceso con código de "
+        trace_template="El panel {of_place} muestra un acceso con código de "
         "mantenimiento, clave que solo conoce {role}.",
         link_kind="role",
         keywords=("alarma", "código de mantenimiento"),
@@ -380,8 +480,8 @@ METHODS: tuple[MethodTemplate, ...] = (
         text="Entró por la ventana de servicio desde el exterior y salió por el mismo "
         "camino con el objeto.",
         compatible_place_ids=("outdoor_area", "service_corridor", "storage"),
-        trace_template="Cerca de {place} había barro fresco y un marco desencajado, "
-        "con restos de un guante de trabajo de {role}.",
+        trace_template="Cerca {of_place} había barro fresco y un marco desencajado, "
+        "con restos de un guante como los que usa {role}.",
         link_kind="role",
         keywords=("ventana de servicio", "marco desencajado"),
     ),
@@ -401,7 +501,7 @@ METHODS: tuple[MethodTemplate, ...] = (
         "tiempo antes de ser descubierto.",
         compatible_place_ids=("main_hall", "secure_room", "office"),
         trace_template="En {place} se encontró un resto de pintura y de yeso, "
-        "materiales del oficio de {role}.",
+        "materiales que maneja {role}.",
         link_kind="role",
         keywords=("réplica", "sustituyó"),
     ),
@@ -412,7 +512,7 @@ MOTIVES: tuple[MotiveTemplate, ...] = (
         id="gambling_debt",
         text="Necesitaba dinero con urgencia para saldar una deuda de apuestas con "
         "un prestamista.",
-        beneficiary="un prestamista que lo presionaba",
+        beneficiary="un prestamista que exigía el pago",
         reason="una deuda de apuestas que debía saldar con urgencia",
         keywords=("deuda", "apuestas"),
     ),
@@ -429,15 +529,15 @@ MOTIVES: tuple[MotiveTemplate, ...] = (
         text="Guardaba rencor por un despido sin indemnización y quería cobrarse lo "
         "que le debían.",
         beneficiary=SELF_BENEFICIARY,
-        reason="un despido sin indemnización que consideraba injusto",
+        reason="el despido sin indemnización que había sufrido y que consideraba injusto",
         keywords=("despido", "indemnización"),
     ),
     MotiveTemplate(
         id="blackmail",
         text="Actuó bajo un chantaje: alguien lo amenazaba con revelar un secreto "
         "si no entregaba la pieza.",
-        beneficiary="la persona que lo amenazaba",
-        reason="un chantaje que lo obligaba a entregar la pieza",
+        beneficiary="la persona que hacía el chantaje",
+        reason="un chantaje que le exigía entregar la pieza",
         keywords=("chantaje", "amenaza"),
     ),
     MotiveTemplate(
@@ -470,17 +570,17 @@ EVIDENCE_TEMPLATES: tuple[EvidenceTemplate, ...] = (
     EvidenceTemplate(
         "presence_camera",
         "presence",
-        "La cámara de {place} registró a {suspect} entre las {start} y las {end}.",
+        "La cámara {of_place} registró a {suspect} entre las {start} y las {end}.",
     ),
     EvidenceTemplate(
         "presence_log",
         "presence",
-        "El registro de accesos de {place} anota la entrada de {suspect} a las {start}.",
+        "El registro de accesos {of_place} anota la entrada de {suspect} a las {start}.",
     ),
     EvidenceTemplate(
         "presence_witness",
         "presence",
-        "Un empleado recuerda haber cruzado a {suspect} en {place} hacia las {start}.",
+        "Un empleado recuerda haberse cruzado con {suspect} en {place} hacia las {start}.",
     ),
     EvidenceTemplate(
         "trace_generic",
@@ -490,30 +590,29 @@ EVIDENCE_TEMPLATES: tuple[EvidenceTemplate, ...] = (
     EvidenceTemplate(
         "trace_report",
         "method_trace",
-        "El informe de la inspección de {place} señala lo siguiente: {trace}",
+        "El informe de la inspección {of_place} señala lo siguiente: {trace}",
     ),
     EvidenceTemplate(
         "motive_document",
         "motive",
-        "Entre los papeles de {place} hay un documento sobre {reason}, relacionado "
-        "con {suspect}.",
+        "Entre los papeles {of_place} hay un documento de {suspect} sobre {reason}.",
     ),
     EvidenceTemplate(
         "motive_message",
         "motive",
-        "En {place} apareció una nota de {suspect} que menciona {reason}, con "
-        "{beneficiary} como posible beneficiario.",
+        "En {place} apareció una nota de {suspect} que menciona {reason}; el posible "
+        "beneficiario sería {beneficiary}.",
     ),
     EvidenceTemplate(
         "exculpatory_camera",
         "exculpatory",
-        "La cámara de {place} muestra a {suspect} allí durante todo el intervalo "
+        "La cámara {of_place} muestra a {suspect} allí durante todo el intervalo "
         "entre las {start} y las {end}.",
     ),
     EvidenceTemplate(
         "exculpatory_log",
         "exculpatory",
-        "El registro de {place} confirma que {suspect} permaneció en ese lugar entre "
+        "El registro {of_place} confirma que {suspect} permaneció en ese lugar entre "
         "las {start} y las {end}.",
     ),
     EvidenceTemplate(
@@ -523,6 +622,8 @@ EVIDENCE_TEMPLATES: tuple[EvidenceTemplate, ...] = (
         "{start} y las {end}.",
     ),
 )
+
+CALM_FORMS = Forms("tranquilo", "tranquila")
 
 ALIBI_TEMPLATES: tuple[TextTemplate, ...] = (
     TextTemplate(
@@ -535,7 +636,7 @@ ALIBI_TEMPLATES: tuple[TextTemplate, ...] = (
     ),
     TextTemplate(
         "alibi_resting",
-        "Pasé ese rato en {place}, tranquilo, entre las {start} y las {end}.",
+        "Pasé ese rato en {place}, {calm}, entre las {start} y las {end}.",
     ),
 )
 

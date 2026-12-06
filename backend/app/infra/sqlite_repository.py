@@ -49,13 +49,19 @@ def _evidence_dict(row: tuple[Any, ...]) -> dict[str, Any]:
 class SqliteCaseRepository:
     """Concrete repository; one short-lived connection per operation."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, busy_timeout_s: float = 5.0) -> None:
+        """`busy_timeout_s` is the maximum wait for a lock held by another connection.
+
+        The 5 s default is what remains after the 295 s hard limit when generation ends without
+        recycling. It does not bound the I/O time of the write itself.
+        """
         self._path = path
+        self._busy_timeout_s = busy_timeout_s
         self._migrate()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self._path, isolation_level=None)
+        conn = sqlite3.connect(self._path, timeout=self._busy_timeout_s, isolation_level=None)
         try:
             conn.execute("PRAGMA foreign_keys = ON")
             yield conn
@@ -153,7 +159,7 @@ class SqliteCaseRepository:
                 "SELECT e.id, e.location_id, e.text FROM evidence_public e "
                 "JOIN location_inspections i "
                 "ON i.game_id = e.game_id AND i.location_id = e.location_id "
-                "WHERE e.game_id = ? ORDER BY e.display_order",
+                "WHERE e.game_id = ? ORDER BY i.rowid, e.display_order",
                 (game_id,),
             ).fetchall()
         return [_evidence_dict(row) for row in rows]

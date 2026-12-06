@@ -39,7 +39,7 @@ from app.domain.models import (
     Victim,
 )
 
-ENGINE_VERSION = "facts-engine-1"
+ENGINE_VERSION = "facts-engine-2"
 
 _GRID_START = 19 * 60  # 19:00
 _GRID_SLOTS = 13  # 19:00 .. 22:00 every 15 minutes
@@ -70,10 +70,18 @@ def _clock(minute: int) -> str:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
+def _role_draw(template: Any, gender: str) -> dict[str, Any]:
+    """Role data of a suspect: template, form with article and public label."""
+    form = template.forms.for_gender(gender)
+    bare = form.split(" ", 1)[1]
+    return {"template": template, "form": form, "role": bare[0].upper() + bare[1:]}
+
+
 def _draw_suspects(
     *,
     names: list[str],
-    roles: list[str],
+    roles: list[Any],
+    genders: dict[str, str],
     culprit_index: int,
     motive_place_id: str,
     innocent_place_ids: list[str],
@@ -81,7 +89,11 @@ def _draw_suspects(
     """Build the suspect draws, sorted alphabetically and keyed s1..s3 (no rng)."""
     # Suspects in a random draw order; the public order is alphabetical afterwards.
     draws: list[dict[str, Any]] = [
-        {"name": names[1 + i], "role": roles[i], "culprit": i == culprit_index}
+        {
+            "name": names[1 + i],
+            "culprit": i == culprit_index,
+            **_role_draw(roles[i], genders[names[1 + i]]),
+        }
         for i in range(3)
     ]
     spare_places = iter(innocent_place_ids)
@@ -206,6 +218,8 @@ class CaseFactsEngine:
         item = rng.choice(scenario.objects)
         names = rng.sample(cat.PERSON_NAMES, 4)
         victim_name = names[0]
+        genders = dict(cat.PERSON_GENDERS)
+        victim_relation = scenario.victim_relation.for_gender(genders[victim_name])
         roles = rng.sample(scenario.roles, 3)
         culprit_index = rng.randrange(3)
 
@@ -220,6 +234,7 @@ class CaseFactsEngine:
         draws = _draw_suspects(
             names=names,
             roles=roles,
+            genders=genders,
             culprit_index=culprit_index,
             motive_place_id=motive_place_id,
             innocent_place_ids=innocent_place_ids,
@@ -257,6 +272,7 @@ class CaseFactsEngine:
                     places=places,
                     scenario=scenario,
                     victim_name=victim_name,
+                    victim_relation=victim_relation,
                     item_name=item.name,
                     scene_id=scene_id,
                     theft=theft,
@@ -282,9 +298,9 @@ class CaseFactsEngine:
             discovery_minute=discovery,
             victim=Victim(
                 name=victim_name,
-                relation=scenario.victim_relation,
+                relation=victim_relation,
                 base_description=(
-                    f"{victim_name}, {scenario.victim_relation}, denunció la desaparición "
+                    f"{victim_name}, {victim_relation}, denunció la desaparición "
                     + with_de(item.name)
                     + "."
                 ),
@@ -292,7 +308,7 @@ class CaseFactsEngine:
             stolen_item=StolenItem(
                 name=item.name,
                 base_description=(
-                    f"Pieza valiosa conservada en {scenario.name}, cuya desaparición "
+                    f"Pieza valiosa conservada en {scenario.in_text}, cuya desaparición "
                     "motivó la denuncia."
                 ),
             ),
@@ -366,10 +382,13 @@ class CaseFactsEngine:
         template = rng.choice(
             [t for t in self._catalog.EVIDENCE_TEMPLATES if t.kind == spec["kind"]]
         )
+        place_text = places[spec["place"]].in_text
         values = {
-            "place": places[spec["place"]].name,
+            "place": place_text,
+            "of_place": with_de(place_text),
             "suspect": subject["name"],
-            "role": subject["role"].lower(),
+            "role": subject["form"],
+            "of_role": with_de(subject["form"]),
             "reason": motive.reason,
             "beneficiary": motive.beneficiary,
             "start": "",
@@ -406,6 +425,7 @@ class CaseFactsEngine:
         places: dict[str, Any],
         scenario: Any,
         victim_name: str,
+        victim_relation: str,
         item_name: str,
         scene_id: str,
         theft: int,
@@ -415,7 +435,8 @@ class CaseFactsEngine:
     ) -> Suspect:
         cat = self._catalog
         arrive, leave = crime
-        place_name = places[draw["place"]].name
+        place_in_text = places[draw["place"]].in_text
+        calm = cat.CALM_FORMS.for_gender(dict(cat.PERSON_GENDERS)[draw["name"]])
         if draw["culprit"]:
             # False alibi (BR-8): the motive place on [t-30, t+30].
             alibi_interval = Interval(start=theft - 30, end=theft + 30)
@@ -426,13 +447,21 @@ class CaseFactsEngine:
             whereabouts = ((draw["place"], alibi_interval),)
         alibi_template = rng.choice(cat.ALIBI_TEMPLATES)
         alibi_text = alibi_template.text.format(
-            place=place_name, start=_clock(alibi_interval.start), end=_clock(alibi_interval.end)
+            place=place_in_text,
+            calm=calm,
+            start=_clock(alibi_interval.start),
+            end=_clock(alibi_interval.end),
+        )
+        predicate = draw["template"].predicate.format(
+            role=draw["role"].lower(),
+            scenario=scenario.in_text,
+            of_scenario=with_de(scenario.in_text),
         )
         facts = (
-            f"Trabaja como {draw['role'].lower()} en {scenario.name}.",
-            f"Declara haber estado en {place_name} entre las {_clock(alibi_interval.start)} "
+            predicate[0].upper() + predicate[1:] + ".",
+            f"Declara haber estado en {place_in_text} entre las {_clock(alibi_interval.start)} "
             f"y las {_clock(alibi_interval.end)}.",
-            f"Conoce a {victim_name}, {scenario.victim_relation}.",
+            f"Conoce a {victim_name}, {victim_relation}.",
             f"Sabe que {item_name} desapareció y que la desaparición se descubrió a las "
             f"{_clock(discovery)}.",
         )
@@ -441,9 +470,7 @@ class CaseFactsEngine:
                 key=draw["key"],
                 name=draw["name"],
                 role=draw["role"],
-                base_description=(
-                    f"{draw['name']} trabaja como {draw['role'].lower()} en {scenario.name}."
-                ),
+                base_description=f"{draw['name']} {predicate}.",
             ),
             private=SuspectPrivate(
                 cooperative=True,

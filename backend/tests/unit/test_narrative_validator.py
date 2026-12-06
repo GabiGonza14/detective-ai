@@ -218,6 +218,27 @@ def test_rf01_ac10_renderer_texts_pass_the_validator_in_50_seeds(
         assert result.ok, f"seed {seed}: {sorted(codes(result))}"
 
 
+N_ACCEPTANCE_SEEDS = 1000
+
+
+def test_issue20_renderer_texts_pass_the_validator_in_1000_seeds(
+    validator: Any, renderer: Any, make_case: Callable[[int], Any]
+):
+    """Corrected texts (gender, articles, predicates) must still pass N-1..N-11 (Issue #20)."""
+    failing: dict[int, list[str]] = {}
+    for seed in range(N_ACCEPTANCE_SEEDS):
+        case = make_case(seed)
+        result = validator.validate(case, renderer.render(case))
+        if not result.ok:
+            failing[seed] = sorted(
+                f"{v.code}:{v.slot}" for v in result.violations
+            )
+    assert not failing, (
+        f"{len(failing)}/{N_ACCEPTANCE_SEEDS} seeds fail the NarrativeValidator, "
+        f"first: {dict(list(failing.items())[:5])}"
+    )
+
+
 def test_rf01_ac33_victim_text_may_mention_the_discovery_hour(
     validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
 ):
@@ -450,7 +471,9 @@ def test_rf01_ac10_n5_evidence_moved_to_another_location_of_the_case_fails(
     names = {loc.key: loc.name for loc in case.locations}
     other = next(n for k, n in names.items() if k != fact.location_key)
     original = text_of(slot)
-    changed = original.replace(names[fact.location_key], other)
+    changed = re.sub(
+        re.escape(names[fact.location_key]), other.lower(), original, flags=re.IGNORECASE
+    )
     assert changed != original
     assert N5 in codes(validator.validate(case, edit(slot, changed)))
 

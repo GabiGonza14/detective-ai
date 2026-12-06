@@ -1,0 +1,126 @@
+"""Error bodies `{"error": {"code", "message"}}` with fixed messages (never `str(exc)`)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.domain.game_service import GameNotFound, GenerationInProgress, LocationNotFound
+from app.domain.generation_policy import FailureKind, GenerationFailed, GenerationTimeout
+from app.domain.ports import AiUnavailable
+
+HTTP_NOT_FOUND = 404
+HTTP_METHOD_NOT_ALLOWED = 405
+HTTP_UNPROCESSABLE = 422
+HTTP_CONFLICT = 409
+HTTP_SERVER_ERROR = 500
+HTTP_BAD_GATEWAY = 502
+HTTP_UNAVAILABLE = 503
+HTTP_TIMEOUT = 504
+
+INVALID_REQUEST = ("INVALID_REQUEST", "Solicitud no válida.")
+INVALID_LEVEL = ("INVALID_LEVEL", "Nivel no válido.")
+LEVEL_NOT_AVAILABLE = ("LEVEL_NOT_AVAILABLE", "Este nivel estará disponible próximamente.")
+NOT_FOUND = ("NOT_FOUND", "Recurso no encontrado.")
+_IN_PROGRESS = ("GENERATION_IN_PROGRESS", "Ya hay una generación en curso. Espera a que termine.")
+_UNAVAILABLE = ("AI_UNAVAILABLE", "El generador no está disponible. Inténtalo de nuevo.")
+_TIMEOUT = ("GENERATION_TIMEOUT", "La generación tardó demasiado.")
+_FAILED = ("GENERATION_FAILED", "No se pudo generar el caso. Inténtalo de nuevo.")
+_NO_GAME = ("GAME_NOT_FOUND", "No se encontró la investigación.")
+_NO_LOCATION = ("LOCATION_NOT_FOUND", "No se encontró el lugar.")
+INTERNAL_ERROR = ("INTERNAL_ERROR", "Se produjo un error interno. Inténtalo de nuevo.")
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class ApiError(Exception):
+    """Error raised by the routes themselves (level validation)."""
+
+    def __init__(self, status: int, error: tuple[str, str]) -> None:
+        super().__init__(error[0])
+        self.status = status
+        self.error = error
+
+
+def is_api_path(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+def error_response(status: int, error: tuple[str, str]) -> JSONResponse:
+    code, message = error
+    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
+
+
+# Handlers are synchronous (Starlette runs them in a worker thread): none awaits anything.
+def _api_error(_request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ApiError)
+    return error_response(exc.status, exc.error)
+
+
+def _invalid_request(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNPROCESSABLE, INVALID_REQUEST)
+
+
+def _in_progress(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _IN_PROGRESS)
+
+
+def _ai_unavailable(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNAVAILABLE, _UNAVAILABLE)
+
+
+def _timeout(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_TIMEOUT, _TIMEOUT)
+
+
+def _failed(_request: Request, exc: Exception) -> JSONResponse:
+    facts = isinstance(exc, GenerationFailed) and exc.kind == FailureKind.FACTS
+    return error_response(HTTP_SERVER_ERROR if facts else HTTP_BAD_GATEWAY, _FAILED)
+
+
+def _no_game(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_NOT_FOUND, _NO_GAME)
+
+
+def _no_location(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_NOT_FOUND, _NO_LOCATION)
+
+
+def _http_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    unknown = exc.status_code in (HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED)
+    if unknown and is_api_path(request.url.path):
+        return error_response(HTTP_NOT_FOUND, NOT_FOUND)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+async def _internal_error_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Answer unexpected exceptions without re-raising (no traceback, no exception text)."""
+    try:
+        return await call_next(request)
+    except Exception as exc:
+        # Only the type name is logged: never str(exc), exc_info or the traceback.
+        _LOGGER.error("Unhandled %s while serving a request", type(exc).__name__)
+        return error_response(HTTP_SERVER_ERROR, INTERNAL_ERROR)
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    # Registered first so it is the innermost user middleware; known errors are handled
+    # by the exception handlers below before reaching it.
+    app.middleware("http")(_internal_error_middleware)
+    app.add_exception_handler(ApiError, _api_error)
+    app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(GenerationInProgress, _in_progress)
+    app.add_exception_handler(AiUnavailable, _ai_unavailable)
+    app.add_exception_handler(GenerationTimeout, _timeout)
+    app.add_exception_handler(GenerationFailed, _failed)
+    app.add_exception_handler(GameNotFound, _no_game)
+    app.add_exception_handler(LocationNotFound, _no_location)
+    app.add_exception_handler(StarletteHTTPException, _http_error)

@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from typing import Literal
 
-from app.domain.ports import AiProviderError, AiTimeout, Clock, NarrativeResult
+from app.domain.ports import AiProviderError, AiTimeout, AiUnavailable, Clock, NarrativeResult
 from contracts.narrative import NarrativeDraft, NarrativeRequest, SlotText
 
 BROKEN_JSON = '{"victim": "texto cortado", '
@@ -62,8 +63,14 @@ def _base_draft_json(request: NarrativeRequest) -> str:
 class FakeAiProvider:
     """Implements `AiProvider` with a queue of scripted results."""
 
-    def __init__(self, clock: Clock | None = None) -> None:
+    def __init__(
+        self,
+        clock: Clock | None = None,
+        *,
+        when_empty: Literal["error", "valid", "unavailable"] = "error",
+    ) -> None:
         self._clock: Clock = clock if clock is not None else _VirtualClock()
+        self._when_empty = when_empty
         self._queue: deque[_Scripted] = deque()
         self.calls: list[FakeCall] = []
 
@@ -88,7 +95,11 @@ class FakeAiProvider:
     ) -> NarrativeResult:
         self.calls.append(FakeCall(request, timeout_s, attempt, seed))
         if not self._queue:
-            raise AiProviderError("fake provider has no scripted result")
+            if self._when_empty == "unavailable":
+                raise AiUnavailable
+            if self._when_empty == "error":
+                raise AiProviderError("fake provider has no scripted result")
+            return NarrativeResult(content=_base_draft_json(request), meta={})
         scripted = self._queue.popleft()
         if scripted.delay_s > timeout_s:
             await self._clock.sleep(timeout_s)

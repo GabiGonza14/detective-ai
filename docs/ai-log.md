@@ -1481,3 +1481,345 @@
       SonarCloud, o un nuevo push a la rama del PR.
   - El orquestador no modificó el esquema SQLite, no desactivó reglas ni
     marcó incidencias, no hizo el merge y no comenzó T9.
+
+### LOG-015 - Servicio de generación, API, interfaz web y E2E (T9 a T12)
+
+- Fecha: 05/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tareas T9 a T12 (cierre del
+  primer vertical slice con `FakeAiProvider`).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer y
+  developer).
+- Modo: TDD (Red → Green → Refactor) con ejecución centralizada en el
+  orquestador. El backend (T9–T10) y el frontend (T11–T12) se desarrollaron
+  en paralelo, sin archivos compartidos.
+- Agente / Rol:
+  - qa-engineer, con la Skill `test-driven-development`: pruebas Red.
+  - developer, con la misma Skill: código de producción (Green).
+  - reviewer, con la Skill `project-code-review`: revisión independiente en
+    dos rondas.
+  - Orquestador: cierre de T5–T8, Issue, rama, contrato interno de T9–T12,
+    ejecución de comandos, demostración del rojo del E2E, corrección de una
+    prueba E2E intermitente, dos ajustes menores (subtítulo de la interfaz y
+    docstring), `.gitignore` y registro.
+  - Director: merge del PR #19 y Gate A.
+- Cierre de T5–T8 (verificado por el orquestador): PR #19 integrado (merge
+  `638d0e2`) y el Issue #18 cerrado; `main` avanzó por fast-forward; los
+  commits `dcd41d1`, `a50c9ee` y `8fb9cca` están integrados; Quality Gate del
+  PR #19 en Passed; LOG-001 a LOG-014 presentes; `docs/architecture` sin
+  cambios desde la etiqueta `architecture-original` (`3954ba4`); los 20
+  archivos del piloto coinciden con `SHA256SUMS.txt`; los cinco archivos
+  ajenos siguen fuera de Git; sin cambios pendientes.
+- Seguimiento: Issue #20 y rama `feat/case-web-integration`, creada desde
+  `638d0e2`.
+- Resultado:
+  - **T9:** `app/domain/game_service.py` con `GameService` y
+    `GenerationGate`.
+    - Semilla privada del motor y semilla narrativa con dos llamadas
+      independientes a `secrets.randbits(63)` (plan §5.1).
+    - Lock de proceso: una segunda generación recibe `GenerationInProgress`
+      sin esperar ni encolar. El lock envuelve todo y se libera solo cuando
+      termina la limpieza del proveedor.
+    - Límite duro con `asyncio.timeout` (295 s) sobre la generación; la
+      persistencia va en un hilo (`anyio.to_thread.run_sync`) y fuera del
+      límite.
+    - Puertos `FactsEngine` y `CaseRepository` en `ports.py`; `SystemClock`
+      en `app/infra/system_clock.py`; `FakeAiProvider` con `when_empty`.
+  - **T10:** `app/api/{routes,dto,errors}.py`, `app/main.py` y
+    `app/config.py`.
+    - Rutas de plan §9, DTO con `extra="forbid"` construidos campo a campo,
+      errores con mensajes fijos (spec §9) y sin `str(exc)`.
+    - 404 `GAME_NOT_FOUND`, `LOCATION_NOT_FOUND` y `NOT_FOUND` (también
+      para 405 y `/api` exacto); 409 `GENERATION_IN_PROGRESS`; 422
+      `INVALID_LEVEL`, `LEVEL_NOT_AVAILABLE` e `INVALID_REQUEST`; 500/502
+      `GENERATION_FAILED`; 503 `AI_UNAVAILABLE`; 504 `GENERATION_TIMEOUT`.
+    - Servicio de la SPA en producción local (D12) y prueba de imports por
+      AST (`tests/architecture/test_imports.py`).
+  - **T11:** interfaz en español con enrutado propio (D12): selector (fácil
+    activo; medio y difícil «Próximamente»), carga, expediente, sospechosos,
+    lugares, inspección, evidencias descubiertas, error con reintento,
+    «Caso por plantillas», recarga y acceso directo por URL. Diseño
+    temático de expediente, adaptable y sin recursos remotos.
+  - **T12:** E2E real con Playwright y Chromium contra el backend real que
+    sirve el build, con `AI_PROVIDER=fake` en dos modos (`valid` y
+    `unavailable`).
+- Decisión del orquestador dentro del plan: el contrato interno inicial
+  hacía que `GameService` recibiera `provider`, lo que obligaba a `domain` a
+  importar `app.agents` (prohibido por plan §1). El developer se detuvo y lo
+  señaló. Se corrigió sin cambiar la arquitectura: `GameService` recibe un
+  `NarrativeWriter` inyectado y la composición construye el `CaseWriter`.
+- Evidencia Red/Green (salida real del orquestador):
+  - T11: Red con 27 fallos y 1 prueba pasada; `api.test.ts` y
+    `router.test.ts` no compilaban (módulos ausentes). Green: Vitest 46/46,
+    `tsc` limpio y build correcto.
+  - T9–T10: Red con 55 fallos, 33 errores y 10 pruebas pasadas (los
+    autochequeos de los escáneres y las reglas de imports ya cumplidas).
+    Tras ajustar el constructor, 50 fallos, 32 errores y 16 pasadas. Green:
+    779 pruebas.
+  - T12: el E2E solo se listó antes de implementar; el rojo se demostró
+    después ejecutándolo contra un build del frontend de `main`: 3 fallos.
+    Green: 4/4.
+  - Hallazgos del reviewer: Red con 4 fallos (405, `/api`, `level` largo y
+    guardado tras el límite). Green: 784 pruebas.
+- Revisión del reviewer:
+  - Primera ronda: aprobable con cambios, sin críticos. Un importante (E2E
+    sin rojo) y menores: guardado dentro del límite duro, 405 sin formato,
+    `level` sin límite, `type: ignore`, `async` sin `await` (S7503),
+    constante duplicada (S1192), props sin `Readonly` (S6759), umbrales de
+    tiempo ajustados y peticiones no escaneadas en el E2E.
+  - Todos se corrigieron. El orquestador corrigió además una carrera en la
+    prueba E2E de flujo completo (1 fallo en 4 ejecuciones) esperando las
+    respuestas con `waitForResponse`; después, 6 de 6 ejecuciones en verde.
+  - Segunda ronda: aprobable. Un menor (docstring obsoleto), corregido.
+- Lecciones de SonarCloud aplicadas: funciones síncronas donde no hay
+  `await`, constantes en un solo módulo y props `Readonly`. No se añadió
+  infraestructura de cobertura ni de CI.
+- Problemas detectados:
+  - La contradicción de capas del contrato interno, descrita arriba.
+  - La intermitencia de la prueba E2E, causada por la propia prueba.
+  - El subtítulo de la interfaz prometía interrogatorios, fuera del alcance
+    del slice; se cambió.
+- Limitaciones y pendientes:
+  - La API no distingue un caso del proveedor simulado de uno del fallback
+    por plantillas; solo `model_id` (privado) los diferencia.
+  - La medición del plazo total de 300 s queda pendiente para T15–T16.
+  - El estado 503 durante la recuperación de la sesión MCP (plan §2.1) se
+    implementa en T14.
+- Intervención humana: el director integró el PR #19 y autorizó el Gate A
+  de T9–T12.
+- Validación:
+  - `pytest`: 784 pruebas pasan (103 de T9–T10, incluidas concurrencia,
+    timeout y aislamiento de información).
+  - NFR-6: 1000/1000 casos válidos, sin violaciones; hash de los hechos
+    igual a la línea base (`94a8ecd7…e853`); textos de plantilla 1000/1000
+    válidos.
+  - Vitest 46/46, `tsc --noEmit` limpio, `vite build` correcto y Playwright
+    4/4 en Chromium.
+  - `ruff check` limpio, `pip check` sin errores y `git diff --check` sin
+    problemas.
+  - Sin dependencias nuevas, sin Ollama, sin modelos ni inferencias. Sin
+    cambios en `schema.sql`, la arquitectura original ni las evidencias del
+    piloto. Los cinco archivos ajenos siguen fuera de Git.
+  - Antes de cada comando con efectos se aplicó la regla de la sección 9 de
+    `CLAUDE.md`.
+- **Correcciones previas al Gate B (decisiones del director, 05/12/2026):**
+  - Errores internos: el director autorizó el código `INTERNAL_ERROR`.
+    - Toda excepción no prevista devuelve 500 con el formato existente y el
+      mensaje fijo «Se produjo un error interno. Inténtalo de nuevo.».
+    - Un middleware HTTP la captura sin relanzarla, de modo que uvicorn no
+      imprime la traza. El log registra solo el tipo de excepción, sin su
+      texto ni `exc_info`.
+    - Ampliación del contrato documentada en `plan.md` §9.
+  - Plazo total y guardado (revisión pedida por el director):
+    - El límite duro de 295 s cubre la generación. La persistencia de un caso
+      aprobado va después, en un hilo, con el lock tomado, y no se cancela.
+    - La espera por bloqueos de SQLite ya estaba acotada a 5 s por el valor
+      por defecto de `sqlite3`, pero de forma implícita. Ahora es explícita
+      (`SqliteCaseRepository(..., busy_timeout_s=5.0)`) y tiene pruebas. Si
+      se agota, la transacción se revierte: 500 `INTERNAL_ERROR`, sin
+      partida y con el lock liberado.
+    - **No se garantiza el límite de 300 s de forma absoluta:** el tiempo de
+      E/S de la escritura en sí no está acotado por el plazo. Con SQLite
+      local es del orden de milisegundos; se medirá en T15–T16.
+    - El lock se libera solo cuando el hilo termina el commit o el rollback.
+      `anyio.to_thread.run_sync` no abandona el hilo ante una cancelación,
+      así que una transacción nunca sigue ejecutándose tras liberar el lock.
+      Si la petición se cancela durante el guardado, la transacción termina
+      de forma atómica (partida completa o ninguna).
+    - No se añadieron cancelaciones ni cambios de arquitectura. Documentado
+      en `plan.md` §11.
+  - Origen en modo fake: la API devolvía `origin="llm"` aunque no se usaba
+    ningún LLM. El director aprobó la opción A:
+    - con `AI_PROVIDER=fake` el caso se persiste con `origin="template"` y
+      `model_id="fake"` (`GameService(narrative_origin=...)`, compuesto en
+      `main.py`), y la interfaz muestra «Caso por plantillas»;
+    - sin cambios en `schema.sql` ni en el contrato público;
+    - limitación documentada en `plan.md` §9: la API no distingue el
+      proveedor simulado del fallback.
+    - Red con 3 fallos de pytest y el E2E de flujo completo en rojo. Green:
+      4 pruebas de pytest y el E2E en verde.
+  - El director aprobó las correcciones de `INTERNAL_ERROR` y de la espera
+    acotada de SQLite, y mantiene pendiente la medición del plazo de 300 s
+    para T15–T16.
+  - Evidencia Red/Green: Red con 8 fallos (3 de API, 4 de repositorio y 1
+    de servicio). Green: 8 pruebas.
+  - Validación tras las correcciones: `pytest` 796 pruebas; `ruff` y
+    `pip check` limpios; 1.000 semillas con el hash de la línea base;
+    plantillas 1000/1000; Vitest 46/46; `tsc` limpio; build correcto;
+    Playwright 4/4 en tres ejecuciones seguidas; `git diff --check` limpio.
+- Prueba de aceptación humana (director, servidor fake en 127.0.0.1:8000):
+  - Comprobaciones funcionales aprobadas, incluida la vista móvil.
+  - Defectos detectados:
+    - concordancia de género incorrecta en roles y en la relación de la
+      víctima (p. ej., «Emilio Sandoval, propietaria de la mansión»,
+      «Daniela Peralta, fotógrafo de lotes»);
+    - «trabaja como cliente habitual», que trata relaciones como empleos;
+    - nombres de lugar sin artículo ni contracción en las evidencias
+      («Cerca de Bodega», «Entre los papeles de Jardín de Invierno»);
+    - evidencia de motivo ambigua (despido);
+    - mejoras visuales: cuadrícula de lugares, botones alineados,
+      numeración de evidencias, contador de lugares y altura de las tarjetas
+      de nivel.
+  - Causa raíz:
+    - el catálogo `easy_v1` tenía roles y relaciones con género fijo, y los
+      nombres se asignaban sin información de género;
+    - el motor usaba un único predicado («trabaja como») para todos los
+      roles;
+    - las plantillas insertaban `place.name` tras «de» o «en».
+- Correcciones (TDD; orquestador, `qa-engineer`, `developer` y
+  `reviewer`):
+  - Catálogo:
+    - `PERSON_GENDERS` con género explícito por nombre (nunca deducido de
+      la terminación);
+    - formas masculina y femenina (`Forms`) para roles y relación de la
+      víctima;
+    - `RoleTemplate` con predicado propio para clientes, amigos de la
+      familia y personal de limpieza;
+    - `in_text` con artículo para escenarios y lugares;
+    - plantillas con `{place}`, `{of_place}`, `{role}` y `{of_role}`;
+    - motivo del despido aclarado sin hechos nuevos («el despido sin
+      indemnización que había sufrido y que consideraba injusto»).
+  - El motor conserva el mismo orden de llamadas a `rng`.
+  - El repositorio lista las evidencias por orden de descubrimiento
+    (`ORDER BY i.rowid, e.display_order`), sin cambios de esquema.
+  - Frontend:
+    - cuadrícula de 2 × 2 desde 720 px y una columna en móvil;
+    - botones de inspección alineados abajo;
+    - «Evidencia N» por orden de descubrimiento, sin identificadores;
+    - contador «n de 4 lugares inspeccionados» (no revela evidencias
+      pendientes);
+    - tarjetas de nivel de igual altura;
+    - sin dependencias ni imágenes.
+  - No se modificaron `models.py`, `contracts/` ni `schema.sql`.
+  - `CATALOG_VERSION` y `ENGINE_VERSION` no cambian (decisión pendiente del
+    director).
+  - Las coartadas (texto y `authorized_facts[1]`) no se tocaron por mandato,
+    así que conservan «en Bodega» sin artículo. Limitación conocida.
+  - Ajuste de 4 pruebas demasiado estrictas (`qa-engineer`):
+    - exclusión de `PERSON_GENDERS` del escaneo de apellidos;
+    - patrón «cruzado a {suspect}»;
+    - la contracción «del Museo» se acepta como correcta;
+    - reemplazo sin distinguir mayúsculas en N-5.
+- Integridad del dominio:
+  - línea base de 1.000 semillas guardada antes del cambio y comparación
+    campo a campo: 0 cambios fuera de los campos textuales autorizados.
+    Cambian `victim.relation` (386), `victim.base_description` (386),
+    `stolen_item.base_description` (1000), `public.role` (945),
+    `public.base_description` (3000), `authorized_facts[0]` (3000),
+    `authorized_facts[2]` (1158) y `evidence[].base_text` (5000);
+  - sin cambios en culpable, método, motivo, cronología, coartadas,
+    distribución de evidencias ni selección de personajes y lugares.
+- Revisión del `reviewer`: «Aprobable con cambios». Dos hallazgos menores,
+  corregidos con TDD (Red visto fallar, después Green) y cerrados por el
+  `reviewer`:
+  - las trazas de `service_window` y `replica_swap` presuponían un oficio
+    («guante de trabajo», «materiales del oficio»). Ahora usan una
+    redacción neutra («un guante como los que usa {role}», «materiales que
+    maneja {role}»);
+  - con inspecciones en paralelo, la numeración del cliente podía no
+    coincidir con el orden del servidor. Ahora las inspecciones se
+    serializan: todos los botones se deshabilitan mientras hay una en curso.
+  - El orquestador corrigió un cast de tipos en
+    `SerializedInspection.test.tsx` para `tsc`.
+  - Hallazgos abiertos para el director:
+    - hashes de referencia;
+    - versiones del catálogo y del motor;
+    - textos de las coartadas («en Bodega» y «tranquilo» sin concordancia
+      de género; son textos privados y no se muestran en la interfaz).
+- Validación tras las correcciones de aceptación:
+  - `pytest`: 845 pasan y 10 fallan. Los 10 son los hashes de referencia
+    de AC-30 (semillas 0, 1, 2, 3, 7, 42, 99, 123, 500 y 999), que esperan
+    la aprobación del director para regenerarse.
+  - NFR-6: 1000/1000.
+  - Plantillas: 1000/1000.
+  - `ruff check` y `pip check` limpios.
+  - Vitest 56/56, `tsc` limpio, build correcto.
+  - Playwright 11/11, con móvil de 375 px sin desbordamiento horizontal.
+  - `git diff --check` limpio.
+- Decisiones finales del director (05/12/2026):
+  - aprobó las correcciones de aceptación y la comparación de las 1.000
+    semillas;
+  - versionado: `CATALOG_VERSION` `easy-v1` → `easy-v2` y `ENGINE_VERSION`
+    `facts-engine-1` → `facts-engine-2`. La reproducibilidad depende de la
+    semilla, la versión del catálogo y la versión del motor (documentado en
+    `plan.md` §3). Las partidas persistidas no se migran;
+  - coartadas privadas: solo corrección gramatical (concordancia de
+    género, artículos y contracciones), sin cambiar afirmaciones, horarios,
+    ubicaciones ni significado. Con TDD;
+  - regenerar los 10 hashes de AC-30 tras la comparación final;
+  - no aplicar `ruff format` a los 19 archivos señalados.
+- Implementación (TDD):
+  - Red (`qa-engineer`): 8 fallos de aserción, además de los 10 golden.
+    Pruebas: versión del catálogo y del motor, plantillas de coartada,
+    `authorized_facts[1]` con `in_text`, coartada sin nombre de catálogo
+    desnudo, concordancia de «tranquilo/tranquila», oráculo del texto exacto
+    y oráculo de invarianza actualizado.
+  - Green (`developer`):
+    - `CALM_FORMS = Forms("tranquilo", "tranquila")`;
+    - la plantilla `alibi_resting` usa `{calm}`;
+    - la coartada y `authorized_facts[1]` usan el `in_text` del lugar
+      («Estuve en la bodega…», «Declara haber estado en el patio de
+      entrada…»);
+    - el orden de las llamadas a `rng` no cambia.
+  - Referencias a las versiones: se actualizaron las del código, las
+    pruebas y `plan.md` §3. No se cambiaron, por ser datos con procedencia
+    propia que no genera el motor y porque ningún código compara la
+    versión: los fixtures `tests/fixtures/adapted_from_pilot/*.json` y el
+    caso sintético de `tests/unit/conftest.py`.
+- Comparación final frente a la línea base original de 1.000 semillas,
+  anterior a las correcciones de Issue #20:
+  - 0 cambios inesperados;
+  - campos que cambian: los textuales autorizados más
+    `declared_alibi.base_text` (3000), `authorized_facts[1]` (3000),
+    `catalog_version` (1000) y `engine_version` (1000), exactamente v1 → v2;
+  - 3.000 coartadas comprobadas: mismo `location_key`, mismo intervalo,
+    mismas horas y misma plantilla tras normalizar el lugar y
+    «tranquilo/a». Significado cambiado: 0;
+  - culpable, método, motivo, cronología, selección de personajes y
+    lugares y distribución de evidencias sin cambios.
+- Hashes de AC-30 regenerados para `easy-v2` / `facts-engine-2`:
+
+  | Semilla | SHA-256 |
+  |---|---|
+  | 0 | `85c3cc361fe570d0f9d802f354d5c97ffa5a3224ea55ff01020b44bdf5f055e4` |
+  | 1 | `db2a816acd7f905484555a4eb620c8cd0125aaa33492342dbb1beaf497388fcc` |
+  | 2 | `607ea9f7756f2c25bbbfdadfc5ad723e118c063cd59eb986bda0dd62e09ec057` |
+  | 3 | `7e007816501f779e808d8e5ab94906e4f2e2e3f664d0bdfc1a0ec16bbd7487e1` |
+  | 7 | `dfaef5d0237f3b914473a012fef47126daaf3b7ac4fa8f4bb83628b377d56323` |
+  | 42 | `29b1ce9986e83f4c69356ddca4558d398e0542e36c2ae3adf14b62b91e90312e` |
+  | 99 | `ca21cec74fb8aef35ec3f783ee410b635c8791749cc101cb8dfc1534e40919df` |
+  | 123 | `e11a79018ecb52820e52b3359fb646c4fd73efa96cea5c4d0689edeb8f6c5879` |
+  | 500 | `70aff56d39249cd3ee2bdeb6b38479255295922962c419d5bdb7e711771fc0d3` |
+  | 999 | `cee74ebfdacd3c59439c70ca1d82de4975b54f506d4ccad523ef463e9c609447` |
+
+- Verificación final:
+  - `pytest` 859/859;
+  - `ruff check` y `pip check` limpios;
+  - NFR-6 1000/1000;
+  - plantillas 1000/1000;
+  - Vitest 56/56, `tsc` limpio, build correcto;
+  - Playwright 11/11;
+  - `git diff --check` limpio.
+- Revisión final del `reviewer`: **Aprobable**, sin hallazgos críticos ni
+  importantes. Observación menor sin efecto funcional: el módulo se sigue
+  llamando `easy_v1.py` aunque la versión sea `easy-v2`; no se renombra
+  para no ampliar el alcance.
+- Aprobación final del director (05/12/2026):
+  - aprobó los resultados de T9–T12, `easy-v2` / `facts-engine-2` y los 10
+    hashes regenerados;
+  - mantiene temporalmente el nombre `easy_v1.py` y registra la
+    inconsistencia como **deuda técnica menor**: el módulo `easy_v1.py`
+    contiene el catálogo `easy-v2`;
+  - no se aplica `ruff format` masivo ni se añaden más mejoras visuales;
+  - autorizó el Gate B (commit, push y PR).
+- Reproducibilidad: un caso se reproduce con la semilla, `CATALOG_VERSION`
+  y `ENGINE_VERSION`. Para reproducir una versión antigua hace falta el
+  código de esa versión (el commit correspondiente); no basta con conocer
+  sus identificadores (`plan.md` §3).
+- Evidencia de la regresión de aceptación:
+  `docs/evidence/slice-1/acceptance-regression.md`. Contiene el método, las
+  métricas por campo, el resultado de la comprobación de coartadas y
+  muestras antes y después. Se revisó antes de copiarlo: no contiene
+  credenciales, rutas personales ni datos del entorno local.
+- Evidencia: Issue #20, rama `feat/case-web-integration`.
+- Estado: aprobado por el director (Gate B). Commit, push y PR autorizados.

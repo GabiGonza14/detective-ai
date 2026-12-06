@@ -16,6 +16,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# Local SQLite databases (game data)
+backend/var/
+
 # Node dependencies and build output
 node_modules/
 dist/

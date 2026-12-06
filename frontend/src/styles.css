@@ -1,0 +1,278 @@
+:root {
+  --paper: #f4ecd8;
+  --paper-dark: #e8dcc0;
+  --card: #fbf6e9;
+  --ink: #2b2118;
+  --ink-soft: #5a4a3a;
+  --sepia: #6b4423;
+  --sepia-dark: #4a2e16;
+  --line: #c9b78f;
+  --danger: #8a1c1c;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  background-image: radial-gradient(circle at 20% 0%, #fbf6e9 0, var(--paper) 60%);
+  color: var(--ink);
+  font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--sepia-dark);
+  line-height: 1.25;
+  margin: 0 0 0.5rem;
+}
+
+p {
+  margin: 0 0 0.6rem;
+}
+
+ul,
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app {
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.app-header {
+  border-bottom: 3px double var(--sepia);
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.5rem;
+}
+
+.app-header h1 {
+  font-size: clamp(1.7rem, 6vw, 2.4rem);
+  letter-spacing: 0.04em;
+  margin-bottom: 0.1rem;
+}
+
+.tagline {
+  color: var(--ink-soft);
+  font-style: italic;
+  margin: 0;
+}
+
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 0 var(--paper-dark);
+  padding: 1rem;
+}
+
+.case-file > section {
+  border-top: 1px dashed var(--line);
+  padding-top: 0.9rem;
+  margin-top: 0.9rem;
+}
+
+.case-header h2 {
+  font-size: clamp(1.4rem, 5vw, 1.9rem);
+}
+
+.meta {
+  color: var(--ink-soft);
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid var(--sepia);
+  border-radius: 999px;
+  color: var(--sepia-dark);
+  background: var(--paper-dark);
+  font-size: 0.85rem;
+  padding: 0.1rem 0.7rem;
+  margin: 0;
+}
+
+.level-list,
+.location-list,
+.suspect-list,
+.evidence-list {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.location-card,
+.suspect-card,
+.evidence-card {
+  background: #fffdf5;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--sepia);
+  border-radius: 4px;
+  padding: 0.75rem;
+}
+
+.location-card h4 {
+  font-size: 1.05rem;
+}
+
+.location-list {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 720px) {
+  .location-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.location-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.location-card .location-action {
+  margin-top: auto;
+}
+
+.location-counter {
+  font-weight: bold;
+}
+
+.evidence-label {
+  display: block;
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--sepia-dark);
+  margin-bottom: 0.2rem;
+}
+
+.level-list > li {
+  display: flex;
+}
+
+.button,
+.level-button {
+  font: inherit;
+  cursor: pointer;
+  color: var(--sepia-dark);
+  background: var(--paper-dark);
+  border: 2px solid var(--sepia);
+  border-radius: 4px;
+  padding: 0.55rem 0.9rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+}
+
+.button:hover:not(:disabled),
+.level-button:hover:not(:disabled) {
+  background: var(--sepia);
+  color: #fffdf5;
+}
+
+.button.primary {
+  background: var(--sepia);
+  color: #fffdf5;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--sepia-dark);
+}
+
+.button:disabled,
+.level-button:disabled {
+  cursor: not-allowed;
+  color: #5f5546;
+  border-color: #8b7d66;
+  background: #ded3b8;
+}
+
+.level-button {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  text-align: left;
+}
+
+.level-label {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.25rem;
+  font-weight: bold;
+}
+
+.level-note {
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+:focus-visible {
+  outline: 3px solid #1a4f8a;
+  outline-offset: 2px;
+}
+
+.error-message {
+  color: var(--danger);
+  font-weight: bold;
+}
+
+.generating {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.generating p {
+  margin: 0;
+}
+
+.spinner {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 3px solid var(--line);
+  border-top-color: var(--sepia);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}

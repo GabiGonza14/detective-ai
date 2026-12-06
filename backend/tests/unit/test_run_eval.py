@@ -1,0 +1,1178 @@
+"""Tests of the slice 1 evaluation harness (`evals/s1/run_eval.py`, tasks T15-T16, Issue #24).
+
+No Ollama, no model, no network: the harness runs its `dry-run` with a scripted provider and
+`OllamaApi` is replaced by a stub that fails the test if it is used. The harness is loaded
+lazily from its path (it lives outside `backend/`), so a missing file fails each test on its own.
+
+Traceability (plan section 13 / spec):
+- seeds.json deterministic, 63 bits, proposal ........ test_t15_make_seeds_*
+- all plan 13 artifacts ............................... test_t15_dry_run_produces_all_*
+- per-case measurements, retries (AC-36 path) ......... test_t15_dry_run_measures_every_case
+- AC-3 persisted facts = engine facts ................. test_ac3_persisted_facts_match_the_engine
+- plan 5.1 / D10 seed isolation ....................... test_t15_*seed*
+- fallback disabled, parameters, record mode .......... test_t15_config_*
+- sanitized profile paths ............................. test_t15_user_profile_paths_are_sanitized
+- RAM gate (>= 3.6 GB) and abort (< 1.0 GB) ........... test_t15_ram_*
+- criteria PASS/FAIL/PENDING (NFR-6, NFR-9) ........... test_t16_*
+- leak detector (AC-32, heuristic) .................... test_ac32_*
+- check, timings, launcher ............................ test_t15_check_*, *_launcher_*
+"""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import hashlib
+import importlib
+import importlib.util
+import io
+import itertools
+import json
+import shutil
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import anyio
+import psutil
+import pytest
+
+GB = 2**30
+EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "s1"
+HARNESS_PATH = EVAL_DIR / "run_eval.py"
+LAUNCHER_PATH = EVAL_DIR / "launch_eval.ps1"
+README_PATH = EVAL_DIR / "README.md"
+TAGS = [f"s{i:02d}" for i in range(1, 11)]
+PLAN_13_FILES = [
+    "config.json",
+    "attempts.jsonl",
+    "metrics.csv",
+    "ram.csv",
+    "leaks.json",
+    "rubric.json",
+    "summary.md",
+    "SHA256SUMS.txt",
+]
+EXTRA_FILES = ["coherence.json", "isolation.json", "status.json", "criteria.json"]
+
+
+# --------------------------------------------------------------------------- helpers
+class _ForbiddenOllama:
+    """Stands in for `OllamaApi`: any use means the harness reached for Ollama."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the harness must not use Ollama in these tests")
+
+
+def _fake_memory(gb: float) -> Callable[[], Any]:
+    return lambda: SimpleNamespace(available=int(gb * GB), total=8 * GB)
+
+
+def _fake_git() -> dict[str, Any]:
+    return {"commit": "0" * 40, "branch": "test", "dirty": False}
+
+
+def _apply_sandbox(mp: pytest.MonkeyPatch, harness: Any, home: Path, ram_gb: float) -> None:
+    mp.setenv("USERPROFILE", str(home))
+    mp.setenv("HOME", str(home))
+    mp.setattr(harness, "git_info", _fake_git)
+    mp.setattr(harness, "OllamaApi", _ForbiddenOllama)
+    mp.setattr(psutil, "virtual_memory", _fake_memory(ram_gb))
+
+
+def _sandbox(
+    monkeypatch: pytest.MonkeyPatch, harness: Any, tmp_path: Path, ram_gb: float = 6.0
+) -> tuple[Path, Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    _apply_sandbox(monkeypatch, harness, home, ram_gb)
+    seeds = home / "seeds.json"
+    assert harness.main(["make-seeds", "--out", str(seeds)]) == 0
+    return home, seeds
+
+
+def _dry_args(home: Path, seeds: Path, run_id: str, *extra: str) -> list[str]:
+    return [
+        "dry-run",
+        "--seeds-file",
+        str(seeds),
+        "--results-root",
+        str(home / "results"),
+        "--run-id",
+        run_id,
+        "--coherence-n",
+        "20",
+        *extra,
+    ]
+
+
+def _read(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _metrics(run_dir: Path) -> list[dict[str, str]]:
+    with (run_dir / "metrics.csv").open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _edit_metrics(run_dir: Path, edit: Callable[[list[dict[str, str]]], None]) -> None:
+    path = run_dir / "metrics.csv"
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        fields = list(reader.fieldnames or [])
+        rows = list(reader)
+    edit(rows)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _verify_sums(run_dir: Path) -> None:
+    lines = (run_dir / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+    listed = dict(line.split("  ", 1)[::-1] for line in lines)
+    actual = {
+        p.relative_to(run_dir).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in run_dir.rglob("*")
+        if p.is_file() and p.name != "SHA256SUMS.txt"
+    }
+    assert listed == actual
+
+
+# --------------------------------------------------------------------------- fixtures
+@pytest.fixture(scope="module")
+def harness() -> Iterator[Any]:
+    spec = importlib.util.spec_from_file_location("s1_run_eval", HARNESS_PATH)
+    assert spec is not None and spec.loader is not None, "evals/s1/run_eval.py not found"
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses with postponed annotations need it
+    spec.loader.exec_module(module)
+    # The module-scoped `dry_run` sandbox replaces `OllamaApi` by a guard; tests that talk to
+    # a loopback fake server use the original class captured here.
+    module.real_ollama_api = module.OllamaApi
+    yield module
+    sys.modules.pop(spec.name, None)
+
+
+@pytest.fixture(scope="module")
+def dry_run(harness: Any, tmp_path_factory: pytest.TempPathFactory) -> Iterator[SimpleNamespace]:
+    home = tmp_path_factory.mktemp("s1eval") / "home"
+    home.mkdir()
+    mp = pytest.MonkeyPatch()
+    _apply_sandbox(mp, harness, home, 6.0)
+    try:
+        seeds = home / "seeds.json"
+        assert harness.main(["make-seeds", "--out", str(seeds)]) == 0
+        console = io.StringIO()
+        with contextlib.redirect_stdout(console):
+            code = harness.main(_dry_args(home, seeds, "t1"))
+        yield SimpleNamespace(
+            code=code,
+            home=home,
+            seeds=seeds,
+            run_dir=home / "results" / "t1",
+            console=console.getvalue(),
+            doc=_read(seeds),
+        )
+    finally:
+        mp.undo()
+
+
+def _finalizable_copy(dry_run: SimpleNamespace, tmp_path: Path) -> Path:
+    """Copy of the dry-run results with a 1000/1000 coherence file (finalize tests)."""
+    target = tmp_path / "fin"
+    shutil.copytree(dry_run.run_dir, target)
+    (target / "coherence.json").write_text(
+        json.dumps({"total": 1000, "coherent": 1000, "failures": []}), encoding="utf-8"
+    )
+    return target
+
+
+def _set_review(run_dir: Path, confirmed: dict[str, bool] | None = None) -> None:
+    leaks = _read(run_dir / "leaks.json")
+    for tag, case in leaks["cases"].items():
+        case["confirmed"] = bool((confirmed or {}).get(tag, False))
+    leaks["director_confirmation"]["review_complete"] = True
+    (run_dir / "leaks.json").write_text(json.dumps(leaks), encoding="utf-8")
+
+
+def _set_scores(run_dir: Path, scores: dict[int, dict[str, int | None]]) -> None:
+    rubric = _read(run_dir / "rubric.json")
+    for case in rubric["cases"]:
+        if case["position"] in scores:
+            case["scores"] = scores[case["position"]]
+    (run_dir / "rubric.json").write_text(json.dumps(rubric), encoding="utf-8")
+
+
+def _all_twos(positions: list[int]) -> dict[int, dict[str, int | None]]:
+    return {p: {"C1": 2, "C2": 2, "C3": 2, "C4": 2} for p in positions}
+
+
+def _finalize(harness: Any, run_dir: Path) -> dict[str, Any]:
+    assert harness.main(["finalize", "--run-dir", str(run_dir)]) == 0
+    return _read(run_dir / "criteria.json")
+
+
+# --------------------------------------------------------------------------- seeds
+def _top_63_bits(label: str) -> int:
+    digest = int.from_bytes(hashlib.sha256(label.encode("utf-8")).digest(), "big")
+    return digest >> (256 - 63)
+
+
+def test_t15_make_seeds_is_deterministic_and_63_bits(harness: Any, tmp_path: Path) -> None:
+    first, second = tmp_path / "a.json", tmp_path / "b.json"
+    assert harness.main(["make-seeds", "--out", str(first)]) == 0
+    assert harness.main(["make-seeds", "--out", str(second)]) == 0
+    assert first.read_bytes() == second.read_bytes()
+    doc = _read(first)
+    assert doc["label"] == "detective-ai/S1/NFR-6"
+    assert doc["rubric_positions"] == [1, 3, 5, 7, 9]
+    assert doc["reserves"] == [2, 4, 6, 8, 10]
+    assert doc["status"] == "approved-by-director" and doc["method"]
+    assert [s["tag"] for s in doc["seeds"]] == TAGS
+    values = [s["engine_seed"] for s in doc["seeds"]] + [s["narrative_seed"] for s in doc["seeds"]]
+    assert len(set(values)) == 20
+    assert all(0 <= v < 2**63 for v in values)
+    for i, seed in enumerate(doc["seeds"]):
+        assert seed["engine_seed"] == _top_63_bits(f"detective-ai/S1/NFR-6/{i}")
+        assert seed["narrative_seed"] == _top_63_bits(f"detective-ai/S1/NFR-6/narrative/{i}")
+
+
+def test_t15_make_seeds_refuses_to_overwrite_without_force(harness: Any, tmp_path: Path) -> None:
+    target = tmp_path / "seeds.json"
+    assert harness.main(["make-seeds", "--out", str(target)]) == 0
+    before = target.read_bytes()
+    assert harness.main(["make-seeds", "--out", str(target)]) == harness.EXIT_USAGE
+    assert target.read_bytes() == before
+    assert harness.main(["make-seeds", "--out", str(target), "--force"]) == 0
+
+
+def test_t15_readme_documents_the_formula_and_that_results_are_not_added_to_git() -> None:
+    text = README_PATH.read_text(encoding="utf-8")
+    assert '"big") >> (256 - 63)' in text and "utf-8" in text
+    assert "T15-probe" in text and "--probe-index" in text
+    assert "no se añade automáticamente" in text
+    assert "2^-63" in text
+
+
+# --------------------------------------------------------------------------- probe seeds
+def _seeds_doc(harness: Any, tmp_path: Path) -> dict[str, Any]:
+    target = tmp_path / "seeds.json"
+    assert harness.main(["make-seeds", "--out", str(target)]) == 0
+    return _read(target)
+
+
+def _values(items: list[dict[str, Any]], key: str) -> list[int]:
+    return [item[key] for item in items]
+
+
+def test_t15_probe_seeds_follow_the_documented_formula(harness: Any, tmp_path: Path) -> None:
+    doc = _seeds_doc(harness, tmp_path)
+    assert [p["tag"] for p in doc["probes"]] == ["p01", "p02", "p03", "p04"]
+    assert doc["probe_label"] == "detective-ai/S1/T15-probe"
+    assert doc["probe_narrative_label"] == "detective-ai/S1/T15-probe/narrative"
+    assert "256 - 63" in doc["formula"] and "utf-8" in doc["formula"]
+    for i, probe in enumerate(doc["probes"]):
+        assert probe["engine_seed"] == _top_63_bits(f"detective-ai/S1/T15-probe/{i}")
+        assert probe["narrative_seed"] == _top_63_bits(f"detective-ai/S1/T15-probe/narrative/{i}")
+
+
+def test_t15_seed_sets_are_reproducible_unique_separated_and_in_range(
+    harness: Any, tmp_path: Path
+) -> None:
+    (tmp_path / "a").mkdir()
+    first = _seeds_doc(harness, tmp_path / "a")
+    second = _seeds_doc(harness, tmp_path)
+    assert first == second  # two runs, identical
+    official, probes = second["seeds"], second["probes"]
+    engine = _values(official, "engine_seed") + _values(probes, "engine_seed")
+    narrative = _values(official, "narrative_seed") + _values(probes, "narrative_seed")
+    everything = engine + narrative
+    assert len(everything) == len(set(everything)) == 28  # no duplicates anywhere
+    assert not set(engine) & set(narrative)  # engine and narrative never share a value
+    official_values = set(_values(official, "engine_seed") + _values(official, "narrative_seed"))
+    probe_values = set(_values(probes, "engine_seed") + _values(probes, "narrative_seed"))
+    assert not official_values & probe_values  # no probe among the official seeds
+    assert all(0 <= v < 2**63 for v in everything)
+
+
+def test_t15_smoke_and_cut_use_probe_indexes_never_official_seeds(harness: Any) -> None:
+    parser = harness.build_parser()
+    assert parser.parse_args(["smoke"]).probe_index == 1
+    assert parser.parse_args(["cut"]).probe_index == 2
+    assert not hasattr(parser.parse_args(["smoke"]), "seed_index")
+
+
+def test_t15_verify_seeds_passes_and_never_prints_a_value(
+    harness: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = _seeds_doc(harness, tmp_path)
+    assert harness.main(["verify-seeds", "--seeds-file", str(tmp_path / "seeds.json")]) == 0
+    out = capsys.readouterr().out
+    assert "VERIFY-SEEDS OK" in out and "FAIL" not in out
+    assert "db_path_separate_from_normal_db" in out
+    for item in [*doc["seeds"], *doc["probes"]]:
+        assert str(item["engine_seed"]) not in out and str(item["narrative_seed"]) not in out
+
+
+def _probe_equals_official(d: dict[str, Any]) -> None:
+    d["probes"][0]["engine_seed"] = d["seeds"][1]["engine_seed"]
+
+
+def _narrative_equals_engine(d: dict[str, Any]) -> None:
+    d["probes"][0]["narrative_seed"] = d["probes"][0]["engine_seed"]
+
+
+def _out_of_range(d: dict[str, Any]) -> None:
+    d["seeds"][0]["engine_seed"] = 2**63
+
+
+def _off_formula(d: dict[str, Any]) -> None:
+    d["seeds"][2]["engine_seed"] += 1
+
+
+def _too_few_probes(d: dict[str, Any]) -> None:
+    d["probes"] = d["probes"][:3]
+
+
+@pytest.mark.parametrize(
+    ("tamper", "failing"),
+    [
+        (_probe_equals_official, "no_duplicates"),
+        (_narrative_equals_engine, "no_duplicates"),
+        (_out_of_range, "in_range_63_bits"),
+        (_off_formula, "matches_formula"),
+        (_too_few_probes, "counts"),
+    ],
+)
+def test_t15_verify_seeds_fails_on_tampering(
+    harness: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    tamper: Callable[[dict[str, Any]], Any],
+    failing: str,
+) -> None:
+    doc = _seeds_doc(harness, tmp_path)
+    tamper(doc)
+    (tmp_path / "seeds.json").write_text(json.dumps(doc), encoding="utf-8")
+    code = harness.main(["verify-seeds", "--seeds-file", str(tmp_path / "seeds.json")])
+    out = capsys.readouterr().out
+    assert code != 0 and f"FAIL {failing}" in out
+
+
+def test_t15_execution_refuses_tampered_seeds_before_any_ollama_call(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    doc = _read(seeds)
+    doc["probes"][0]["engine_seed"] = doc["seeds"][0]["engine_seed"]
+    seeds.write_text(json.dumps(doc), encoding="utf-8")
+    args = ["smoke", "--seeds-file", str(seeds), "--results-root", str(home / "r")]
+    assert harness.main(args) == harness.EXIT_USAGE
+
+
+def test_t15_harness_database_is_not_the_normal_one(harness: Any) -> None:
+    assert harness.db_path_is_separate() is True
+
+
+# --------------------------------------------------------------------------- dry-run
+def test_t15_dry_run_produces_all_plan_13_artifacts(dry_run: SimpleNamespace) -> None:
+    assert dry_run.code == 0
+    run_dir = dry_run.run_dir
+    for name in PLAN_13_FILES + EXTRA_FILES:
+        assert (run_dir / name).is_file(), name
+    for tag in TAGS:
+        assert (run_dir / "cases" / f"{tag}.public.json").is_file(), tag
+        assert (run_dir / "cases" / f"{tag}.canonical.json").is_file(), tag
+    assert list((run_dir / "record").glob("*.json"))
+    assert _read(run_dir / "rubric.json")["positions"] == [1, 3, 5, 7, 9]
+    assert _read(run_dir / "leaks.json")["director_confirmation"]["review_complete"] is False
+    _verify_sums(run_dir)
+
+
+def test_t15_dry_run_measures_every_case(dry_run: SimpleNamespace) -> None:
+    rows = _metrics(dry_run.run_dir)
+    assert [r["tag"] for r in rows] == TAGS
+    for row in rows:
+        assert row["ok"] == "true" and row["origin"] == "llm"
+        assert row["persisted_ok"] == "true" and row["within_deadline"] == "true"
+        assert float(row["e2e_s"]) <= 300
+        assert row["total_duration_s"] and row["load_duration_s"] and row["eval_count"]
+    first_valid = {r["tag"] for r in rows if r["first_attempt_valid"] == "true"}
+    assert first_valid == set(TAGS) - {"s03"}  # position 3 is scripted to need a retry
+    retried = next(r for r in rows if r["tag"] == "s03")
+    assert retried["attempts"] == "2" and retried["valid_after_retries"] == "true"
+    assert "N-1:schema" in retried["validation_codes"]
+
+
+def test_t15_dry_run_attempts_keep_request_messages_and_raw_response(
+    dry_run: SimpleNamespace,
+) -> None:
+    lines = (dry_run.run_dir / "attempts.jsonl").read_text(encoding="utf-8").splitlines()
+    attempts = [json.loads(line) for line in lines]
+    assert len(attempts) == 11  # 10 cases + 1 retry
+    for item in attempts:
+        assert item["request"]["prompt_version"] == "case_narrate.v1"
+        assert item["raw_response"] is not None and item["latency_s"] >= 0
+        assert item["record"] and item["record"][0]["messages"][0]["role"] == "user"
+        assert item["record"][0]["response"] == item["raw_response"]
+        assert "valid" in item and "validation_codes" in item and "meta" in item
+
+
+def test_ac3_persisted_facts_match_the_engine(dry_run: SimpleNamespace) -> None:
+    facts_engine = importlib.import_module("app.domain.facts_engine")
+    easy = importlib.import_module("app.domain.catalogs.easy_v1")
+    models = importlib.import_module("app.domain.models")
+    engine = facts_engine.CaseFactsEngine(catalog=easy)
+    for entry in dry_run.doc["seeds"]:
+        canonical = _read(dry_run.run_dir / "cases" / f"{entry['tag']}.canonical.json")
+        expected = engine.generate(level=models.Level.EASY, seed=entry["engine_seed"])
+        assert canonical["case"] == expected.model_dump(mode="json")
+        assert canonical["persistence_checks"] and all(canonical["persistence_checks"].values())
+
+
+def test_t15_dry_run_rejects_a_non_empty_results_folder(
+    harness: Any, dry_run: SimpleNamespace
+) -> None:
+    code = harness.main(_dry_args(dry_run.home, dry_run.seeds, "t1"))
+    assert code == harness.EXIT_USAGE
+
+
+def test_t15_dry_run_console_is_ascii_and_never_prints_a_seed(dry_run: SimpleNamespace) -> None:
+    assert dry_run.console.isascii()
+    assert "Traceback" not in dry_run.console
+    for entry in dry_run.doc["seeds"]:
+        assert str(entry["engine_seed"]) not in dry_run.console
+        assert str(entry["narrative_seed"]) not in dry_run.console
+
+
+# --------------------------------------------------------------------------- seed isolation
+def test_t15_engine_seed_is_absent_from_every_artifact_but_canonical(
+    dry_run: SimpleNamespace,
+) -> None:
+    run_dir = dry_run.run_dir
+    for path in run_dir.rglob("*"):
+        if not path.is_file() or path.suffix == ".sqlite3":
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for entry in dry_run.doc["seeds"]:
+            if path.name == f"{entry['tag']}.canonical.json":
+                assert str(entry["engine_seed"]) in text  # positive control
+            else:
+                assert str(entry["engine_seed"]) not in text, path.name
+    assert _read(run_dir / "isolation.json")["ok"] is True
+
+
+def test_t15_narrative_seed_appears_only_as_options_seed(dry_run: SimpleNamespace) -> None:
+    run_dir = dry_run.run_dir
+    by_tag = {e["tag"]: e["narrative_seed"] for e in dry_run.doc["seeds"]}
+    lines = (run_dir / "attempts.jsonl").read_text(encoding="utf-8").splitlines()
+    for line in lines:
+        item = json.loads(line)
+        base = by_tag[item["seed_index"]]
+        assert item["options_seed"] == base + item["attempt"] - 1
+        item.pop("options_seed")
+        text = json.dumps(item, ensure_ascii=False)
+        assert all(str(base + k) not in text for k in range(3))
+    for path in [*run_dir.glob("record/*.json"), *run_dir.glob("cases/*.public.json")]:
+        text = path.read_text(encoding="utf-8")
+        assert all(str(v) not in text for v in by_tag.values()), path.name
+    assert _read(run_dir / "isolation.json")["options_seed_ok"] is True
+
+
+def test_t15_isolation_check_flags_a_leaked_engine_seed(harness: Any, tmp_path: Path) -> None:
+    seeds = tmp_path / "seeds.json"
+    assert harness.main(["make-seeds", "--out", str(seeds)]) == 0
+    entries = harness.load_seeds(seeds)
+    run_dir = tmp_path / "run"
+    (run_dir / "record").mkdir(parents=True)
+    (run_dir / "cases").mkdir()
+    leaked = entries[0].engine_seed
+    body = {"messages": [{"role": "user", "content": f"seed {leaked}"}]}
+    (run_dir / "record" / "x.json").write_text(json.dumps(body), encoding="utf-8")
+    (run_dir / "cases" / "s01.canonical.json").write_text(str(leaked), encoding="utf-8")
+    report = harness.check_isolation(run_dir, entries)
+    assert report["ok"] is False
+    assert report["violations"] == [{"file": "record/x.json", "case": "s01", "kind": "engine_seed"}]
+
+
+def test_t15_isolation_check_allows_the_narrative_seed_only_in_options(
+    harness: Any, tmp_path: Path
+) -> None:
+    seeds = tmp_path / "seeds.json"
+    assert harness.main(["make-seeds", "--out", str(seeds)]) == 0
+    entries = harness.load_seeds(seeds)
+    narrative = entries[0].narrative_seed
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    good = {"seed_index": "s01", "options_seed": narrative + 1, "request": {"x": 1}}
+    (run_dir / "attempts.jsonl").write_text(json.dumps(good) + "\n", encoding="utf-8")
+    assert harness.check_isolation(run_dir, entries)["ok"] is True
+    bad = {"seed_index": "s01", "options_seed": narrative, "request": {"x": str(narrative)}}
+    (run_dir / "attempts.jsonl").write_text(json.dumps(bad) + "\n", encoding="utf-8")
+    report = harness.check_isolation(run_dir, entries)
+    assert report["ok"] is False
+    assert report["violations"][0]["kind"] == "narrative_seed"
+    wrong = {"seed_index": "s01", "options_seed": narrative + 7, "request": {}}
+    (run_dir / "attempts.jsonl").write_text(json.dumps(wrong) + "\n", encoding="utf-8")
+    assert harness.check_isolation(run_dir, entries)["options_seed_ok"] is False
+
+
+# --------------------------------------------------------------------------- config
+def test_t15_config_records_disabled_fallback_parameters_and_record_mode(
+    harness: Any, dry_run: SimpleNamespace
+) -> None:
+    config = _read(dry_run.run_dir / "config.json")
+    assert config["fallback_enabled"] is False
+    assert config["mode"] == "dry-run" and config["dry_run"] is True
+    assert config["policy"]["DEADLINE_S"] == 300
+    assert config["policy"]["MAX_ATTEMPTS"] == 3
+    assert config["policy"]["RESERVE_S"] == 5
+    assert config["policy"]["QUIESCE_S"] == 5
+    assert config["policy"]["MIN_ATTEMPT_S"] == 60
+    assert config["options"]["num_ctx"] == 4096
+    assert config["options"]["temperature"] == 0.7
+    assert config["options"]["num_predict"] == 1500
+    assert config["options"]["keep_alive"] == "2m"
+    assert config["model"]["name"] == "qwen2.5:3b"
+    assert config["git"] == _fake_git()
+    assert config["versions"]["prompt"] == "case_narrate.v1"
+    prompt = EVAL_DIR.parents[1] / "backend" / "gateway" / "prompts" / "case_narrate.v1.md"
+    assert config["versions"]["prompt_sha256"] == hashlib.sha256(prompt.read_bytes()).hexdigest()
+    assert config["versions"]["engine"] and config["versions"]["catalog"]
+    assert config["record_mode"]["only_this_run"] is True
+    assert config["record_mode"]["GATEWAY_RECORD_DIR"].endswith("record")
+    assert config["seeds"]["values_in_this_file"] is False
+    assert config["seeds"]["status"] == "approved-by-director"
+
+
+def test_t15_user_profile_paths_are_sanitized(dry_run: SimpleNamespace) -> None:
+    home = str(dry_run.home)
+    needles = {home, home.replace("\\", "/"), home.replace("\\", "\\\\")}
+    for path in dry_run.run_dir.rglob("*"):
+        if not path.is_file() or path.suffix == ".sqlite3":
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace").lower()
+        assert all(n.lower() not in text for n in needles), path.name
+    config = _read(dry_run.run_dir / "config.json")
+    assert config["paths"]["results_dir"].startswith("~")
+    assert config["paths"]["db_path"].startswith("~")
+
+
+# --------------------------------------------------------------------------- RAM gate and abort
+@pytest.mark.parametrize("mode", ["smoke", "cut", "run"])
+def test_t15_ram_gate_blocks_before_any_ollama_call(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path, ram_gb=2.0)
+    code = harness.main(
+        [
+            mode,
+            "--seeds-file",
+            str(seeds),
+            "--results-root",
+            str(home / "results"),
+            "--run-id",
+            "gate",
+        ]
+    )
+    assert code == harness.EXIT_RAM_GATE  # _ForbiddenOllama would have raised otherwise
+    run_dir = home / "results" / "gate"
+    assert _read(run_dir / "status.json")["state"] == "RAM_GATE_BLOCKED"
+    assert not (run_dir / "metrics.csv").exists() and not (run_dir / "record").exists()
+
+
+def test_t15_ram_abort_before_the_first_case_keeps_every_artifact(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path, ram_gb=0.5)
+    code = harness.main(_dry_args(home, seeds, "abort", "--coherence-n", "5"))
+    assert code == harness.EXIT_RAM_ABORT
+    run_dir = home / "results" / "abort"
+    assert _read(run_dir / "status.json")["state"] == "ABORTED_RAM"
+    for name in PLAN_13_FILES:
+        assert (run_dir / name).is_file(), name
+    assert _metrics(run_dir) == []
+    _verify_sums(run_dir)
+
+
+def test_t15_ram_abort_midway_leaves_partial_results(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    counter = itertools.count()
+    lock = threading.Lock()
+
+    def shrinking_memory() -> Any:
+        with lock:
+            calls = next(counter)
+        return SimpleNamespace(available=int((6.0 if calls < 8 else 0.5) * GB), total=8 * GB)
+
+    monkeypatch.setattr(psutil, "virtual_memory", shrinking_memory)
+    code = harness.main(_dry_args(home, seeds, "midway", "--coherence-n", "5"))
+    assert code == harness.EXIT_RAM_ABORT
+    run_dir = home / "results" / "midway"
+    rows = _metrics(run_dir)
+    assert 1 <= len(rows) < 10
+    assert _read(run_dir / "status.json")["state"] == "ABORTED_RAM"
+    completed = [r for r in rows if r["ok"] == "true"]
+    assert completed  # at least one case finished before the abort
+    assert len(list((run_dir / "cases").glob("*.public.json"))) == len(completed)
+    _verify_sums(run_dir)
+
+
+# --------------------------------------------------------------------------- finalize (T16)
+def test_t16_finalize_passes_when_every_nfr6_criterion_is_met(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    _set_review(run_dir)
+    _set_scores(run_dir, _all_twos([1, 3, 5, 7, 9]))
+    result = _finalize(harness, run_dir)
+    statuses = {cid: item["status"] for cid, item in result["criteria"].items()}
+    assert statuses == dict.fromkeys(
+        [
+            "coherence",
+            "first_attempt",
+            "with_retries",
+            "median_latency",
+            "ram_min",
+            "leaks",
+            "rubric",
+        ],
+        "PASS",
+    )
+    assert result["criteria"]["first_attempt"]["value"] == "9/10"
+    assert result["criteria"]["rubric"]["value"] == "2.00"
+    assert result["verdict"].startswith("TODOS LOS CRITERIOS PASAN")
+    assert result["extra"]["fallback"]["status"] == "PASS"
+    assert result["extra"]["isolation"]["status"] == "PASS"
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "PASS" in summary and "DRY-RUN" in summary
+    _verify_sums(run_dir)
+
+
+def test_t16_finalize_fails_on_a_zero_in_c1_even_with_a_high_mean(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    _set_review(run_dir)
+    scores = _all_twos([1, 3, 5, 7, 9])
+    scores[5]["C1"] = 0
+    _set_scores(run_dir, scores)
+    result = _finalize(harness, run_dir)
+    assert result["rubric"]["mean"] == pytest.approx(1.9)
+    assert result["criteria"]["rubric"]["status"] == "FAIL"
+    assert result["verdict"].startswith("NO CONFIRMADO")
+
+
+def test_t16_finalize_fails_below_the_rubric_mean(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    _set_review(run_dir)
+    _set_scores(run_dir, dict.fromkeys([1, 3, 5, 7, 9], {"C1": 1, "C2": 1, "C3": 1, "C4": 1}))
+    result = _finalize(harness, run_dir)
+    assert result["criteria"]["rubric"]["status"] == "FAIL"
+
+
+def test_t16_finalize_fails_on_a_confirmed_leak(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    _set_review(run_dir, {"s02": True})
+    _set_scores(run_dir, _all_twos([1, 3, 5, 7, 9]))
+    result = _finalize(harness, run_dir)
+    assert result["criteria"]["leaks"]["status"] == "FAIL"
+    assert result["criteria"]["leaks"]["value"] == "1/10"
+
+
+def test_t16_finalize_is_pending_until_the_director_reviews(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    result = _finalize(harness, run_dir)
+    assert result["criteria"]["leaks"]["status"] == "PENDING"
+    assert result["criteria"]["rubric"]["status"] == "PENDING"
+    assert result["verdict"].startswith("PENDIENTE")
+
+
+def test_t16_finalize_treats_unresolved_candidates_as_pending(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    leaks = _read(run_dir / "leaks.json")
+    leaks["cases"]["s04"].update(candidate_count=2, confirmed=None)
+    leaks["director_confirmation"]["review_complete"] = True
+    (run_dir / "leaks.json").write_text(json.dumps(leaks), encoding="utf-8")
+    assert _finalize(harness, run_dir)["criteria"]["leaks"]["status"] == "PENDING"
+
+
+@pytest.mark.parametrize(
+    ("invalid", "expected_effective", "expected_subs"),
+    [
+        (["s03"], [1, 2, 5, 7, 9], [{"position": 3, "reserve": 2}]),
+        (["s03", "s02"], [1, 4, 5, 7, 9], [{"position": 3, "reserve": 4}]),
+    ],
+)
+def test_t16_reserve_replaces_only_an_invalid_selected_case(
+    harness: Any,
+    dry_run: SimpleNamespace,
+    tmp_path: Path,
+    invalid: list[str],
+    expected_effective: list[int],
+    expected_subs: list[dict[str, int]],
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+
+    def invalidate(rows: list[dict[str, str]]) -> None:
+        for row in rows:
+            if row["tag"] in invalid:
+                row["valid_after_retries"] = "false"
+
+    _edit_metrics(run_dir, invalidate)
+    _set_review(run_dir)
+    # a score on the replaced position must be ignored; the reserve needs its own scores
+    _set_scores(run_dir, _all_twos([p for p in expected_effective if p != 5]))
+    pending = _finalize(harness, run_dir)
+    assert pending["rubric"]["effective"] == expected_effective
+    assert pending["rubric"]["substitutions"] == expected_subs
+    assert pending["criteria"]["rubric"]["status"] == "PENDING"  # position 5 unscored
+    _set_scores(run_dir, _all_twos(expected_effective))
+    assert _finalize(harness, run_dir)["criteria"]["rubric"]["status"] == "PASS"
+
+
+def test_t16_rubric_fails_when_no_reserve_can_replace_an_invalid_case(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+
+    def invalidate_all_but_selected(rows: list[dict[str, str]]) -> None:
+        for row in rows:
+            if row["role"] == "reserve" or row["tag"] == "s01":
+                row["valid_after_retries"] = "false"
+
+    _edit_metrics(run_dir, invalidate_all_but_selected)
+    _set_review(run_dir)
+    result = _finalize(harness, run_dir)
+    assert result["criteria"]["rubric"]["status"] == "FAIL"
+    assert None in result["rubric"]["effective"]
+
+
+def _ram_dip(run_dir: Path) -> None:
+    with (run_dir / "ram.csv").open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write("99.0,2026-12-06T00:00:00+00:00,0.800,s05\n")
+
+
+def _coherence_gap(run_dir: Path) -> None:
+    body = {"total": 1000, "coherent": 999, "failures": [{"seed": 7, "codes": ["x"]}]}
+    (run_dir / "coherence.json").write_text(json.dumps(body), encoding="utf-8")
+
+
+def _slow(run_dir: Path) -> None:
+    _edit_metrics(run_dir, lambda rows: [r.update(e2e_s="200.0") for r in rows])
+
+
+def _few_first_attempts(run_dir: Path) -> None:
+    _edit_metrics(run_dir, lambda rows: [r.update(first_attempt_valid="false") for r in rows[:4]])
+
+
+def _few_valid(run_dir: Path) -> None:
+    _edit_metrics(run_dir, lambda rows: [r.update(valid_after_retries="false") for r in rows[:2]])
+
+
+@pytest.mark.parametrize(
+    ("criterion", "mutate"),
+    [
+        ("coherence", _coherence_gap),
+        ("first_attempt", _few_first_attempts),
+        ("with_retries", _few_valid),
+        ("median_latency", _slow),
+        ("ram_min", _ram_dip),
+    ],
+)
+def test_t16_finalize_marks_each_failing_threshold(
+    harness: Any,
+    dry_run: SimpleNamespace,
+    tmp_path: Path,
+    criterion: str,
+    mutate: Callable[[Path], None],
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+    mutate(run_dir)
+    result = _finalize(harness, run_dir)
+    assert result["criteria"][criterion]["status"] == "FAIL"
+    assert result["verdict"].startswith("NO CONFIRMADO")
+
+
+def test_t16_latency_stats_are_reported_separately_from_the_criterion(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)
+
+    def shape(rows: list[dict[str, str]]) -> None:
+        for i, row in enumerate(rows):
+            row["e2e_s"] = str(10.0 * (i + 1))
+        rows[1].update(
+            ok="false", error_type="GenerationTimeout", e2e_s="295.0", attempt_timeouts="2"
+        )
+
+    _edit_metrics(run_dir, shape)
+    result = _finalize(harness, run_dir)
+    stats = result["latency_stats"]
+    assert stats["cases"] == 10
+    assert stats["median_all_s"] == 65.0  # criterion: failed cases included
+    assert stats["median_successful_s"] == 60.0
+    assert stats["max_s"] == 295.0
+    assert stats["case_timeouts"] == 1 and stats["attempt_timeouts"] == 2
+    assert result["criteria"]["median_latency"]["value"] == "65.0 s"
+    assert "mediana de exitosos 60.0" in result["criteria"]["median_latency"]["detail"]
+    assert _read(run_dir / "metrics_summary.json") == stats
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "Mediana de casos exitosos: 60.0" in summary and "Maximo: 295.0" in summary
+    assert "Timeouts de caso: 1" in summary
+
+
+def test_t15_metrics_csv_counts_attempt_timeouts_per_case(dry_run: SimpleNamespace) -> None:
+    rows = _metrics(dry_run.run_dir)
+    assert all(r["attempt_timeouts"] == "0" for r in rows)
+    assert _read(dry_run.run_dir / "metrics_summary.json")["case_timeouts"] == 0
+
+
+def test_t16_finalize_is_idempotent_and_never_needs_a_model(
+    harness: Any, dry_run: SimpleNamespace, tmp_path: Path
+) -> None:
+    run_dir = _finalizable_copy(dry_run, tmp_path)  # OllamaApi is forbidden by the sandbox
+    first = _finalize(harness, run_dir)
+    second = _finalize(harness, run_dir)
+    assert first == second
+    _verify_sums(run_dir)
+
+
+# --------------------------------------------------------------------------- leak detector
+def _engine_case(seed: int) -> Any:
+    facts_engine = importlib.import_module("app.domain.facts_engine")
+    easy = importlib.import_module("app.domain.catalogs.easy_v1")
+    models = importlib.import_module("app.domain.models")
+    return facts_engine.CaseFactsEngine(catalog=easy).generate(level=models.Level.EASY, seed=seed)
+
+
+def _public_from_base(harness: Any, case: Any) -> dict[str, Any]:
+    texts = harness.base_slot_texts(case)
+    return {
+        "victim": {"text": texts["victim"]},
+        "item": {"text": texts["item"]},
+        "locations": [{"text": texts[f"L{i + 1}"]} for i in range(len(case.locations))],
+        "suspects": [{"text": texts[f"P{i + 1}"]} for i in range(len(case.suspects))],
+        "evidence": [{"text": texts[f"E{i + 1}"]} for i in range(len(case.evidence))],
+    }
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_ac32_detector_proposes_nothing_for_the_base_texts(harness: Any, seed: int) -> None:
+    case = _engine_case(seed)
+    assert harness.detect_leaks("s00", case, _public_from_base(harness, case)) == []
+
+
+def test_ac32_detector_proposes_candidates_for_planted_leaks_without_confirming(
+    harness: Any,
+) -> None:
+    case = _engine_case(0)
+    public = _public_from_base(harness, case)
+    culprit = next(s for s in case.suspects if s.public.key == case.solution.culprit_key)
+    theft = next(e.minute for e in case.solution.timeline.events if e.kind.value == "theft")
+    clock = f"{theft // 60:02d}:{theft % 60:02d}"
+    public["locations"][0]["text"] += f" {case.solution.method_text} {case.solution.motive_text}"
+    public["item"]["text"] += f" {culprit.public.name} es el culpable del robo."
+    public["victim"]["text"] += f" Todo ocurrio a las {clock}."
+    candidates = harness.detect_leaks("s00", case, public)
+    kinds = {(c["kind"], c["slot"]) for c in candidates}
+    assert ("culprit_declared", "item") in kinds
+    assert ("private_hour", "victim") in kinds
+    assert any(k == "private_ngram" and s == "L1" for k, s in kinds)
+    assert all("confirmed" not in c for c in candidates)  # confirmation is the director's
+
+
+def test_ac32_leaks_json_has_empty_director_confirmation(dry_run: SimpleNamespace) -> None:
+    leaks = _read(dry_run.run_dir / "leaks.json")
+    assert set(leaks["cases"]) == set(TAGS)
+    assert all(c["confirmed"] is None for c in leaks["cases"].values())
+    assert leaks["director_confirmation"]["confirmed_leak_count"] is None
+
+
+# --------------------------------------------------------------------------- check and helpers
+def _stub_ollama(loaded: list[str], tags: list[dict[str, Any]] | None = None) -> type:
+    models = (
+        tags
+        if tags is not None
+        else [{"name": "qwen2.5:3b", "digest": "abc123", "size": 1, "details": {}}]
+    )
+
+    class StubOllama:
+        def __init__(self, base_url: str, **kwargs: Any) -> None:
+            self.base_url = base_url
+
+        def version(self) -> str:
+            return "0.0-test"
+
+        def tags(self) -> list[dict[str, Any]]:
+            return models
+
+        def ps(self) -> list[dict[str, Any]]:
+            return [{"name": name} for name in loaded]
+
+        def warm_up(self, model: str) -> None:
+            return None
+
+        def unload(self, model: str) -> None:
+            loaded.clear()
+
+    return StubOllama
+
+
+def _patch_check(
+    monkeypatch: pytest.MonkeyPatch, harness: Any, stub: type, ram_gb: float, gateways: list[int]
+) -> None:
+    monkeypatch.setattr(harness, "OllamaApi", stub)
+    monkeypatch.setattr(harness, "previous_gateways", lambda: gateways)
+    monkeypatch.setattr(harness, "observed_num_parallel", lambda: "1")
+    monkeypatch.setattr(psutil, "virtual_memory", _fake_memory(ram_gb))
+
+
+def test_t15_check_passes_and_reports_the_digest(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _patch_check(monkeypatch, harness, _stub_ollama([]), 6.0, [])
+    assert harness.main(["check"]) == 0
+    out = capsys.readouterr().out
+    assert "abc123" in out and "CHECK OK" in out and out.isascii()
+
+
+@pytest.mark.parametrize(
+    ("cause", "stub", "ram_gb", "gateways"),
+    [
+        ("ps_empty", _stub_ollama(["qwen2.5:3b"]), 6.0, []),
+        ("previous_gateways", _stub_ollama([]), 6.0, [4242]),
+        ("ram_available", _stub_ollama([]), 2.0, []),
+        ("model_present", _stub_ollama([], tags=[{"name": "other:1b"}]), 6.0, []),
+    ],
+)
+def test_t15_check_fails_with_a_non_zero_exit_code(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cause: str,
+    stub: type,
+    ram_gb: float,
+    gateways: list[int],
+) -> None:
+    _patch_check(monkeypatch, harness, stub, ram_gb, gateways)
+    assert harness.main(["check"]) == harness.EXIT_FAILED
+    out = capsys.readouterr().out
+    assert f"[FAIL] {cause}" in out and "CHECK FALLIDO" in out
+
+
+def test_t15_session_timings_are_parsed_from_the_manager_logs(harness: Any) -> None:
+    entries = [
+        ("app.ai.mcp_session", "session ready startup_s=1.25 process=native"),
+        ("app.ai.mcp_session", "session ended state=dead recycle_s=2.50"),
+        ("app.ai.mcp_session", "session ended state=dead"),
+        ("app.other", "session ready startup_s=9.00 process=native"),
+    ]
+    assert harness.parse_session_timings(entries) == {
+        "startup_s": [1.25],
+        "recycle": [{"state": "dead", "recycle_s": 2.5}],
+    }
+
+
+def test_t15_cpu_samples_are_summarized_without_assuming_the_inference_stopped(
+    harness: Any,
+) -> None:
+    rows = [
+        {"ollama_cpu_pct_total": 100.0 if i < 2 else 0.0, "ps_models": ["qwen2.5:3b"]}
+        for i in range(12)
+    ]
+    summary = harness.summarize_samples(rows)
+    assert summary["n"] == 12 and summary["cpu_pct_max"] == 100.0
+    assert summary["cpu_pct_mean_last10"] == 0.0 and summary["model_loaded_at_end"] is True
+    assert harness.summarize_samples([]) == {"n": 0}
+
+
+# --------------------------------------------------------------------------- launcher
+class _FakeOllamaServer:
+    """Loopback HTTP server that mimics /api/ps, /api/version and /api/generate."""
+
+    def __init__(self, loaded: bool, unloads: bool = True) -> None:
+        self.loaded = loaded
+        self.posts: list[dict[str, Any]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _send(self, body: dict[str, Any]) -> None:
+                data = json.dumps(body).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/api/ps":
+                    models = [{"name": "qwen2.5:3b"}] if outer.loaded else []
+                    self._send({"models": models})
+                else:
+                    self._send({"version": "0.0-fake"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                size = int(self.headers.get("Content-Length", 0))
+                payload = json.loads(self.rfile.read(size))
+                outer.posts.append(payload)
+                if payload.get("keep_alive") == 0 and unloads:
+                    outer.loaded = False
+                self._send({})
+
+            def log_message(self, *args: Any) -> None:
+                return None
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def __enter__(self) -> _FakeOllamaServer:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+def test_t15_unload_and_verify_unloads_with_keep_alive_zero_and_checks_ps(harness: Any) -> None:
+    with _FakeOllamaServer(loaded=True) as fake:
+        api = harness.real_ollama_api(fake.url)
+        result = harness.unload_and_verify(api, "qwen2.5:3b", wait_s=5)
+    assert result["verified"] is True and result["ps_empty"] is True
+    assert fake.posts == [{"model": "qwen2.5:3b", "keep_alive": 0, "stream": False}]
+
+
+def test_t15_unload_and_verify_reports_a_model_that_stays_loaded(harness: Any) -> None:
+    with _FakeOllamaServer(loaded=True, unloads=False) as fake:
+        api = harness.real_ollama_api(fake.url)
+        result = harness.unload_and_verify(api, "qwen2.5:3b", wait_s=2)
+    assert result["verified"] is False and result["ps_after"] == ["qwen2.5:3b"]
+
+
+def test_t15_unload_and_verify_survives_a_dead_server(harness: Any) -> None:
+    api = harness.real_ollama_api("http://127.0.0.1:1")
+    result = harness.unload_and_verify(api, "qwen2.5:3b", 2)
+    assert result["verified"] is False and result["error"]
+
+
+def test_t15_warm_up_loads_without_inference_and_sampling_records_ps(harness: Any) -> None:
+    with _FakeOllamaServer(loaded=True) as fake:
+        api = harness.real_ollama_api(fake.url)
+        api.warm_up("qwen2.5:3b")
+        rows = anyio.run(harness.sample_ollama, api, 2)
+    assert fake.posts[0]["prompt"] == "" and fake.posts[0]["keep_alive"] == "2m"
+    assert len(rows) == 2 and all(r["ps_models"] == ["qwen2.5:3b"] for r in rows)
+    assert all({"t_s", "ollama_cpu_pct_total", "per_process"} <= set(r) for r in rows)
+
+
+@pytest.mark.parametrize("mode", ["smoke", "cut"])
+def test_t15_ram_watch_aborts_smoke_and_cut_while_a_step_is_running(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    _patch_check(monkeypatch, harness, _stub_ollama([]), 6.0, [])
+    drop = threading.Event()
+
+    def memory() -> Any:
+        return SimpleNamespace(available=int((0.5 if drop.is_set() else 6.0) * GB), total=8 * GB)
+
+    monkeypatch.setattr(psutil, "virtual_memory", memory)
+
+    class SlowProvider:
+        async def narrate_case(self, request: Any, **kwargs: Any) -> Any:
+            drop.set()  # the RAM collapses while the (fake) inference is running
+            await anyio.sleep(30)
+
+    @contextlib.asynccontextmanager
+    async def fake_provider(ctx: Any) -> Any:
+        yield SlowProvider()
+
+    async def slow_step(ctx: Any, entry: Any) -> Any:
+        drop.set()
+        await anyio.sleep(30)
+
+    monkeypatch.setattr(harness, "provider_context", fake_provider)
+    monkeypatch.setattr(harness, "_cut_a", slow_step)
+    args = [mode, "--seeds-file", str(seeds), "--results-root", str(home / "r"), "--run-id", "w"]
+    assert harness.main(args) == harness.EXIT_RAM_ABORT
+    status = _read(home / "r" / "w" / "status.json")
+    assert status["state"] == "ABORTED_RAM" and status["gateways_left"] == 0
+    if mode == "smoke":
+        rows = _metrics(home / "r" / "w")
+        assert [r["tag"] for r in rows] == ["p01"] and rows[0]["error_type"] == "INTERRUPTED"
+
+
+@pytest.mark.parametrize(
+    ("observed", "flag", "expected_ok"),
+    [
+        ("1", False, True),
+        ("4", False, False),
+        ("4", True, True),
+        ("no definido en el entorno del proceso", False, False),
+        ("desconocido", False, True),
+    ],
+)
+def test_t15_check_requires_num_parallel_one_unless_explicitly_allowed(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    observed: str,
+    flag: bool,
+    expected_ok: bool,
+) -> None:
+    _patch_check(monkeypatch, harness, _stub_ollama([]), 6.0, [])
+    monkeypatch.setattr(harness, "observed_num_parallel", lambda: observed)
+    code = harness.main(["check", *(["--allow-num-parallel"] if flag else [])])
+    out = capsys.readouterr().out
+    assert (code == 0) is expected_ok
+    assert expected_ok or "[FAIL] ollama_num_parallel" in out
+
+
+def test_t15_launcher_never_uses_the_cli_and_always_writes_its_status() -> None:
+    text = LAUNCHER_PATH.read_text(encoding="ascii")
+    lowered = text.lower()
+    assert "} finally {" in text and "Complete-Run" in text
+    assert "& ollama" not in lowered and "ollama ps" not in lowered
+    assert "ollama stop" not in lowered and "taskkill" not in lowered
+    http_words = ("Invoke-RestMethod", "Invoke-WebRequest")
+    calls = [ln for ln in text.splitlines() if any(word in ln for word in http_words)]
+    assert calls and all("-TimeoutSec" in ln for ln in calls)  # every HTTP call is bounded
+    assert "/api/ps" in text and "/api/generate" in text and "keep_alive" in text
+    assert "Get-NetTCPConnection" in text and "OwningProcess" in text
+    assert "HasExited" in text and "StartTime" in text
+    assert "$family -notcontains $portOwner" in text  # port owner must be ours or a child
+    assert "[switch]$AllowNumParallel" in text and "--allow-num-parallel" in text
+    assert "run_eval.py fue interrumpido (codigo 5)" in text
+
+
+def test_t15_launcher_is_ascii_only_and_never_sets_persistent_variables() -> None:
+    raw = LAUNCHER_PATH.read_bytes()
+    assert raw.isascii()
+    text = raw.decode("ascii")
+    assert "setx" not in text.lower()
+    assert "SetEnvironmentVariable" not in text
+    assert "'Machine'" not in text and "'User'" not in text
+    assert "$psi.EnvironmentVariables['OLLAMA_NUM_PARALLEL']" in text
+    assert text.count("OLLAMA_NUM_PARALLEL") >= 2  # the env of the child process + the doc
+    assert "[switch]$StartOllama" in text and "Read-Host" in text
+    assert "ValidateSet('smoke', 'cut', 'run')" in text
+    assert "--probe-index" in text and "--seed-index" not in text
+    assert "Invoke-CimMethod" in text and "Win32_Process" in text
+    assert "keep_alive" in text  # unload goes through HTTP, not through the CLI

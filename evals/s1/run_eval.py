@@ -82,6 +82,8 @@ DEFAULT_MODEL = "qwen2.5:3b"
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 GB = 2**30
 MIN_AVAIL_GB = 3.6  # RAM gate before the first real call (plan 13)
+# Exceptional gate, only for an exploratory smoke (director's authorization, 06/12/2026).
+EXPLORATORY_MIN_AVAIL_GB = 2.7
 ABORT_AVAIL_GB = 1.0  # blocking criterion of the pilot / NFR-6
 HARNESS_LIMIT_S = GameService.HARD_LIMIT_S + 25.0  # safety net above the service hard limit
 UNLOAD_WAIT_S = 30
@@ -658,7 +660,45 @@ def print_checks(items: Sequence[CheckItem]) -> None:
         say(f"[{item.level.upper():4}] {item.name}: {item.detail}")
 
 
+def resolve_gate(args: argparse.Namespace, mode: str) -> float:
+    """The RAM gate in GB. The only way below 3.6 GB is `--exploratory-gate` (exactly 2.7 GB)."""
+    requested = args.min_avail_gb
+    if args.exploratory_gate:
+        if mode not in ("smoke", "check"):
+            raise HarnessError("--exploratory-gate solo se acepta en smoke y check")
+        if requested not in (None, EXPLORATORY_MIN_AVAIL_GB):
+            raise HarnessError("con --exploratory-gate la puerta es exactamente 2.7 GB")
+        if getattr(args, "allow_num_parallel", False):
+            raise HarnessError("--exploratory-gate no admite --allow-num-parallel")
+        if getattr(args, "model", DEFAULT_MODEL) != DEFAULT_MODEL:
+            raise HarnessError(f"--exploratory-gate solo admite el modelo {DEFAULT_MODEL}")
+        if getattr(args, "base_url", DEFAULT_BASE_URL) != DEFAULT_BASE_URL:
+            raise HarnessError("--exploratory-gate solo admite la --base-url predeterminada")
+        if getattr(args, "probe_index", 1) != 1:
+            raise HarnessError("--exploratory-gate solo admite --probe-index 1")
+        return EXPLORATORY_MIN_AVAIL_GB
+    if requested is None:
+        return MIN_AVAIL_GB
+    if requested < MIN_AVAIL_GB:
+        raise HarnessError("--min-avail-gb por debajo de 3.6 GB no esta permitido")
+    return float(requested)
+
+
+def gate_info_of(args: argparse.Namespace, mode: str) -> dict[str, Any]:
+    return {
+        "exploratory_gate": bool(args.exploratory_gate),
+        "gate_used_gb": args.min_avail_gb,
+        "abort_gb": getattr(args, "abort_gb", ABORT_AVAIL_GB),
+        "official_evaluation": mode == "run",
+    }
+
+
 def command_check(args: argparse.Namespace) -> int:
+    try:
+        args.min_avail_gb = resolve_gate(args, "check")
+    except HarnessError as exc:
+        say(str(exc))
+        return EXIT_USAGE
     api = OllamaApi(args.base_url)
     items, _ = run_checks(
         api,
@@ -1478,7 +1518,8 @@ async def _cut_a(ctx: RunContext, entry: SeedEntry) -> dict[str, Any]:
     args = ctx.args
     case = ctx.engine.generate(level=Level.EASY, seed=entry.engine_seed)
     request = build_narrative_request(case)
-    await anyio.to_thread.run_sync(ctx.api.warm_up, args.model)
+    # abandon_on_cancel: the RAM watch must be able to cancel while the model is loading
+    await anyio.to_thread.run_sync(ctx.api.warm_up, args.model, abandon_on_cancel=True)
     provider = McpAiProvider(_LongGatewayManager(ctx.manager, extra_s=120.0))
     mark = len(ctx.logs.entries)
     started = time.perf_counter()
@@ -1714,6 +1755,7 @@ def build_config(ctx: RunContext) -> dict[str, Any]:
             "SESSION_QUIESCE_S": mcp_session.QUIESCE_S,
         },
         "fallback_enabled": ctx.settings.narrative_fallback,
+        **gate_info_of(args, ctx.mode),
         "git": git_info(),
         "versions": {
             "engine": ENGINE_VERSION,
@@ -1854,6 +1896,7 @@ def finish_run(ctx: RunContext, state: str, detail: str) -> None:
         ram_min_gb=None if ctx.monitor.min_gb == float("inf") else round(ctx.monitor.min_gb, 3),
         unload=ctx.unload,
         gateways_left=len(leftover),
+        **gate_info_of(ctx.args, ctx.mode),
     )
     try:
         write_evaluation(ctx.run_dir)
@@ -2104,6 +2147,15 @@ def render_summary(evaluation: dict[str, Any]) -> str:
     lines.append(f"- Commit: `{config['git']['commit']}` (dirty: {config['git']['dirty']})")
     lines.append(f"- Estado final: `{status.get('state')}` {status.get('detail', '')}".rstrip())
     lines.append(f"- Fallback desactivado: {config.get('fallback_enabled') is False}")
+    lines.append(
+        f"- Puerta de RAM usada: {config.get('gate_used_gb')} GB; umbral de aborto: "
+        f"{config.get('abort_gb')} GB; evaluacion oficial: {config.get('official_evaluation')}"
+    )
+    if config.get("exploratory_gate"):
+        lines.append(
+            "- **Aviso: smoke exploratorio, no es la evaluación oficial NFR-6** "
+            "(puerta excepcional de 2,7 GB autorizada por el director el 06/12/2026)."
+        )
     lines.append("")
     if not evaluation["applicable"]:
         lines.append("Los criterios NFR-6 solo se evaluan en `run` (10 semillas).")
@@ -2238,6 +2290,17 @@ async def _execute(ctx: RunContext) -> None:
 def command_execute(args: argparse.Namespace, mode: str) -> int:
     dry = mode == "dry-run"
     try:
+        args.min_avail_gb = resolve_gate(args, mode)
+        if mode != "dry-run" and args.abort_gb < ABORT_AVAIL_GB:
+            raise HarnessError("--abort-gb no puede bajarse de 1.0 GB en modos reales")
+    except HarnessError as exc:
+        say(str(exc))
+        return EXIT_USAGE
+    gate_info = gate_info_of(args, mode)
+    if args.exploratory_gate:
+        say(f"SMOKE EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; no es la "
+            "evaluacion oficial NFR-6")
+    try:
         seeds = load_seeds(Path(args.seeds_file))
         probes = load_probes(Path(args.seeds_file))
         checks = compute_seed_checks(read_json(Path(args.seeds_file)))
@@ -2268,7 +2331,9 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
         if available < args.min_avail_gb:
             say(f"PUERTA DE RAM NO CUMPLIDA: {available:.2f} GB < {args.min_avail_gb} GB")
             say("No se llamo a Ollama.")
-            write_status(run_dir, "RAM_GATE_BLOCKED", f"{available:.2f} GB disponibles")
+            write_status(
+                run_dir, "RAM_GATE_BLOCKED", f"{available:.2f} GB disponibles", **gate_info
+            )
             return EXIT_RAM_GATE
         api = OllamaApi(args.base_url)
         items, info = run_checks(
@@ -2280,7 +2345,7 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
         print_checks(items)
         if any(item.level == "fail" for item in items):
             say("CHECK FALLIDO: no se cargo ningun modelo.")
-            write_status(run_dir, "CHECK_FAILED", "ver salida de check")
+            write_status(run_dir, "CHECK_FAILED", "ver salida de check", **gate_info)
             return EXIT_FAILED
     ctx = RunContext(
         args=args,
@@ -2324,7 +2389,12 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
 def _add_ollama_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--min-avail-gb", type=float, default=MIN_AVAIL_GB)
+    parser.add_argument("--min-avail-gb", type=float, default=None)
+    parser.add_argument(
+        "--exploratory-gate",
+        action="store_true",
+        help="exceptional 2.7 GB RAM gate, only for an exploratory smoke (director, 06/12/2026)",
+    )
     parser.add_argument(
         "--allow-num-parallel",
         action="store_true",

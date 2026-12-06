@@ -71,7 +71,9 @@ conservan (se escriben tras cada caso).
 `metrics.csv`, `ram.csv`, `leaks.json`, `rubric.json`, `summary.md`, `SHA256SUMS.txt`
 (plan §13), más: `coherence.json`, `isolation.json`, `status.json`, `criteria.json`,
 `harness.log`, `gateway_stderr.log`, `record/` (modo registro D10, solo de esta ejecución),
-`eval.sqlite3`, y `cut/` en el modo `cut`. Los nombres usan el índice (`s01`), no el valor de la
+`eval.sqlite3`, y `cut/` en el modo `cut`. Todos los artefactos de texto están en UTF-8 sin
+BOM: en Windows PowerShell 5.1 hay que leerlos con `Get-Content -Encoding UTF8`, porque sin esa
+opción los acentos se muestran mal (p. ej. «evaluaciÃ³n») aunque el archivo sea correcto. Los nombres usan el índice (`s01`), no el valor de la
 semilla; el valor del motor solo está en `seeds.json` y en `canonical.json`. Las rutas del
 perfil se sustituyen por `~`.
 
@@ -106,6 +108,33 @@ verifica antes de cada ejecución. Separación respecto a las partidas normales:
 `secrets.randbits(63)` y la base de datos normal; el arnés usa un SQLite temporal propio en
 `results/<run_id>/eval.sqlite3`, nunca la base normal. La colisión con una semilla aleatoria es
 despreciable (2^-63 por partida).
+
+## Puerta excepcional de RAM (smoke exploratorio)
+
+**Autorización del director (06/12/2026).** La puerta normal es ≥ 3,6 GB. En tres intentos de
+`smoke` con Claude cerrado la RAM disponible medida fue de 2,76 a 2,89 GB y no se cargó ningún
+modelo. Por eso el director autorizó una puerta excepcional de **2,7 GB, solo para un smoke
+exploratorio**:
+
+- `run_eval.py check|smoke --exploratory-gate` (launcher: `-ExploratoryGate`, solo con
+  `-Mode smoke`; con `cut` o `run` termina en ERROR sin hacer nada). En `cut`, `run` y `dry-run`
+  `--exploratory-gate` devuelve el código de uso 2.
+- La puerta vale exactamente `EXPLORATORY_MIN_AVAIL_GB = 2.7`. No hay otra forma de bajarla:
+  `--min-avail-gb` por debajo de 3,6 se rechaza (con el flag solo vale 2,7).
+- El umbral de aborto sigue en **1,0 GB** y no se puede bajar en `smoke`, `cut` ni `run` (solo
+  `dry-run` admite `--abort-gb`, p. ej. 0.1).
+- `config.json` y `status.json` registran `exploratory_gate`, `gate_used_gb`, `abort_gb` y
+  `official_evaluation` (`false` en todo lo que no sea `run`); `summary.md` indica «smoke
+  exploratorio, no es la evaluación oficial NFR-6».
+
+**Diferencia con la evaluación oficial:** el smoke exploratorio solo comprueba que la cadena
+completa funciona con una sonda (`p01`) bajo una RAM justa. No cuenta para NFR-6 ni NFR-9, no
+cambia ningún criterio, parámetro del modelo ni `fallback=false`, y la corrida oficial (`run`)
+sigue exigiendo 3,6 GB.
+
+**Monitor de RAM:** arranca antes de cualquier llamada que cargue el modelo (calentamiento,
+`create_game`) y sigue activo hasta el final de la inferencia; cancela el paso en curso (también
+durante la carga), sale con código 4 y no hay reintentos tras el aborto. Un smoke es un único caso.
 
 ## Git
 

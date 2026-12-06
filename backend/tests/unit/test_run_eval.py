@@ -31,6 +31,7 @@ import json
 import shutil
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -913,6 +914,9 @@ def _stub_ollama(loaded: list[str], tags: list[dict[str, Any]] | None = None) ->
     )
 
     class StubOllama:
+        unloads: list[str] = []
+        warm_ups: list[str] = []
+
         def __init__(self, base_url: str, **kwargs: Any) -> None:
             self.base_url = base_url
 
@@ -926,9 +930,10 @@ def _stub_ollama(loaded: list[str], tags: list[dict[str, Any]] | None = None) ->
             return [{"name": name} for name in loaded]
 
         def warm_up(self, model: str) -> None:
-            return None
+            self.warm_ups.append(model)
 
         def unload(self, model: str) -> None:
+            self.unloads.append(model)
             loaded.clear()
 
     return StubOllama
@@ -1143,6 +1148,216 @@ def test_t15_check_requires_num_parallel_one_unless_explicitly_allowed(
     out = capsys.readouterr().out
     assert (code == 0) is expected_ok
     assert expected_ok or "[FAIL] ollama_num_parallel" in out
+
+
+def _run_real(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    mode: str,
+    provider: Any = None,
+    stub: type | None = None,
+    ram_gb: float = 6.0,
+    memory: Callable[[], Any] | None = None,
+    extra: tuple[str, ...] = (),
+) -> SimpleNamespace:
+    """Real-mode run (smoke/cut/run) with a stub Ollama and a fake provider; no Ollama."""
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    stub = stub or _stub_ollama([])
+    _patch_check(monkeypatch, harness, stub, ram_gb, [])
+    if memory is not None:
+        monkeypatch.setattr(psutil, "virtual_memory", memory)
+
+    @contextlib.asynccontextmanager
+    async def fake_provider(ctx: Any) -> Any:
+        yield provider
+
+    monkeypatch.setattr(harness, "provider_context", fake_provider)
+    root = home / "r"
+    argv = [mode, *extra, "--seeds-file", str(seeds), "--results-root", str(root)]
+    code = harness.main([*argv, "--run-id", "x"])
+    return SimpleNamespace(code=code, run_dir=root / "x", stub=stub, seeds=seeds, home=home)
+
+
+class _UnavailableProvider:
+    """Records when it is first called and how much of ram.csv existed by then."""
+
+    def __init__(self, ram_csv: Callable[[], Path]) -> None:
+        self.calls = 0
+        self.ram_lines: int | None = None
+        self._ram_csv = ram_csv
+
+    async def narrate_case(self, request: Any, **kwargs: Any) -> Any:
+        ports = importlib.import_module("app.domain.ports")
+        self.calls += 1
+        if self.ram_lines is None:
+            self.ram_lines = len(self._ram_csv().read_text(encoding="utf-8").splitlines())
+        raise ports.AiUnavailable
+
+
+def test_t15_exploratory_smoke_runs_at_2_8_gb_and_records_the_exception(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    holder: dict[str, Path] = {}
+    provider = _UnavailableProvider(lambda: holder["dir"] / "ram.csv")
+    holder["dir"] = tmp_path / "home" / "r" / "x"
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="smoke", provider=provider, ram_gb=2.8,
+        extra=("--exploratory-gate",),
+    )  # fmt: skip
+    assert res.code == 0 and provider.calls == 1  # one case, no retry after AiUnavailable
+    config = _read(res.run_dir / "config.json")
+    status = _read(res.run_dir / "status.json")
+    for doc in (config, status):
+        assert doc["exploratory_gate"] is True and doc["gate_used_gb"] == 2.7
+        assert doc["abort_gb"] == 1.0 and doc["official_evaluation"] is False
+    assert config["fallback_enabled"] is False and config["model"]["name"] == "qwen2.5:3b"
+    summary = (res.run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "smoke exploratorio, no es la evaluación oficial NFR-6" in summary
+    raw = (res.run_dir / "summary.md").read_bytes()  # UTF-8 without BOM, no double encoding
+    assert not raw.startswith(b"\xef\xbb\xbf") and b"\xc3\x83" not in raw
+    assert "evaluación oficial NFR-6".encode() in raw and raw.decode("utf-8") == summary
+
+
+@pytest.mark.parametrize(("ram_gb", "flag"), [(2.8, False), (2.6, True)])
+def test_t15_gate_blocks_below_the_applicable_threshold(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ram_gb: float, flag: bool
+) -> None:
+    extra = ("--exploratory-gate",) if flag else ()
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="smoke", ram_gb=ram_gb, extra=extra
+    )
+    assert res.code == harness.EXIT_RAM_GATE
+    status = _read(res.run_dir / "status.json")
+    assert status["state"] == "RAM_GATE_BLOCKED" and status["exploratory_gate"] is flag
+    assert status["gate_used_gb"] == (2.7 if flag else 3.6)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("cut", "--exploratory-gate"),
+        ("run", "--exploratory-gate"),
+        ("dry-run", "--exploratory-gate"),
+        ("smoke", "--min-avail-gb", "3.0"),
+        ("smoke", "--exploratory-gate", "--min-avail-gb", "2.0"),
+        ("smoke", "--abort-gb", "0.5"),
+        ("cut", "--abort-gb", "0.5"),
+        ("run", "--abort-gb", "0.5"),
+        ("smoke", "--exploratory-gate", "--allow-num-parallel"),
+        ("smoke", "--exploratory-gate", "--model", "otro:1b"),
+        ("smoke", "--exploratory-gate", "--probe-index", "2"),
+        ("smoke", "--exploratory-gate", "--base-url", "http://127.0.0.1:9"),
+    ],
+)
+def test_t15_there_is_no_other_way_to_lower_the_gates(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra: tuple[str, ...]
+) -> None:
+    res = _run_real(harness, monkeypatch, tmp_path, mode=extra[0], extra=extra[1:])
+    assert res.code == harness.EXIT_USAGE
+    assert not res.run_dir.exists()  # rejected before doing anything
+
+
+def test_t15_dry_run_still_accepts_a_low_abort_threshold(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    assert harness.main(_dry_args(home, seeds, "low", "--abort-gb", "0.1")) == 0
+    assert _read(home / "results" / "low" / "config.json")["abort_gb"] == 0.1
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["check", "--exploratory-gate"], 0),
+        (["check"], 1),
+        (["check", "--exploratory-gate", "--min-avail-gb", "2.0"], 2),
+        (["check", "--exploratory-gate", "--allow-num-parallel"], 2),
+        (["check", "--exploratory-gate", "--model", "otro:1b"], 2),
+        (["check", "--exploratory-gate", "--base-url", "http://127.0.0.1:9"], 2),
+    ],
+)
+def test_t15_check_applies_the_exploratory_gate_only_with_the_flag(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, args: list[str], expected: int
+) -> None:
+    _patch_check(monkeypatch, harness, _stub_ollama([]), 2.8, [])
+    assert harness.main(args) == expected
+
+
+def test_t15_ram_monitor_samples_before_the_first_provider_call(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    holder = tmp_path / "home" / "r" / "x"
+    provider = _UnavailableProvider(lambda: holder / "ram.csv")
+    res = _run_real(harness, monkeypatch, tmp_path, mode="smoke", provider=provider)
+    assert res.code == 0 and provider.calls == 1
+    assert provider.ram_lines is not None and provider.ram_lines >= 2  # header + sample(s)
+
+
+def _collapsing_memory(drop: threading.Event) -> Callable[[], Any]:
+    def memory() -> Any:
+        free_gb = 0.5 if drop.is_set() else 6.0
+        return SimpleNamespace(available=int(free_gb * GB), total=8 * GB)
+
+    return memory
+
+
+def test_t15_ram_abort_during_inference_cancels_once_unloads_and_does_not_retry(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drop = threading.Event()
+
+    class SlowProvider:
+        calls = 0
+
+        async def narrate_case(self, request: Any, **kwargs: Any) -> Any:
+            type(self).calls += 1
+            drop.set()  # RAM collapses while the simulated inference runs
+            await anyio.sleep(30)
+
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="smoke", provider=SlowProvider(),
+        memory=_collapsing_memory(drop),
+    )  # fmt: skip
+    assert res.code == harness.EXIT_RAM_ABORT == 4
+    assert SlowProvider.calls == 1  # no retry after the abort
+    assert res.stub.unloads == ["qwen2.5:3b"]  # unload requested
+    status = _read(res.run_dir / "status.json")
+    assert status["state"] == "ABORTED_RAM" and status["unload"]["verified"] is True
+
+
+def test_t15_ram_abort_during_model_load_cancels_the_warm_up(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drop = threading.Event()
+    base = _stub_ollama([])
+
+    class Loading(base):  # type: ignore[valid-type, misc]
+        def warm_up(self, model: str) -> None:
+            self.warm_ups.append(model)
+            drop.set()  # the model is "loading" and the RAM collapses
+            time.sleep(4)
+
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", stub=Loading,
+        memory=_collapsing_memory(drop),
+    )  # fmt: skip
+    assert res.code == harness.EXIT_RAM_ABORT
+    assert Loading.warm_ups == ["qwen2.5:3b"] and Loading.unloads == ["qwen2.5:3b"]
+    assert _read(res.run_dir / "status.json")["state"] == "ABORTED_RAM"
+
+
+def test_t15_launcher_exploratory_gate_is_smoke_only_and_passes_the_flag() -> None:
+    text = LAUNCHER_PATH.read_text(encoding="ascii")
+    assert "[switch]$ExploratoryGate" in text
+    assert "$ExploratoryGate -and $Mode -ne 'smoke'" in text
+    assert "if ($ExploratoryGate) { $MinAvailGB = 2.7 }" in text
+    assert "$MinAvailGB    = 3.6" in text
+    assert "$extra += '--exploratory-gate'" in text
+    assert "$ExploratoryGate -and $AllowNumParallel" in text
+    assert "$ExploratoryGate -and $ProbeIndex -ne 0 -and $ProbeIndex -ne 1" in text
+    assert "$Model         = 'qwen2.5:3b'" in text
 
 
 def test_t15_launcher_never_uses_the_cli_and_always_writes_its_status() -> None:

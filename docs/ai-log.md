@@ -2080,3 +2080,258 @@
 - Estado: implementado, verificado localmente y aprobado por el reviewer.
   Gate B (commit, push y PR hacia `main` con `Closes #22`) autorizado por el
   director; el merge queda a cargo del director.
+
+### LOG-017 - Preparación de la evaluación con Ollama real (T15–T16)
+
+- Fecha: 06/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tareas T15 y T16
+  (preparación, intentos de smoke, smoke exploratorio y diagnóstico de N-1).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer).
+- Modo: ODD para el arnés de evaluación, con pruebas automáticas sin
+  Ollama y ejecución centralizada en el orquestador.
+- Agente / Rol:
+  - qa-engineer: arnés `evals/s1/run_eval.py`, launcher `launch_eval.ps1`,
+    `README.md` y pruebas `backend/tests/unit/test_run_eval.py`.
+  - reviewer: revisión independiente en dos rondas.
+  - Orquestador: cierre de T13–T14, Issue y rama, comprobación del entorno,
+    ejecución de comandos, diagnóstico de una fuga de `monkeypatch` entre
+    pruebas, commit, push y lanzamiento del launcher.
+  - Director: merge del PR #23, Gate A de T15–T16, aprobación de la
+    derivación de semillas y de las reglas de medición, autorización del
+    commit del arnés, de `ollama serve` con `OLLAMA_NUM_PARALLEL=1` solo para
+    el proceso experimental y del smoke.
+- Cierre de T13–T14 (verificado): PR #23 integrado (merge `e9ed1ab`), Issue
+  #22 cerrado, `main` igual a `origin/main` y con el árbol del commit
+  aprobado `b6f3f04`, Quality Gate de SonarCloud en Passed (PR y `main`),
+  LOG-001 a LOG-016 presentes, arquitectura (`3954ba4`) y piloto sin cambios,
+  los cinco archivos ajenos fuera de Git.
+- Seguimiento: Issue #24 y rama `feat/ollama-evaluation`, creada desde
+  `e9ed1ab`.
+- Entorno observado (sin cargar modelos):
+  - 7,69 GB de RAM física; con Claude Desktop y Brave abiertos, entre 0,66 y
+    1,34 GB disponibles (Claude ≈ 1,36 GB y Brave ≈ 1,33 GB de working set);
+    memoria virtual 18,19 GB (7,51 GB libres) y archivo de paginación de
+    10,5 GB;
+  - Ollama 0.40.19 detenido (con acceso directo en el arranque de Windows);
+    modelos `qwen2.5:3b` (digest `357c53fb659c…`, igual al piloto),
+    `qwen2.5-coder:3b`, `qwen3:4b` y `nomic-embed-text`;
+  - `OLLAMA_NUM_PARALLEL` sin definir en ningún ámbito;
+  - sin gateways ni servidores de demostración en ejecución.
+- Decisiones del director:
+  - semillas: 63 bits superiores de `SHA-256("<etiqueta>/<i>")` (UTF-8,
+    índice decimal desde 0) con etiquetas independientes para motor y
+    narrativa; 10 semillas oficiales y 4 sondas de T15 (`p01..p04`) que no
+    se solapan con las oficiales;
+  - la mediana de latencia del criterio incluye los casos fallidos; además
+    se informan la mediana de los exitosos, el máximo y los timeouts;
+  - la semilla narrativa se conserva en `attempts.jsonl` y la del motor solo
+    en `canonical.json`; los resultados no se añaden automáticamente a Git.
+- Arnés (resumen): modos `check`, `dry-run`, `smoke`, `cut`, `run`,
+  `finalize`, `make-seeds` y `verify-seeds`; `GameService`, `McpAiProvider` y
+  gateway reales con SQLite propio; fallback desactivado; parámetros
+  aprobados; puerta de RAM ≥ 3,6 GB antes de cargar y aborto por debajo de
+  1,0 GB en todos los modos; descarga con `keep_alive=0` y `/api/ps`;
+  artefactos de plan §13 más `coherence.json`, `isolation.json`,
+  `metrics_summary.json`, `status.json` y `criteria.json`.
+- Revisión independiente:
+  - primera ronda: «Aprobable con cambios», con 4 hallazgos importantes
+    (RAM sin vigilancia continua en `cut`; launcher que usaba el CLI de
+    `ollama` sin cota temporal; sin `finally` ante Ctrl+C; riesgo de
+    arrancar un segundo Ollama o detener un PID reutilizado) y 5 menores.
+    Todos se corrigieron;
+  - segunda ronda: «Aprobable para el commit y el smoke real». Menores
+    residuales: cerrar la ventana con la X no ejecuta el `finally` (el modelo
+    se descarga a los 2 min por `keep_alive`); una precarga de `cut` puede
+    tardar hasta 180 s en atender un aborto por RAM.
+- Validación (sin Ollama):
+  - `ruff` limpio; `test_run_eval.py` 73/73 en dos ejecuciones (antes de la
+    corrección de la fuga de `monkeypatch`, 5 fallos solo en la suite
+    completa);
+  - `make-seeds` reproducible byte a byte; `verify-seeds` con 9
+    comprobaciones PASS; recálculo independiente de las 28 semillas: coinciden,
+    28 únicas, ≤ 63 bits;
+  - dry-run: 10 casos con todos los artefactos, aislamiento correcto y sin
+    rutas personales; `finalize` da PASS/FAIL/PENDING por criterio;
+  - launcher solo ASCII y sin errores de análisis de PowerShell.
+- Commit previo a la inferencia: `8b2807d` («test: prepare reproducible
+  Ollama evaluation harness»), subido a `feat/ollama-evaluation` para fijar
+  semillas y metodología antes de cualquier inferencia real.
+- Primer intento de smoke (06/12/2026, 17:49–17:50):
+  - launcher creado por WMI (padre `WmiPrvSE.exe`); sobrevivió al cierre de
+    Claude Desktop;
+  - Ollama propio arrancado con `OLLAMA_NUM_PARALLEL=1` solo en ese proceso;
+    `check`: versión, digest, `/api/ps` vacío, sin gateways y
+    `OLLAMA_NUM_PARALLEL=1` correctos;
+  - **RAM disponible 2,80 GB < 3,6 GB: el launcher se detuvo sin cargar el
+    modelo** (estado `ERROR`, código 1 de `check`);
+  - limpieza verificada: `/api/ps` vacío, Ollama propio detenido, sin
+    procesos `ollama`, sin puerto 11434 en escucha y sin gateways.
+- Intentos 2 y 3 de smoke (director: reiniciar Windows y relanzar igual):
+  - 18:02–18:04, tras reiniciar, con Brave y Ollama cerrados: 2,78 GB;
+  - 18:10–18:11, cerrando también Vincular al teléfono: 2,85 GB;
+  - en ambos, el launcher se detuvo en la puerta sin cargar el modelo,
+    `/api/ps` quedó vacío, el Ollama propio se detuvo y no quedaron
+    procesos `ollama` ni gateways.
+- Medición de memoria sin modelo (director: «medir consumo primero»;
+  script de solo lectura lanzado por WMI, 18:13–18:15, Claude cerrado):
+  - RAM disponible (psutil) a los 30, 60 y 90 s: 2,89, 2,76 y 2,83 GB;
+  - mayores consumos: `svchost` ×85 ≈ 1,28 GB; `msedgewebview2` ×6 ≈
+    0,33 GB; Defender (`MsMpEng`) ≈ 0,29 GB; `Memory Compression` ≈ 0,21
+    GB; `explorer` ≈ 0,17 GB; Windows Terminal ≈ 0,14 GB; shell de Windows
+    (menú Inicio, búsqueda, etc.) ≈ 0,4 GB; servicios de terceros (Asus,
+    McAfee WebAdvisor, Office ClickToRun, Intel IGCC, WSL) ≈ 0,05 GB cada
+    uno o menos;
+  - los contadores de `Get-Counter` no estaban disponibles (error
+    c0000bb8), así que no se midieron la caché en espera ni los pools;
+  - estimación del orquestador: cerrando lo cerrable por el usuario
+    (terminal, aplicaciones con `msedgewebview2`) se ganarían ≈ 0,3–0,5 GB,
+    insuficiente para llegar a 3,6 GB.
+- Puerta excepcional de RAM (autorización del director humano, 06/12/2026):
+  - texto de la decisión: «Autorizo reducir excepcionalmente la puerta de
+    entrada de RAM a 2,7 GB exclusivamente para el smoke exploratorio»;
+  - justificación: en tres intentos y en la medición sin modelo, con Claude
+    cerrado y tras reiniciar, la RAM disponible estuvo entre 2,76 y 2,89 GB,
+    por debajo de 3,6 GB, y lo cerrable por el usuario no alcanzaba para
+    llegar a la puerta;
+  - condiciones: 3,6 GB sigue siendo la puerta predeterminada de la
+    evaluación oficial; opción explícita; aborto en 1,0 GB; NFR-6 y NFR-9
+    sin cambios; mismo modelo, digest, semilla de sonda y parámetros;
+    `OLLAMA_NUM_PARALLEL=1`; fallback desactivado; sin tocar servicios de
+    Windows, Defender, el archivo de paginación ni la configuración global
+    de Ollama; si se alcanza el umbral, cancelar sin reintentos.
+- Diferencia entre el smoke exploratorio y la evaluación oficial: el smoke
+  solo comprueba la cadena completa con una sonda (`p01`) bajo RAM justa; no
+  cuenta para NFR-6 ni NFR-9 ni cambia criterios ni parámetros. `run` sigue
+  exigiendo 3,6 GB y rechaza la opción exploratoria.
+- Cambios del arnés para la excepción (qa-engineer y orquestador, sin commit):
+  - `run_eval.py`: `--exploratory-gate` con `EXPLORATORY_MIN_AVAIL_GB = 2.7`,
+    solo en `check` y `smoke`; código de uso 2 en `cut`, `run` y `dry-run`,
+    y también combinado con `--allow-num-parallel`, otro modelo, otra
+    `--base-url` o `--probe-index` ≠ 1; `--min-avail-gb` < 3,6 rechazado;
+    `--abort-gb` < 1,0 solo en `dry-run`; el monitor de RAM arranca antes del
+    calentamiento y de `create_game`; `config.json`, `status.json` y
+    `summary.md` registran `exploratory_gate`, `gate_used_gb`, `abort_gb` y
+    `official_evaluation`;
+  - `launch_eval.ps1`: `-ExploratoryGate`, solo con `-Mode smoke`, sin
+    `-AllowNumParallel` y con `-ProbeIndex` 0 o 1;
+  - `README.md`: sección «Puerta excepcional de RAM».
+- Revisión independiente de esos cambios (reviewer): primera ronda
+  «Aprobable con cambios» (la opción admitía combinaciones no autorizadas;
+  se bloquearon); segunda ronda «Aprobable».
+- Validación previa al smoke: `ruff` limpio; `test_run_eval.py` 99/99.
+- Configuración exacta utilizada (base `8b2807d` con cambios sin commit;
+  SHA-256 de los archivos en el momento de la ejecución):
+  - `run_eval.py`:
+    `0c61379263a851faeddc6f06d73d2521b36d579988bbf94c630fa10e06f48b33`;
+  - `launch_eval.ps1`:
+    `1a9cc75b0ec21d822f2cf18733e332feaa25146e8803e2a6750845c058188553`;
+  - `README.md`:
+    `c5be1add00daf1022c1fc0171d11aa3288c7b4ddf021c80d8e42a9a7fc515c47`;
+  - `seeds.json` (sin cambios desde `8b2807d`):
+    `d7e0764c96d13faae6244933307d589e718fb4d7f731c4c3dda1215d26e60e8e`;
+  - `test_run_eval.py`:
+    `b44cef4656fd0a858d00261458d0f3ce9c38aeb6a5a9ca744103bcb438621fcc`;
+  - comando: `launch_eval.ps1 -Mode smoke -ExploratoryGate -StartOllama`
+    (lanzado por WMI, Claude cerrado);
+  - `qwen2.5:3b` (digest `357c53fb659c…`), Ollama 0.40.19,
+    `OLLAMA_NUM_PARALLEL=1`, `num_ctx` 4096, `temperature` 0,7,
+    `num_predict` 1500, `keep_alive` 2m, prompt `case_narrate.v1`, plazo de
+    300 s y hasta 3 intentos, fallback desactivado.
+- Smoke exploratorio (run `20261206-182919-smoke`, 18:30:58–18:35:22):
+  - `check` correcto; RAM disponible 2,83 GB en `check` y 2,859 GB antes de
+    cargar el modelo;
+  - resultado: **`GenerationFailed`** en `p01` tras 2 intentos, 262,81 s de
+    extremo a extremo (dentro de 300 s); sin timeouts; `origin` nulo y
+    nada persistido;
+  - intento 1: 134,8 s (carga 4,66 s; 1412 tokens de prompt y 1025
+    generados); validación: N-1 en el slot `E5`;
+  - intento 2: 127,9 s (1155 tokens generados); validación: N-1 en `L1`,
+    `L2`, `L3`, `L4` y `P3`;
+  - no hubo tercer intento: el tiempo restante era menor que
+    `MIN_ATTEMPT_S` (60 s);
+  - RAM mínima 1,206 GB (262 muestras), por encima de 1,0 GB: sin aborto;
+  - `isolation.json` sin violaciones; `leaks.json` sin candidatos (no hay
+    caso persistido);
+  - `status.json` `COMPLETED`, descarga verificada (`/api/ps` vacío),
+    `gateways_left` 0, `exploratory_gate` true, `official_evaluation` false;
+  - limpieza verificada por el orquestador: sin procesos `ollama`, puerto
+    11434 libre, sin gateways y launcher terminado.
+- Limitaciones:
+  - es un único caso con una sonda: no permite estimar tasas de validez ni la
+    mediana de NFR-6;
+  - con 2,7–2,9 GB disponibles la generación fue de ≈ 8 tokens/s, frente a
+    ≈ 11,5 en el piloto; con dos intentos el caso casi agota el plazo;
+  - los dos intentos fallaron por la regla N-1 (ver el diagnóstico);
+  - Ollama no registra `done_reason`: el gateway solo conserva las
+    duraciones y los contadores de tokens;
+  - la parte PowerShell del launcher solo tiene pruebas estáticas.
+- Diagnóstico de N-1 sin inferencias (director: «Apruebo el análisis del
+  fallo N-1»; orquestador, con las respuestas guardadas en `record/`, el
+  `canonical.json` del run y el `NarrativeValidator` real; script de análisis
+  en el scratchpad, sin Ollama):
+  - los dos rechazos se reproducen exactamente: intento 1 `N-1 E5`;
+    intento 2 `N-1` en `L1`–`L4` y `P3`;
+  - motivo único: **longitud mayor que el límite**. Ningún slot ausente,
+    duplicado, desconocido ni vacío; ninguna otra regla (N-2 a N-11) violada;
+  - longitudes (real / límite): intento 1 `E5` 255/250; intento 2 `L1`
+    298/250, `L2` 272/250, `L3` 293/250, `L4` 265/250 y `P3` 308/300;
+  - JSON válido y conforme al esquema `NarrativeDraft` en los dos intentos;
+    el parser interpretó bien todos los slots;
+  - sin truncamiento: 1025 y 1155 tokens generados frente a `num_predict`
+    1500, y las dos respuestas cierran el objeto JSON; entrada de 1412
+    tokens;
+  - el modelo amplía mucho el texto base (69–122 caracteres de base frente a
+    158–308 de salida), en línea con la instrucción «Mejora el texto base»;
+  - el límite solo aparece como número en el bloque `limits` de los datos,
+    y el esquema enviado en `format` no tiene `maxLength`, así que la
+    decodificación estructurada no limita la longitud;
+  - el feedback del intento 2 fue solo `"E5: N-1"`. El modelo no recibió el
+    significado del código, la longitud real ni el máximo. En el intento 2,
+    `E5` sí quedó en 186 caracteres, pero cuatro lugares y un sospechoso
+    pasaron a superar el límite;
+  - RAM: no hay evidencia de que influya en el contenido (afecta a la
+    velocidad, no a la salida para una semilla dada); no se le atribuye;
+  - causa: combinación de prompt (invita a ampliar y el límite solo figura
+    como dato), feedback de reintento poco informativo y poca precisión de
+    un modelo de 3B para contar caracteres. El parser, el validador y el
+    límite de tokens funcionan según la spec.
+- Opciones propuestas (ninguna aplicada; requieren aprobación):
+  - A. Feedback explícito en el dominio: `"E5: N-1 (255 caracteres; máximo
+    250)"`, sin datos privados. Cambio pequeño y determinista, sin coste de
+    latencia en el primer intento; solo ayuda en los reintentos (≈ 130 s
+    cada uno);
+  - B. Prompt `case_narrate.v2`: pedir textos breves, por ejemplo una o dos
+    oraciones, con un objetivo por debajo del límite (≈ 80 %) y el límite
+    escrito en la instrucción. Mejora el primer intento y reduce tokens y
+    latencia. Riesgo: textos más pobres; obliga a versionar el prompt;
+  - C. `maxLength` por tipo de slot en el esquema `format`. Garantiza la
+    longitud en la decodificación, pero puede cortar frases y exige separar
+    `SlotText` por tipo; el soporte en Ollama 0.40.19 no está verificado;
+  - descartadas: recortar el texto tras la generación o subir los límites,
+    porque debilitarían N-1.
+  - recomendación del orquestador: B + A, verificadas primero con pruebas
+    sin Ollama y después con un smoke autorizado.
+- Codificación de `summary.md` (director: corregir mediante TDD):
+  - el archivo era correcto: UTF-8 sin BOM, «ó» = `C3 B3`, sin secuencias
+    `C3 83`. Lo que se vio como «evaluaciÃ³n» venía de leerlo con
+    `Get-Content` de Windows PowerShell 5.1 sin `-Encoding UTF8`, que lo
+    interpreta como ANSI;
+  - no se cambió el código de producción. Se añadió una comprobación de
+    regresión por bytes a la prueba del smoke exploratorio (UTF-8 sin BOM,
+    sin doble codificación y lectura idéntica). Pasó al primer intento: es
+    una prueba de caracterización, no un ciclo Red→Green, porque no había
+    defecto que reproducir;
+  - `README.md` indica cómo leer los artefactos en PowerShell 5.1;
+  - validación: `test_run_eval.py` 99/99, `ruff check` limpio y
+    `git diff --check` sin errores. `ruff format --check` ya señalaba
+    diferencias en `8b2807d`: no forma parte de la puerta y no se
+    reformateó.
+- Evidencia: Issue #24, commit `8b2807d`,
+  `evals/s1/results/launcher_20261206-{174914,180236,181047,182919}.{log,status}`
+  y `evals/s1/results/20261206-182919-smoke/` (no versionados).
+- Estado: smoke exploratorio ejecutado y sin éxito por N-1 (longitud);
+  diagnóstico completado sin inferencias. Commit `test: record exploratory
+  Ollama smoke evaluation` autorizado por el director, sin resultados
+  privados. La solución de N-1 está pendiente de la decisión del director.
+  No se ejecutaron `cut` ni `run`.

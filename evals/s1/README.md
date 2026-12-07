@@ -157,6 +157,21 @@ sigue exigiendo 3,6 GB.
 `create_game`) y sigue activo hasta el final de la inferencia; cancela el paso en curso (también
 durante la carga), sale con código 4 y no hay reintentos tras el aborto. Un smoke es un único caso.
 
+### Puerta excepcional también para `cut` (autorizada el 07/12/2026)
+
+El director autorizó la misma puerta de **2,7 GB solo para el `cut` exploratorio**:
+
+- `run_eval.py cut --exploratory-gate` (launcher: `-Mode cut -ExploratoryGate`). Solo admite la
+  sonda por defecto, `--probe-index 2` (launcher: `-ProbeIndex` 0 o 2); en `smoke` sigue siendo la
+  sonda 1 (0 o 1). `run` y `dry-run` siguen rechazando el flag (código 2; launcher: ERROR
+  «No se hizo nada»).
+- Se mantienen las restricciones: puerta exactamente 2,7 GB, sin `--allow-num-parallel`, solo
+  `qwen2.5:3b`, solo la `--base-url` predeterminada, `OLLAMA_NUM_PARALLEL=1` y aborto en **1,0 GB**
+  (no se puede bajar).
+- `config.json` y `status.json` registran `exploratory_gate`, `gate_used_gb`, `abort_gb` y
+  `official_evaluation=false`; `summary.md` indica «cut exploratorio, no es la evaluación oficial
+  NFR-6». No cambia ningún criterio oficial ni los parámetros del modelo.
+
 ## Git
 
 `results/` **no se añade automáticamente** a git: contiene soluciones ficticias y semillas

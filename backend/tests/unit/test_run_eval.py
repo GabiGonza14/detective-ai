@@ -1482,9 +1482,17 @@ def test_t15_gate_blocks_below_the_applicable_threshold(
 @pytest.mark.parametrize(
     "extra",
     [
-        ("cut", "--exploratory-gate"),
+        # The exploratory gate is accepted only in smoke, check and cut (director, 07/12/2026).
         ("run", "--exploratory-gate"),
         ("dry-run", "--exploratory-gate"),
+        ("cut", "--min-avail-gb", "3.0"),
+        ("cut", "--exploratory-gate", "--min-avail-gb", "2.0"),
+        ("cut", "--exploratory-gate", "--allow-num-parallel"),
+        ("cut", "--exploratory-gate", "--model", "otro:1b"),
+        ("cut", "--exploratory-gate", "--base-url", "http://127.0.0.1:9"),
+        ("cut", "--exploratory-gate", "--probe-index", "1"),
+        ("cut", "--exploratory-gate", "--probe-index", "3"),
+        ("cut", "--exploratory-gate", "--abort-gb", "0.5"),
         ("smoke", "--min-avail-gb", "3.0"),
         ("smoke", "--exploratory-gate", "--min-avail-gb", "2.0"),
         ("smoke", "--abort-gb", "0.5"),
@@ -1502,6 +1510,158 @@ def test_t15_there_is_no_other_way_to_lower_the_gates(
     res = _run_real(harness, monkeypatch, tmp_path, mode=extra[0], extra=extra[1:])
     assert res.code == harness.EXIT_USAGE
     assert not res.run_dir.exists()  # rejected before doing anything
+
+
+CUT_STEPS = ("_cut_a", "_cut_recovery", "_cut_b", "_cut_d")
+
+
+def _patch_fast_cut_steps(
+    monkeypatch: pytest.MonkeyPatch, harness: Any, replacements: dict[str, Any] | None = None
+) -> list[str]:
+    """The four cut steps replaced by instant fakes (no gateway, no model); returns the call log."""
+    calls: list[str] = []
+
+    def make(name: str) -> Any:
+        async def step(ctx: Any, entry: Any) -> dict[str, Any]:
+            calls.append(name)
+            return {"fake_step": name}
+
+        return step
+
+    for name in CUT_STEPS:
+        monkeypatch.setattr(harness, name, (replacements or {}).get(name) or make(name))
+    return calls
+
+
+def test_cutx_exploratory_cut_runs_at_2_8_gb_and_records_the_exception(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_fast_cut_steps(monkeypatch, harness)
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", ram_gb=2.8, extra=("--exploratory-gate",)
+    )
+    assert res.code == 0
+    assert calls == ["_cut_a", "_cut_recovery", "_cut_b", "_cut_d"]
+    config = _read(res.run_dir / "config.json")
+    status = _read(res.run_dir / "status.json")
+    for doc in (config, status):
+        assert doc["exploratory_gate"] is True and doc["gate_used_gb"] == 2.7
+        assert doc["abort_gb"] == 1.0 and doc["official_evaluation"] is False
+    assert config["fallback_enabled"] is False and config["model"]["name"] == "qwen2.5:3b"
+    assert status["gateways_left"] == 0
+    summary = (res.run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "cut exploratorio" in summary
+    assert "no es la evaluación oficial" in summary
+
+
+def test_cutx_exploratory_cut_with_an_explicit_default_probe_is_accepted(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _patch_fast_cut_steps(monkeypatch, harness)
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", ram_gb=2.8,
+        extra=("--exploratory-gate", "--probe-index", "2"),
+    )  # fmt: skip
+    assert res.code == 0
+
+
+def test_cutx_exploratory_cut_is_blocked_at_2_6_gb_without_loading_the_model(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_fast_cut_steps(monkeypatch, harness)
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", ram_gb=2.6, extra=("--exploratory-gate",)
+    )
+    assert res.code == harness.EXIT_RAM_GATE
+    status = _read(res.run_dir / "status.json")
+    assert status["state"] == "RAM_GATE_BLOCKED" and status["exploratory_gate"] is True
+    assert status["gate_used_gb"] == 2.7
+    assert calls == [] and res.stub.warm_ups == []  # no step ran, the model was never loaded
+
+
+def test_cutx_cut_without_the_flag_still_needs_the_official_gate(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _patch_fast_cut_steps(monkeypatch, harness)
+    res = _run_real(harness, monkeypatch, tmp_path, mode="cut", ram_gb=2.8)
+    assert res.code == harness.EXIT_RAM_GATE and calls == []
+    assert _read(res.run_dir / "status.json")["gate_used_gb"] == 3.6
+
+
+def test_cutx_exploratory_cut_ram_abort_during_the_model_load_unloads_without_retry(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drop = threading.Event()
+    base = _stub_ollama([])
+
+    class Loading(base):  # type: ignore[valid-type, misc]
+        def warm_up(self, model: str) -> None:
+            self.warm_ups.append(model)
+            drop.set()  # the RAM falls below 1.0 GB while the model is "loading"
+            time.sleep(4)
+
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", stub=Loading, extra=("--exploratory-gate",),
+        memory=_collapsing_memory(drop),
+    )  # fmt: skip
+    assert res.code == harness.EXIT_RAM_ABORT
+    assert Loading.warm_ups == ["qwen2.5:3b"]  # one load, no retry
+    assert Loading.unloads == ["qwen2.5:3b"]  # unload requested
+    status = _read(res.run_dir / "status.json")
+    assert status["state"] == "ABORTED_RAM" and status["unload"]["verified"] is True
+    assert status["exploratory_gate"] is True and status["abort_gb"] == 1.0
+    assert status["gateways_left"] == 0
+
+
+def test_cutx_exploratory_cut_ram_abort_during_inference_unloads_without_retry(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drop = threading.Event()
+    runs: list[str] = []
+
+    async def collapsing_step(ctx: Any, entry: Any) -> Any:
+        runs.append("a")
+        drop.set()  # the RAM collapses while the (fake) inference is running
+        await anyio.sleep(30)
+
+    later = _patch_fast_cut_steps(monkeypatch, harness, {"_cut_a": collapsing_step})
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", extra=("--exploratory-gate",),
+        memory=_collapsing_memory(drop),
+    )  # fmt: skip
+    assert res.code == harness.EXIT_RAM_ABORT
+    assert runs == ["a"] and later == []  # step (a) ran once; nothing was retried or continued
+    assert res.stub.unloads == ["qwen2.5:3b"]
+    status = _read(res.run_dir / "status.json")
+    assert status["state"] == "ABORTED_RAM" and status["unload"]["verified"] is True
+    assert status["gateways_left"] == 0
+
+
+@pytest.mark.parametrize("step", ["_cut_a", "_cut_b"])
+def test_cutx_exploratory_cut_step_timeout_or_external_cancel_leaves_the_model_unloaded(
+    step: str, harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """(a) client timeout and (b) external cancel of a step: unload verified, no gateway left.
+
+    The steps are faked; the real gateway-process cleanup is covered by the MCP lifecycle
+    tests. This checks that the harness finishes cleanly after the interrupted step.
+    """
+
+    async def interrupted(ctx: Any, entry: Any) -> Any:
+        if step == "_cut_a":
+            raise TimeoutError  # client timeout of the step
+        with anyio.move_on_after(0.05):  # external cancellation of a running create_game
+            await anyio.sleep(30)
+        return {"cancelled": True}
+
+    _patch_fast_cut_steps(monkeypatch, harness, {step: interrupted})
+    res = _run_real(
+        harness, monkeypatch, tmp_path, mode="cut", ram_gb=2.8, extra=("--exploratory-gate",)
+    )
+    assert res.stub.unloads == ["qwen2.5:3b"]
+    status = _read(res.run_dir / "status.json")
+    assert status["unload"]["verified"] is True and status["gateways_left"] == 0
+    assert status["state"] != "ABORTED_RAM"
 
 
 def test_t15_dry_run_still_accepts_a_low_abort_threshold(
@@ -1593,16 +1753,34 @@ def test_t15_ram_abort_during_model_load_cancels_the_warm_up(
     assert _read(res.run_dir / "status.json")["state"] == "ABORTED_RAM"
 
 
-def test_t15_launcher_exploratory_gate_is_smoke_only_and_passes_the_flag() -> None:
+def test_cutx_launcher_exploratory_gate_is_smoke_and_cut_only_and_passes_the_flag() -> None:
     text = LAUNCHER_PATH.read_text(encoding="ascii")
+    lines = text.splitlines()
     assert "[switch]$ExploratoryGate" in text
-    assert "$ExploratoryGate -and $Mode -ne 'smoke'" in text
+    # Mode guard: valid for smoke and cut; `run` ends in ERROR before doing anything.
+    index = next(i for i, ln in enumerate(lines) if "$ExploratoryGate -and $Mode" in ln)
+    guard = lines[index]
+    assert "'smoke'" in guard and "'cut'" in guard and "'run'" not in guard
+    message = lines[index + 1]
+    assert "Set-Result 'ERROR'" in message and "No se hizo nada" in message
+    assert "smoke" in message and "cut" in message
+    assert "$ExploratoryGate -and $Mode -ne 'smoke'" not in text  # the smoke-only guard is gone
+    # Gates: official 3.6 by default, exploratory 2.7.
     assert "if ($ExploratoryGate) { $MinAvailGB = 2.7 }" in text
     assert "$MinAvailGB    = 3.6" in text
     assert "$extra += '--exploratory-gate'" in text
-    assert "$ExploratoryGate -and $AllowNumParallel" in text
-    assert "$ExploratoryGate -and $ProbeIndex -ne 0 -and $ProbeIndex -ne 1" in text
     assert "$Model         = 'qwen2.5:3b'" in text
+    # Restrictions kept, adapted per mode.
+    assert "$ExploratoryGate -and $AllowNumParallel" in text
+    probe_lines = [ln for ln in lines if "$ExploratoryGate" in ln and "$ProbeIndex" in ln]
+    assert any(" 1" in ln for ln in probe_lines)  # smoke: probe 0 (default) or 1
+    assert any(" 2" in ln for ln in probe_lines)  # cut: probe 0 (default) or 2
+    assert all(" 0" in ln for ln in probe_lines)
+
+def test_cutx_launcher_documents_the_exploratory_gate_for_smoke_and_cut() -> None:
+    header = "\n".join(LAUNCHER_PATH.read_text(encoding="ascii").splitlines()[:15])
+    assert "-ExploratoryGate" in header
+    assert "cut" in header.split("-ExploratoryGate", 1)[1].split("\n#", 1)[0].lower()
 
 
 def test_t15_launcher_never_uses_the_cli_and_always_writes_its_status() -> None:

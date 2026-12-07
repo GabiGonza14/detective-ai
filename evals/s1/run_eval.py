@@ -82,7 +82,8 @@ DEFAULT_MODEL = "qwen2.5:3b"
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 GB = 2**30
 MIN_AVAIL_GB = 3.6  # RAM gate before the first real call (plan 13)
-# Exceptional gate, only for an exploratory smoke (director's authorization, 06/12/2026).
+# Exceptional gate, only for an exploratory smoke (director's authorization, 06/12/2026) or
+# an exploratory cut (director's authorization, 07/12/2026).
 EXPLORATORY_MIN_AVAIL_GB = 2.7
 ABORT_AVAIL_GB = 1.0  # blocking criterion of the pilot / NFR-6
 HARNESS_LIMIT_S = GameService.HARD_LIMIT_S + 25.0  # safety net above the service hard limit
@@ -663,11 +664,14 @@ def print_checks(items: Sequence[CheckItem]) -> None:
 
 
 def resolve_gate(args: argparse.Namespace, mode: str) -> float:
-    """The RAM gate in GB. The only way below 3.6 GB is `--exploratory-gate` (exactly 2.7 GB)."""
+    """The RAM gate in GB. The only way below 3.6 GB is `--exploratory-gate` (exactly 2.7 GB).
+
+    It is accepted in smoke (probe 1), cut (probe 2) and check only.
+    """
     requested = args.min_avail_gb
     if args.exploratory_gate:
-        if mode not in ("smoke", "check"):
-            raise HarnessError("--exploratory-gate solo se acepta en smoke y check")
+        if mode not in ("smoke", "check", "cut"):
+            raise HarnessError("--exploratory-gate solo se acepta en smoke, check y cut")
         if requested not in (None, EXPLORATORY_MIN_AVAIL_GB):
             raise HarnessError("con --exploratory-gate la puerta es exactamente 2.7 GB")
         if getattr(args, "allow_num_parallel", False):
@@ -676,8 +680,9 @@ def resolve_gate(args: argparse.Namespace, mode: str) -> float:
             raise HarnessError(f"--exploratory-gate solo admite el modelo {DEFAULT_MODEL}")
         if getattr(args, "base_url", DEFAULT_BASE_URL) != DEFAULT_BASE_URL:
             raise HarnessError("--exploratory-gate solo admite la --base-url predeterminada")
-        if getattr(args, "probe_index", 1) != 1:
-            raise HarnessError("--exploratory-gate solo admite --probe-index 1")
+        default_probe = 2 if mode == "cut" else 1
+        if getattr(args, "probe_index", default_probe) != default_probe:
+            raise HarnessError(f"--exploratory-gate solo admite --probe-index {default_probe}")
         return EXPLORATORY_MIN_AVAIL_GB
     if requested is None:
         return MIN_AVAIL_GB
@@ -2210,10 +2215,16 @@ def render_summary(evaluation: dict[str, Any]) -> str:
         f"{config.get('abort_gb')} GB; evaluacion oficial: {config.get('official_evaluation')}"
     )
     if config.get("exploratory_gate"):
-        lines.append(
-            "- **Aviso: smoke exploratorio, no es la evaluación oficial NFR-6** "
-            "(puerta excepcional de 2,7 GB autorizada por el director el 06/12/2026)."
-        )
+        if evaluation["mode"] == "cut":
+            lines.append(
+                "- **Aviso: cut exploratorio, no es la evaluación oficial NFR-6** "
+                "(puerta excepcional de 2,7 GB autorizada por el director el 07/12/2026)."
+            )
+        else:
+            lines.append(
+                "- **Aviso: smoke exploratorio, no es la evaluación oficial NFR-6** "
+                "(puerta excepcional de 2,7 GB autorizada por el director el 06/12/2026)."
+            )
     lines.append("")
     if not evaluation["applicable"]:
         lines.append("Los criterios NFR-6 solo se evaluan en `run` (10 semillas).")
@@ -2257,6 +2268,12 @@ def render_summary(evaluation: dict[str, Any]) -> str:
 
 def render_cut_summary(cut: dict[str, Any], evaluation: dict[str, Any]) -> str:
     lines = [f"# Medicion de corte forzado `{evaluation['run_id']}`", ""]
+    if evaluation["config"].get("exploratory_gate"):
+        lines += [
+            "- **Aviso: cut exploratorio, no es la evaluación oficial NFR-6** "
+            "(puerta excepcional de 2,7 GB autorizada por el director el 07/12/2026).",
+            "",
+        ]
     lines.append(
         f"- Modelo: `{cut.get('model')}`; Ollama `{cut.get('ollama_version')}`; "
         f"NUM_PARALLEL observado: `{cut.get('num_parallel_observed')}`; fecha {cut.get('date')}"
@@ -2356,7 +2373,7 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
         return EXIT_USAGE
     gate_info = gate_info_of(args, mode)
     if args.exploratory_gate:
-        say(f"SMOKE EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; no es la "
+        say(f"{mode.upper()} EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; no es la "
             "evaluacion oficial NFR-6")
     try:
         seeds = load_seeds(Path(args.seeds_file))
@@ -2451,7 +2468,10 @@ def _add_ollama_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--exploratory-gate",
         action="store_true",
-        help="exceptional 2.7 GB RAM gate, only for an exploratory smoke (director, 06/12/2026)",
+        help=(
+            "exceptional 2.7 GB RAM gate, only for an exploratory smoke (probe 1, director, "
+            "06/12/2026) or cut (probe 2, director, 07/12/2026)"
+        ),
     )
     parser.add_argument(
         "--allow-num-parallel",

@@ -2686,6 +2686,61 @@
     aborta por debajo de 1,0 GB y al terminar descarga el modelo, detiene
     los procesos propios y cuenta los gateways residuales. Con Claude y
     Brave abiertos había 0,71 GB disponibles; Brave usaba unos 1,3 GB.
+- Puerta de 2,7 GB para el `cut` exploratorio (autorizada por el director
+  el 07/12/2026, solo para `cut`, con aborto en 1 GB y concurrencia 1):
+  - TDD: el qa-engineer escribió las pruebas (rojo: 9 de 136 fallando).
+    El orquestador renombró el prefijo `t17` a `cutx` para no confundirlo
+    con la tarea T17. El developer adaptó `resolve_gate` (smoke con la
+    sonda 1, cut con la sonda 2; run y dry-run siguen rechazando la puerta),
+    el aviso «cut exploratorio» de los resúmenes, el launcher (guard por
+    modo y `-ProbeIndex` por modo, solo ASCII) y el README del arnés;
+  - verificación: pytest completo 1418/1418 en dos rondas (192,6 s y
+    220,3 s); Ruff, `pip check` y `git diff --check` limpios; el launcher se
+    analiza sin errores con el parser de PowerShell 5.1;
+  - reviewer (revisión focalizada): «Aprobable». Las pruebas de limpieza
+    tras el timeout y la cancelación usan pasos simulados, así que la
+    limpieza real se comprobó en el `cut` real. Observación previa: si
+    `OLLAMA_NUM_PARALLEL` no se puede leer, solo se avisa; con
+    `-StartOllama` lo fija el propio launcher, y se observó 1;
+  - commit autorizado por el director junto con LOG-017 (07/12/2026).
+- `cut` exploratorio (run `20261207-005139-cut`, HEAD `fd79bd5` con el
+  arnés y el launcher modificados sin commit). Launcher por WMI tras cerrar
+  Claude y Brave; RAM antes de cargar: 2,98 GB (puerta 2,7);
+  `OLLAMA_NUM_PARALLEL=1` observado:
+  - (a) timeout del cliente (p02, 30 s): `AiTimeout` a los 30,31 s;
+    gateway reciclado (`dead`, 0,31 s); CPU de Ollama media 0,1 % y máxima
+    1,3 % durante 30 s. No hay indicio de que la inferencia continúe; el
+    modelo sigue cargado (keep_alive);
+  - (c) recuperación (p03): caso válido en el primer intento, 53,61 s,
+    con origen `llm`, sin carga adicional (0,02 s);
+  - (b) cancelación externa (p04, a los 20 s): cancelada en 20,22 s;
+    gateway reciclado (0,21 s); CPU media 0,1 % y máxima 2,6 %;
+  - (d) dos `create_game` simultáneos (p01): uno creó la partida y el otro
+    recibió `GenerationInProgress`. Solo una generación llegó a Ollama;
+    3 llamadas al proveedor por los reintentos, 146,12 s;
+  - N-5 contextual en el caso real (p01, paso d). Intento 1: el objeto se
+    situó de nuevo en un lugar del caso (mismo defecto que el smoke 3).
+    Intento 2: el objeto quedó corregido, pero el modelo asignó a cada
+    sospechoso un lugar del caso. Una de esas asignaciones relacionaba al
+    culpable con el lugar del robo, una pista potencialmente reveladora.
+    N-5 rechazó ambos intentos, y el intento 3 fue fiel en los 9 slots y
+    válido. Los rechazos fueron correctos. El feedback solo indica el
+    código («slot: N-5», D18), sin explicar la regla al modelo;
+  - integridad de evidencias PASS (2/2 casos completados) y request sin
+    evidencias PASS; aislamiento PASS (18 archivos);
+  - limpieza: modelo descargado y verificado (`/api/ps` vacío), 0
+    gateways residuales, Ollama propio detenido y ningún proceso python ni
+    ollama al terminar; RAM mínima 1,385 GB, sin aborto;
+  - candidatos de filtración: 14 (7 en p01 y 7 en p03), todos del patrón
+    ya aprobado: nombre del objeto en el slot del objeto y nombre propio
+    del lugar en L1, L2 y L4. El director aprobó los resultados de `cut` y
+    la clasificación como falsos positivos (07/12/2026). El orquestador
+    comprobó de nuevo cada candidato contra la petición registrada (14/14
+    autorizados para su slot) y en `leaks.json` dejó `confirmed=false`
+    (p01 y p03), `review_complete=true` y `confirmed_leak_count=0`. El
+    SHA-256 de `leaks.json` cambia por esta revisión; queda una copia
+    previa en el scratchpad;
+  - no se ejecutaron la prueba con navegador, `run` ni T17.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,
@@ -2714,5 +2769,9 @@
   N-5 contextual implementada, revisada («Aprobable») y aprobada por el
   director, con commit autorizado. `cut` y la prueba con navegador
   preparadas. El director autorizó la puerta de 2,7 GB solo para `cut`
-  exploratorio (aborto en 1 GB) y su ejecución tras las comprobaciones; la
-  prueba con navegador y `run` siguen sin autorizar.
+  exploratorio (aborto en 1 GB) y su ejecución tras las comprobaciones.
+  `cut` ejecutado: los cuatro pasos se completaron con limpieza verificada,
+  y N-5 rechazó correctamente dos intentos. El director aprobó los
+  resultados y autorizó el commit de la puerta de `cut`, el feedback
+  explícito de N-5 (TDD) y la prueba con navegador. `run` sigue sin
+  autorizar.

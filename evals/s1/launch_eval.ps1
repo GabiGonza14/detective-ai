@@ -5,8 +5,9 @@
 #          -ProbeIndex selects a probe seed p01..p04 (smoke default 1, cut default 2); it is
 #          ignored in run mode, which uses the 10 official seeds.
 #          -AllowNumParallel passes --allow-num-parallel (OLLAMA_NUM_PARALLEL != 1 is accepted).
-#          -ExploratoryGate (smoke only; any other mode ends in ERROR doing nothing) lowers the
-#          RAM gate from 3.6 to 2.7 GB and passes --exploratory-gate to check and smoke.
+#          -ExploratoryGate (smoke or cut only; run ends in ERROR doing nothing) lowers the
+#          RAM gate from 3.6 to 2.7 GB and passes --exploratory-gate to check and the mode.
+#          With it, -ProbeIndex must be 0 or 1 in smoke, and 0 or 2 in cut.
 #
 # Flow: wait for Claude Desktop to close (max 5 min) -> wait 30 s -> report heavy processes
 #       (never closes them) -> make sure Ollama answers over HTTP (never starts a second server
@@ -42,7 +43,7 @@ $Model         = 'qwen2.5:3b'
 $OllamaPort    = 11434
 $OllamaUrl     = "http://127.0.0.1:$OllamaPort"
 $MinAvailGB    = 3.6
-if ($ExploratoryGate) { $MinAvailGB = 2.7 }   # exceptional gate, smoke only (director, 06/12/2026)
+if ($ExploratoryGate) { $MinAvailGB = 2.7 }   # exceptional gate, smoke (06/12/2026) and cut (07/12/2026), director
 $MaxWaitClaude = 300   # seconds
 $Stabilize     = 30    # seconds
 $BaseDir       = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -221,20 +222,24 @@ function Complete-Run {
 
 try {
     Write-Log ("Launcher iniciado. PID {0}. Modo {1}. Modelo {2}. Puerta de RAM {3} GB. Run {4}." -f $PID, $Mode, $Model, $MinAvailGB, $RunId)
-    if ($ExploratoryGate -and $Mode -ne 'smoke') {
-        Set-Result 'ERROR' '-ExploratoryGate solo es valido con -Mode smoke. No se hizo nada.'
+    if ($ExploratoryGate -and $Mode -notin @('smoke', 'cut')) {
+        Set-Result 'ERROR' '-ExploratoryGate solo es valido con -Mode smoke o cut. No se hizo nada.'
         Stop-Run
     }
     if ($ExploratoryGate -and $AllowNumParallel) {
         Set-Result 'ERROR' '-ExploratoryGate no se combina con -AllowNumParallel. No se hizo nada.'
         Stop-Run
     }
-    if ($ExploratoryGate -and $ProbeIndex -ne 0 -and $ProbeIndex -ne 1) {
-        Set-Result 'ERROR' '-ExploratoryGate solo admite -ProbeIndex 0 o 1. No se hizo nada.'
+    if ($ExploratoryGate -and $Mode -eq 'smoke' -and $ProbeIndex -ne 0 -and $ProbeIndex -ne 1) {
+        Set-Result 'ERROR' '-ExploratoryGate en smoke solo admite -ProbeIndex 0 o 1. No se hizo nada.'
+        Stop-Run
+    }
+    if ($ExploratoryGate -and $Mode -eq 'cut' -and $ProbeIndex -ne 0 -and $ProbeIndex -ne 2) {
+        Set-Result 'ERROR' '-ExploratoryGate en cut solo admite -ProbeIndex 0 o 2. No se hizo nada.'
         Stop-Run
     }
     if ($ExploratoryGate) {
-        Write-Log 'SMOKE EXPLORATORIO: puerta excepcional de 2.7 GB (autorizada por el director). No es la evaluacion oficial NFR-6.'
+        Write-Log ("{0} EXPLORATORIO: puerta excepcional de 2.7 GB (autorizada por el director). No es la evaluacion oficial NFR-6." -f $Mode.ToUpper())
     }
     if (-not (Test-Path $Py)) { Set-Result 'ERROR' "No se encuentra Python del backend en $Py"; Stop-Run }
     Set-Location $BaseDir

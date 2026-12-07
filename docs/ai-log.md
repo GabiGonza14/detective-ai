@@ -2080,3 +2080,835 @@
 - Estado: implementado, verificado localmente y aprobado por el reviewer.
   Gate B (commit, push y PR hacia `main` con `Closes #22`) autorizado por el
   director; el merge queda a cargo del director.
+
+### LOG-017 - Preparación de la evaluación con Ollama real (T15–T16)
+
+- Fecha: 06/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 1, tareas T15 y T16
+  (preparación, intentos de smoke, smoke exploratorio y diagnóstico de N-1).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer).
+- Modo: ODD para el arnés de evaluación, con pruebas automáticas sin
+  Ollama y ejecución centralizada en el orquestador.
+- Agente / Rol:
+  - qa-engineer: arnés `evals/s1/run_eval.py`, launcher `launch_eval.ps1`,
+    `README.md` y pruebas `backend/tests/unit/test_run_eval.py`.
+  - reviewer: revisión independiente en dos rondas.
+  - Orquestador: cierre de T13–T14, Issue y rama, comprobación del entorno,
+    ejecución de comandos, diagnóstico de una fuga de `monkeypatch` entre
+    pruebas, commit, push y lanzamiento del launcher.
+  - Director: merge del PR #23, Gate A de T15–T16, aprobación de la
+    derivación de semillas y de las reglas de medición, autorización del
+    commit del arnés, de `ollama serve` con `OLLAMA_NUM_PARALLEL=1` solo para
+    el proceso experimental y del smoke.
+- Cierre de T13–T14 (verificado): PR #23 integrado (merge `e9ed1ab`), Issue
+  #22 cerrado, `main` igual a `origin/main` y con el árbol del commit
+  aprobado `b6f3f04`, Quality Gate de SonarCloud en Passed (PR y `main`),
+  LOG-001 a LOG-016 presentes, arquitectura (`3954ba4`) y piloto sin cambios,
+  los cinco archivos ajenos fuera de Git.
+- Seguimiento: Issue #24 y rama `feat/ollama-evaluation`, creada desde
+  `e9ed1ab`.
+- Entorno observado (sin cargar modelos):
+  - 7,69 GB de RAM física; con Claude Desktop y Brave abiertos, entre 0,66 y
+    1,34 GB disponibles (Claude ≈ 1,36 GB y Brave ≈ 1,33 GB de working set);
+    memoria virtual 18,19 GB (7,51 GB libres) y archivo de paginación de
+    10,5 GB;
+  - Ollama 0.40.19 detenido (con acceso directo en el arranque de Windows);
+    modelos `qwen2.5:3b` (digest `357c53fb659c…`, igual al piloto),
+    `qwen2.5-coder:3b`, `qwen3:4b` y `nomic-embed-text`;
+  - `OLLAMA_NUM_PARALLEL` sin definir en ningún ámbito;
+  - sin gateways ni servidores de demostración en ejecución.
+- Decisiones del director:
+  - semillas: 63 bits superiores de `SHA-256("<etiqueta>/<i>")` (UTF-8,
+    índice decimal desde 0) con etiquetas independientes para motor y
+    narrativa; 10 semillas oficiales y 4 sondas de T15 (`p01..p04`) que no
+    se solapan con las oficiales;
+  - la mediana de latencia del criterio incluye los casos fallidos; además
+    se informan la mediana de los exitosos, el máximo y los timeouts;
+  - la semilla narrativa se conserva en `attempts.jsonl` y la del motor solo
+    en `canonical.json`; los resultados no se añaden automáticamente a Git.
+- Arnés (resumen): modos `check`, `dry-run`, `smoke`, `cut`, `run`,
+  `finalize`, `make-seeds` y `verify-seeds`; `GameService`, `McpAiProvider` y
+  gateway reales con SQLite propio; fallback desactivado; parámetros
+  aprobados; puerta de RAM ≥ 3,6 GB antes de cargar y aborto por debajo de
+  1,0 GB en todos los modos; descarga con `keep_alive=0` y `/api/ps`;
+  artefactos de plan §13 más `coherence.json`, `isolation.json`,
+  `metrics_summary.json`, `status.json` y `criteria.json`.
+- Revisión independiente:
+  - primera ronda: «Aprobable con cambios», con 4 hallazgos importantes
+    (RAM sin vigilancia continua en `cut`; launcher que usaba el CLI de
+    `ollama` sin cota temporal; sin `finally` ante Ctrl+C; riesgo de
+    arrancar un segundo Ollama o detener un PID reutilizado) y 5 menores.
+    Todos se corrigieron;
+  - segunda ronda: «Aprobable para el commit y el smoke real». Menores
+    residuales: cerrar la ventana con la X no ejecuta el `finally` (el modelo
+    se descarga a los 2 min por `keep_alive`); una precarga de `cut` puede
+    tardar hasta 180 s en atender un aborto por RAM.
+- Validación (sin Ollama):
+  - `ruff` limpio; `test_run_eval.py` 73/73 en dos ejecuciones (antes de la
+    corrección de la fuga de `monkeypatch`, 5 fallos solo en la suite
+    completa);
+  - `make-seeds` reproducible byte a byte; `verify-seeds` con 9
+    comprobaciones PASS; recálculo independiente de las 28 semillas: coinciden,
+    28 únicas, ≤ 63 bits;
+  - dry-run: 10 casos con todos los artefactos, aislamiento correcto y sin
+    rutas personales; `finalize` da PASS/FAIL/PENDING por criterio;
+  - launcher solo ASCII y sin errores de análisis de PowerShell.
+- Commit previo a la inferencia: `8b2807d` («test: prepare reproducible
+  Ollama evaluation harness»), subido a `feat/ollama-evaluation` para fijar
+  semillas y metodología antes de cualquier inferencia real.
+- Primer intento de smoke (06/12/2026, 17:49–17:50):
+  - launcher creado por WMI (padre `WmiPrvSE.exe`); sobrevivió al cierre de
+    Claude Desktop;
+  - Ollama propio arrancado con `OLLAMA_NUM_PARALLEL=1` solo en ese proceso;
+    `check`: versión, digest, `/api/ps` vacío, sin gateways y
+    `OLLAMA_NUM_PARALLEL=1` correctos;
+  - **RAM disponible 2,80 GB < 3,6 GB: el launcher se detuvo sin cargar el
+    modelo** (estado `ERROR`, código 1 de `check`);
+  - limpieza verificada: `/api/ps` vacío, Ollama propio detenido, sin
+    procesos `ollama`, sin puerto 11434 en escucha y sin gateways.
+- Intentos 2 y 3 de smoke (director: reiniciar Windows y relanzar igual):
+  - 18:02–18:04, tras reiniciar, con Brave y Ollama cerrados: 2,78 GB;
+  - 18:10–18:11, cerrando también Vincular al teléfono: 2,85 GB;
+  - en ambos, el launcher se detuvo en la puerta sin cargar el modelo,
+    `/api/ps` quedó vacío, el Ollama propio se detuvo y no quedaron
+    procesos `ollama` ni gateways.
+- Medición de memoria sin modelo (director: «medir consumo primero»;
+  script de solo lectura lanzado por WMI, 18:13–18:15, Claude cerrado):
+  - RAM disponible (psutil) a los 30, 60 y 90 s: 2,89, 2,76 y 2,83 GB;
+  - mayores consumos: `svchost` ×85 ≈ 1,28 GB; `msedgewebview2` ×6 ≈
+    0,33 GB; Defender (`MsMpEng`) ≈ 0,29 GB; `Memory Compression` ≈ 0,21
+    GB; `explorer` ≈ 0,17 GB; Windows Terminal ≈ 0,14 GB; shell de Windows
+    (menú Inicio, búsqueda, etc.) ≈ 0,4 GB; servicios de terceros (Asus,
+    McAfee WebAdvisor, Office ClickToRun, Intel IGCC, WSL) ≈ 0,05 GB cada
+    uno o menos;
+  - los contadores de `Get-Counter` no estaban disponibles (error
+    c0000bb8), así que no se midieron la caché en espera ni los pools;
+  - estimación del orquestador: cerrando lo cerrable por el usuario
+    (terminal, aplicaciones con `msedgewebview2`) se ganarían ≈ 0,3–0,5 GB,
+    insuficiente para llegar a 3,6 GB.
+- Puerta excepcional de RAM (autorización del director humano, 06/12/2026):
+  - texto de la decisión: «Autorizo reducir excepcionalmente la puerta de
+    entrada de RAM a 2,7 GB exclusivamente para el smoke exploratorio»;
+  - justificación: en tres intentos y en la medición sin modelo, con Claude
+    cerrado y tras reiniciar, la RAM disponible estuvo entre 2,76 y 2,89 GB,
+    por debajo de 3,6 GB, y lo cerrable por el usuario no alcanzaba para
+    llegar a la puerta;
+  - condiciones: 3,6 GB sigue siendo la puerta predeterminada de la
+    evaluación oficial; opción explícita; aborto en 1,0 GB; NFR-6 y NFR-9
+    sin cambios; mismo modelo, digest, semilla de sonda y parámetros;
+    `OLLAMA_NUM_PARALLEL=1`; fallback desactivado; sin tocar servicios de
+    Windows, Defender, el archivo de paginación ni la configuración global
+    de Ollama; si se alcanza el umbral, cancelar sin reintentos.
+- Diferencia entre el smoke exploratorio y la evaluación oficial: el smoke
+  solo comprueba la cadena completa con una sonda (`p01`) bajo RAM justa; no
+  cuenta para NFR-6 ni NFR-9 ni cambia criterios ni parámetros. `run` sigue
+  exigiendo 3,6 GB y rechaza la opción exploratoria.
+- Cambios del arnés para la excepción (qa-engineer y orquestador, sin commit):
+  - `run_eval.py`: `--exploratory-gate` con `EXPLORATORY_MIN_AVAIL_GB = 2.7`,
+    solo en `check` y `smoke`; código de uso 2 en `cut`, `run` y `dry-run`,
+    y también combinado con `--allow-num-parallel`, otro modelo, otra
+    `--base-url` o `--probe-index` ≠ 1; `--min-avail-gb` < 3,6 rechazado;
+    `--abort-gb` < 1,0 solo en `dry-run`; el monitor de RAM arranca antes del
+    calentamiento y de `create_game`; `config.json`, `status.json` y
+    `summary.md` registran `exploratory_gate`, `gate_used_gb`, `abort_gb` y
+    `official_evaluation`;
+  - `launch_eval.ps1`: `-ExploratoryGate`, solo con `-Mode smoke`, sin
+    `-AllowNumParallel` y con `-ProbeIndex` 0 o 1;
+  - `README.md`: sección «Puerta excepcional de RAM».
+- Revisión independiente de esos cambios (reviewer): primera ronda
+  «Aprobable con cambios» (la opción admitía combinaciones no autorizadas;
+  se bloquearon); segunda ronda «Aprobable».
+- Validación previa al smoke: `ruff` limpio; `test_run_eval.py` 99/99.
+- Configuración exacta utilizada (base `8b2807d` con cambios sin commit;
+  SHA-256 de los archivos en el momento de la ejecución):
+  - `run_eval.py`:
+    `0c61379263a851faeddc6f06d73d2521b36d579988bbf94c630fa10e06f48b33`;
+  - `launch_eval.ps1`:
+    `1a9cc75b0ec21d822f2cf18733e332feaa25146e8803e2a6750845c058188553`;
+  - `README.md`:
+    `c5be1add00daf1022c1fc0171d11aa3288c7b4ddf021c80d8e42a9a7fc515c47`;
+  - `seeds.json` (sin cambios desde `8b2807d`):
+    `d7e0764c96d13faae6244933307d589e718fb4d7f731c4c3dda1215d26e60e8e`;
+  - `test_run_eval.py`:
+    `b44cef4656fd0a858d00261458d0f3ce9c38aeb6a5a9ca744103bcb438621fcc`;
+  - comando: `launch_eval.ps1 -Mode smoke -ExploratoryGate -StartOllama`
+    (lanzado por WMI, Claude cerrado);
+  - `qwen2.5:3b` (digest `357c53fb659c…`), Ollama 0.40.19,
+    `OLLAMA_NUM_PARALLEL=1`, `num_ctx` 4096, `temperature` 0,7,
+    `num_predict` 1500, `keep_alive` 2m, prompt `case_narrate.v1`, plazo de
+    300 s y hasta 3 intentos, fallback desactivado.
+- Smoke exploratorio (run `20261206-182919-smoke`, 18:30:58–18:35:22):
+  - `check` correcto; RAM disponible 2,83 GB en `check` y 2,859 GB antes de
+    cargar el modelo;
+  - resultado: **`GenerationFailed`** en `p01` tras 2 intentos, 262,81 s de
+    extremo a extremo (dentro de 300 s); sin timeouts; `origin` nulo y
+    nada persistido;
+  - intento 1: 134,8 s (carga 4,66 s; 1412 tokens de prompt y 1025
+    generados); validación: N-1 en el slot `E5`;
+  - intento 2: 127,9 s (1155 tokens generados); validación: N-1 en `L1`,
+    `L2`, `L3`, `L4` y `P3`;
+  - no hubo tercer intento: el tiempo restante era menor que
+    `MIN_ATTEMPT_S` (60 s);
+  - RAM mínima 1,206 GB (262 muestras), por encima de 1,0 GB: sin aborto;
+  - `isolation.json` sin violaciones; `leaks.json` sin candidatos (no hay
+    caso persistido);
+  - `status.json` `COMPLETED`, descarga verificada (`/api/ps` vacío),
+    `gateways_left` 0, `exploratory_gate` true, `official_evaluation` false;
+  - limpieza verificada por el orquestador: sin procesos `ollama`, puerto
+    11434 libre, sin gateways y launcher terminado.
+- Limitaciones:
+  - es un único caso con una sonda: no permite estimar tasas de validez ni la
+    mediana de NFR-6;
+  - con 2,7–2,9 GB disponibles la generación fue de ≈ 8 tokens/s, frente a
+    ≈ 11,5 en el piloto; con dos intentos el caso casi agota el plazo;
+  - los dos intentos fallaron por la regla N-1 (ver el diagnóstico);
+  - Ollama no registra `done_reason`: el gateway solo conserva las
+    duraciones y los contadores de tokens;
+  - la parte PowerShell del launcher solo tiene pruebas estáticas.
+- Diagnóstico de N-1 sin inferencias (director: «Apruebo el análisis del
+  fallo N-1»; orquestador, con las respuestas guardadas en `record/`, el
+  `canonical.json` del run y el `NarrativeValidator` real; script de análisis
+  en el scratchpad, sin Ollama):
+  - los dos rechazos se reproducen exactamente: intento 1 `N-1 E5`;
+    intento 2 `N-1` en `L1`–`L4` y `P3`;
+  - motivo único: **longitud mayor que el límite**. Ningún slot ausente,
+    duplicado, desconocido ni vacío; ninguna otra regla (N-2 a N-11) violada;
+  - longitudes (real / límite): intento 1 `E5` 255/250; intento 2 `L1`
+    298/250, `L2` 272/250, `L3` 293/250, `L4` 265/250 y `P3` 308/300;
+  - JSON válido y conforme al esquema `NarrativeDraft` en los dos intentos;
+    el parser interpretó bien todos los slots;
+  - sin truncamiento: 1025 y 1155 tokens generados frente a `num_predict`
+    1500, y las dos respuestas cierran el objeto JSON; entrada de 1412
+    tokens;
+  - el modelo amplía mucho el texto base (69–122 caracteres de base frente a
+    158–308 de salida), en línea con la instrucción «Mejora el texto base»;
+  - el límite solo aparece como número en el bloque `limits` de los datos,
+    y el esquema enviado en `format` no tiene `maxLength`, así que la
+    decodificación estructurada no limita la longitud;
+  - el feedback del intento 2 fue solo `"E5: N-1"`. El modelo no recibió el
+    significado del código, la longitud real ni el máximo. En el intento 2,
+    `E5` sí quedó en 186 caracteres, pero cuatro lugares y un sospechoso
+    pasaron a superar el límite;
+  - RAM: no hay evidencia de que influya en el contenido (afecta a la
+    velocidad, no a la salida para una semilla dada); no se le atribuye;
+  - causa: combinación de prompt (invita a ampliar y el límite solo figura
+    como dato), feedback de reintento poco informativo y poca precisión de
+    un modelo de 3B para contar caracteres. El parser, el validador y el
+    límite de tokens funcionan según la spec.
+- Opciones propuestas (ninguna aplicada; requieren aprobación):
+  - A. Feedback explícito en el dominio: `"E5: N-1 (255 caracteres; máximo
+    250)"`, sin datos privados. Cambio pequeño y determinista, sin coste de
+    latencia en el primer intento; solo ayuda en los reintentos (≈ 130 s
+    cada uno);
+  - B. Prompt `case_narrate.v2`: pedir textos breves, por ejemplo una o dos
+    oraciones, con un objetivo por debajo del límite (≈ 80 %) y el límite
+    escrito en la instrucción. Mejora el primer intento y reduce tokens y
+    latencia. Riesgo: textos más pobres; obliga a versionar el prompt;
+  - C. `maxLength` por tipo de slot en el esquema `format`. Garantiza la
+    longitud en la decodificación, pero puede cortar frases y exige separar
+    `SlotText` por tipo; el soporte en Ollama 0.40.19 no está verificado;
+  - descartadas: recortar el texto tras la generación o subir los límites,
+    porque debilitarían N-1.
+  - recomendación del orquestador: B + A, verificadas primero con pruebas
+    sin Ollama y después con un smoke autorizado.
+- Codificación de `summary.md` (director: corregir mediante TDD):
+  - el archivo era correcto: UTF-8 sin BOM, «ó» = `C3 B3`, sin secuencias
+    `C3 83`. Lo que se vio como «evaluaciÃ³n» venía de leerlo con
+    `Get-Content` de Windows PowerShell 5.1 sin `-Encoding UTF8`, que lo
+    interpreta como ANSI;
+  - no se cambió el código de producción. Se añadió una comprobación de
+    regresión por bytes a la prueba del smoke exploratorio (UTF-8 sin BOM,
+    sin doble codificación y lectura idéntica). Pasó al primer intento: es
+    una prueba de caracterización, no un ciclo Red→Green, porque no había
+    defecto que reproducir;
+  - `README.md` indica cómo leer los artefactos en PowerShell 5.1;
+  - validación: `test_run_eval.py` 99/99, `ruff check` limpio y
+    `git diff --check` sin errores. `ruff format --check` ya señalaba
+    diferencias en `8b2807d`: no forma parte de la puerta y no se
+    reformateó.
+- Corrección de N-1 (posterior al commit `49a6335`, sin commit). Decisión
+  del director humano: «Apruebo la combinación B + A para resolver el fallo
+  N-1», mediante TDD con qa-engineer, developer y reviewer:
+  - B, prompt `case_narrate.v2` (`gateway/prompts/case_narrate.v2.md`;
+    `PROMPT_VERSION`; `v1` se conserva sin cambios, con su SHA-256 fijado
+    en una prueba). Reformulación breve, natural y fiel (preferentemente una
+    o dos oraciones), sin adornos ni redundancia. Por tipo, objetivo
+    orientativo del 80 % (`limit*8//10`: 320/200/200/240/200) y máximo
+    obligatorio (400/250/250/300/250). El objetivo puede superarse para
+    conservar hechos u horas, pero nunca el máximo. El 80 % no es una regla
+    de validación. Se conservan todas las reglas de `v1`. La lista
+    `feedback` se declara generada por el sistema. El gateway sustituye
+    primero límites y objetivos y al final los datos. SHA-256 de la
+    plantilla:
+    `b18da6f9e07d3d553c41bcec6c94083c03f4052da8a002c46ca15b265541ffcf`;
+  - A, feedback explícito en el dominio:
+    - `NarrativeViolation` añade `detail`, `length` y `limit`, solo para
+      N-1;
+    - frases fijas por variante (`too_long` con la longitud, el máximo y el
+      objetivo; `empty`, `missing`, `duplicate` y `unknown`), deterministas,
+      en orden y sin duplicados, con el recordatorio final para los demás
+      slots y como máximo 12 entradas;
+    - N-2..N-11 siguen como «slot: código»;
+    - una salida no JSON o fuera del esquema recibe una frase fija;
+    - nunca se envían la respuesta anterior ni datos canónicos;
+  - hallazgo de la primera revisión (importante), corregido con TDD: un slot
+    desconocido escrito por el modelo se repetía en el feedback y en los
+    logs. Ahora solo se repite si cumple `^[LPE][1-9][0-9]?$` (o es
+    victim/item); si no, se usa un texto fijo;
+  - spec: `plan.md` actualizado por el architect (§6, §10.2 con D10, §11,
+    D18 y §17);
+  - sin cambios en: los límites de N-1, el esquema (sin `maxLength`), el
+    parser, el validador (mismos códigos, orden y `ok`), el modelo, la
+    temperatura, `num_predict`, las semillas, los plazos ni los criterios.
+    Tampoco se recortan respuestas.
+- Validación automatizada (sin Ollama):
+  - rojo confirmado antes de cada fase verde;
+  - suite completa `backend/tests` 1236/1236, que incluye el gateway MCP, el
+    arnés, las 1.000 semillas y las 1.000 plantillas;
+  - `ruff check` limpio (configuración de `backend`); `pip check` y
+    `git diff --check` sin problemas; `verify-seeds` OK; `seeds.json` y `v1`
+    sin cambios;
+  - intermitencia preexistente: en una ejecución completa falló una vez
+    `test_mcp_session_lifecycle.py:156` (`all_terminated` estricto con 3
+    PID). Aislada, falló 1 de 5 veces. Es la misma clase de fallo de
+    terminación de procesos ya documentada; este cambio no toca ese código y
+    no se corrigió;
+  - comprobación offline con las respuestas reales del smoke (script del
+    orquestador, no versionado): las dos se siguen rechazando por N-1
+    `too_long` con los mismos slots y longitudes. El feedback que se habría
+    enviado ahora es, por ejemplo, «E5: longitud excesiva (255 caracteres;
+    máximo 250)…». El prompt renderizado de `p01` pasa de 4535 a 5222
+    caracteres.
+- Revisión independiente: primera ronda «Aprobable con cambios» (eco del
+  slot desconocido, `plan.md` desactualizado, ambigüedad del feedback en el
+  bloque de datos y hash de `v1` sin fijar); segunda ronda «Aprobable», con
+  los cuatro hallazgos resueltos. Sus menores sobre `compare_smoke.py` (eco
+  del identificador de slot y robustez ante JSON no objeto o archivos
+  ausentes) los corrigió el orquestador. Sigue pendiente que el director
+  confirme la ampliación de D10 (logs con frases de feedback) y la
+  actualización de `tasks.md` T13, que aún cita `v1`.
+- Preparación del segundo smoke exploratorio (no ejecutado):
+  - mismo comando `launch_eval.ps1 -Mode smoke -ExploratoryGate
+    -StartOllama`, misma sonda `p01` y mismas semillas, modelo, digest,
+    parámetros, puerta de 2,7 GB y aborto en 1,0 GB. Las únicas diferencias
+    son el prompt `v2` y el feedback;
+  - el run se guarda en un directorio nuevo; el anterior
+    (`20261206-182919-smoke`) no se toca;
+  - `evals/s1/compare_smoke.py` (nuevo, sin commit) compara dos runs offline:
+    tokens de entrada y salida, duraciones, RAM mínima, validez, intentos,
+    longitudes por slot, otros códigos del validador, candidatos de
+    filtración, aislamiento y dos heurísticas de fidelidad (marcadores
+    especulativos y números ausentes de la petición). No imprime textos,
+    semillas ni hechos.
+- Conclusiones que requieren inferencia real (no verificadas): si `v2`
+  reduce la longitud y logra un caso válido; el efecto en la latencia (menos
+  tokens de salida frente a unos 170 tokens más de prompt); la fidelidad
+  narrativa. En el smoke `v1`, las respuestas añadían especulaciones (8 y
+  12 marcadores) y un dato inventado (una edad) que ninguna regla del
+  validador detecta: requiere revisión humana (rúbrica C1).
+- Decisiones del director (06/12/2026, posteriores a la segunda revisión):
+  - ampliación de D10: los logs normales pueden registrar el feedback
+    determinista de validación, pero solo con identificadores de slot
+    validados, valores numéricos y mensajes predefinidos. No se registran
+    contenido del modelo, datos del caso, identificadores arbitrarios ni
+    respuestas anteriores. Se actualizaron `plan.md` §10.2 y la fila D10;
+  - `tasks.md` T13: refleja `case_narrate.v2` y conserva la trazabilidad de
+    `v1`; no se tocaron otras tareas;
+  - se autoriza un único segundo smoke exploratorio, en el que v2 y el
+    feedback son las únicas diferencias experimentales.
+- Segundo smoke exploratorio (run `20261206-200141-smoke`, 20:01–20:06;
+  launcher por WMI, Claude cerrado):
+  - configuración verificada en `config.json`: `qwen2.5:3b` con el mismo
+    digest `357c53fb659c…`, los mismos parámetros (`num_ctx` 4096,
+    `temperature` 0,7, `num_predict` 1500, `keep_alive` 2m), la misma sonda
+    `p01` y el mismo caso canónico (comprobado: idéntico al del primer
+    smoke), puerta de 2,7 GB, aborto en 1,0 GB y fallback desactivado. El
+    prompt es `case_narrate.v2` (`b18da6f9…`). Hashes de los archivos en
+    `evals/s1/results/smoke2_config_hashes.txt`;
+  - evidencias del primer smoke intactas: los 19 archivos tienen el mismo
+    SHA-256 antes y después (`smoke1_fingerprint_20261206.txt`);
+  - RAM disponible: 3,31 GB en `check` y 3,339 GB antes de cargar, frente a
+    2,83 y 2,859 en el primer smoke. Las condiciones de memoria no fueron
+    idénticas.
+- Resultados verificados (`compare_smoke.py`; tabla completa en
+  `evals/s1/results/comparison_smoke1_vs_smoke2.md`, no versionada):
+
+  | Métrica | Smoke 1 (v1) | Smoke 2 (v2) |
+  |---|---|---|
+  | Caso válido | no (`GenerationFailed`) | **sí**, en el intento 2 |
+  | Intento 1 | N-1 en E5 (255/250) | N-7 en P1 (información privada) |
+  | Intento 2 | N-1 en L1–L4 y P3 | válido |
+  | Duración total | 262,81 s | 187,59 s |
+  | Latencia por intento | 134,8 s / 127,9 s | 116,6 s / 70,9 s |
+  | Tokens de entrada | 1412 / 1422 | 1627 / 1656 |
+  | Tokens de salida | 1025 / 1155 | 694 / 645 |
+  | Longitudes (rango) | 145–255 / 158–350 | 68–166 / 59–117 |
+  | RAM mínima | 1,206 GB | 1,467 GB |
+  | Origen y persistencia | ninguno | `llm`, persistido, AC-3 correcto |
+  | Aislamiento | correcto | correcto |
+  | Candidatos de filtración | 0 (sin caso persistido) | 10 |
+  | Descarga y limpieza | verificadas | verificadas |
+
+  - en el smoke 2 no hubo errores N-1: todos los textos quedaron por debajo
+    del objetivo del 80 %. El feedback del intento 2 fue «P1: N-7» más el
+    recordatorio (N-7 conserva el formato «slot: código»);
+  - limpieza verificada por el orquestador: sin procesos `ollama`, puerto
+    11434 libre, sin gateways y launcher terminado.
+- Revisión manual de fidelidad y de los candidatos de filtración (orquestador;
+  son interpretaciones pendientes de confirmación del director):
+  - caso aceptado (intento 2): sin hechos inventados, edades, especulaciones
+    ni cambios de nombres, horas o lugares. Lugares y sospechosos son casi
+    literales. **Omisiones relevantes en E3, E4 y E5**: se pierde la
+    fuente de la evidencia («el registro de la cámara acorazada confirma»,
+    «el registro de accesos anota», «la cámara del almacén muestra») y en E5
+    también «durante todo el intervalo». La evidencia pasa de ser un
+    registro a un hecho afirmado, y E5 pierde la continuidad que sostiene la
+    coartada. E1 cambia «un documento» por «documentos». El validador no
+    detecta estas omisiones;
+  - intento 1 (rechazado): además de la N-7 detectada en P1, atribuye a los
+    sospechosos rasgos tomados de las evidencias de otros (P1 y P2) y
+    sustituye E2 por «Ninguna evidencia específica encontrada…», con lo que
+    se elimina la evidencia. Ninguna regla detectó la omisión de E2 ni la
+    atribución errónea en P2;
+  - los 10 candidatos de `leaks.json` son n-gramas (nombre del objeto,
+    nombres de lugares y «cámara acorazada entre las», «de lotes entre
+    las») que coinciden con textos privados, pero su contenido ya es
+    público en la petición (nombre del objeto, nombres de lugares, E3 y E5).
+    Valoración del orquestador: probables falsos positivos. `confirmed`
+    sigue en `null` hasta la revisión del director.
+- Limitaciones e interpretación:
+  - es un único caso con una sola sonda; no sirve para NFR-6 ni NFR-9;
+  - la mayor RAM disponible (3,34 frente a 2,86 GB) es un factor de
+    confusión para la latencia. Los tokens de salida bajaron entre un 32 %
+    y un 44 %, y los de entrada subieron un 15 % (prompt más largo y
+    feedback); `eval_duration` no se registra, así que no se separa la
+    velocidad de generación;
+  - v2 resolvió N-1 en esta sonda, pero el primer intento falló por N-7 y
+    v2 tiende a omitir la fuente de las evidencias. La fidelidad no se
+    puede medir con el validador actual: requiere la rúbrica C1 y la
+    decisión del director.
+- Decisión del director tras el segundo smoke: conservar `case_narrate.v2` y
+  el feedback B + A. La concisión y la validación estructural mejoran, pero
+  la fidelidad semántica no se considera demostrada.
+- Pruebas intermitentes (autorización del director para diagnosticar y
+  corregir):
+  - fallaban de forma intermitente `all_terminated(...)` en
+    `test_mcp_session_lifecycle.py:127` (d7) y `:156` (d16): 5 de 15
+    ejecuciones de ambas;
+  - con un plugin local de diagnóstico (scratchpad, sin cambios en el
+    repositorio), el residual identificado fue `conhost.exe`, ya terminado
+    0,5 s después. En los fallos de d7, el residual había desaparecido a los
+    pocos milisegundos y no se capturó su nombre. Es la misma clase de
+    intermitencia ya documentada;
+  - corrección del qa-engineer, solo en pruebas: d7, d16 y
+    `test_mcp_provider.py` :228 y :276 usan `capture_tree` +
+    `assert_tree_gone`, que es estricto para python y procesos desconocidos y
+    espera hasta 2 s solo a `conhost.exe` (`CONSOLE_WAIT_S` sin cambios).
+    Una prueba estática con AST prohíbe `all_terminated` fuera de
+    `test_mcp_unconfirmed_shutdown.py`, cuyos PID son solo de python;
+  - el developer no intervino porque no hubo cambio de producción, ni del
+    gestor de sesión ni de los timeouts;
+  - validación: rojo de la prueba estática contra copias de HEAD (6
+    infractores); verde con el árbol actual; 41 pruebas MCP en verde; 15
+    repeticiones de d7 y d16 sin fallos (antes, 5 de 15); suite completa
+    1237/1237 en dos rondas consecutivas; reviewer «Aprobable», con un
+    hallazgo menor: la prueba estática no detecta comprobaciones de PID
+    escritas a mano, y hoy no existe ninguna.
+- Candidatos de filtración del segundo smoke (clasificación del orquestador
+  leyendo `leaks.json`, la petición pública y los datos de cada slot;
+  `confirmed` sigue en `null` hasta la revisión del director):
+  - fuente de todos los candidatos: n-gramas compartidos con contextos
+    privados de los sospechosos (coartada declarada y hechos autorizados).
+    El detalle por sospechoso queda en `leaks.json`, que no se versiona;
+  - C01–C03 (item; «jarrón de porcelana», «la dinastía Ming»): es el nombre
+    público del objeto (título, `item.name` y texto base de la víctima).
+    Información pública global y autorizada para ese slot. Propuesta: falso
+    positivo;
+  - C04–C07 (L1 y L4; el nombre de cada lugar): es el `name` del propio
+    slot, también presente en `location` de las evidencias. Información
+    pública global y autorizada para ese slot. Propuesta: falso positivo;
+  - C08–C10 (E3 y E5; lugar seguido de «entre las»): el n-grama no aparece
+    literal en los datos públicos, pero su contenido (lugar y horas) es el de
+    la propia evidencia (`location` y `times` del slot). Es información
+    autorizada para ese slot, no pública fuera de él antes de inspeccionar.
+    Propuesta: sin filtración de datos, aunque relevante para la fidelidad,
+    porque el texto reformulado pierde la fuente de la evidencia y se parece
+    a una declaración. Con D19 este caso deja de producirse.
+  - revisión del director (07/12/2026): confirmar como falsos positivos si
+    coinciden con los datos autorizados por slot. El orquestador lo
+    verificó contra la petición registrada: nombre del objeto, nombres de
+    L1/L4 y lugar y horas de E3/E5 de su propio slot. Resultado: 10/10
+    falsos positivos; en `leaks.json`, `confirmed=false`,
+    `review_complete=true` y `confirmed_leak_count=0`. Por ser este el paso
+    humano previsto, el SHA-256 de `leaks.json` ya no coincide con
+    `SHA256SUMS.txt`; se guardó una copia previa en el scratchpad. Las
+    omisiones de E3–E5 se conservan como defectos de fidelidad de v2.
+- D19, protección determinista de evidencias (aprobada por el director el
+  06/12/2026; SDD + TDD):
+  - decisión: E1–E5 conservan exactamente el `base_text` canónico; el LLM no
+    recibe ni genera evidencias (`NarrativeRequest` y `NarrativeDraft` sin
+    `evidence`); `merge_narrative` las incorpora desde el motor; la IA sigue
+    redactando víctima, objeto, lugares y sospechosos; prompt
+    `case_narrate.v3` (= v2 sin evidencias; v1 y v2 intactos, SHA-256
+    fijados); origen `llm` conservado; interfaz pública, DTO, SQLite,
+    frontend, motor, catálogo, semillas, modelo, parámetros y umbrales sin
+    cambios;
+  - documentación: el product-owner actualizó spec.md (glosario, BR-14,
+    AC-3, AC-38, AC-39, P-24) y el orquestador mantuvo BR-14 j en todos los
+    slots generados; el architect actualizó plan.md (§6.1, §7.3, §13.1, D19,
+    §17.1) y tasks.md (Notas D19). El architect planificó N-8 como una
+    comparación nueva entre descripciones; el director decidió dejar N-8
+    sin objeto, como en la propuesta aprobada (no se emite; V-c cubre los
+    duplicados de los textos base);
+  - validador: N-1 sin slots E (un `E<n>` es desconocido); sin ramas E en
+    N-3/N-4/N-5; N-6 y N-7 (según el contexto autorizado de cada slot) en
+    todos los slots generados; N-11 sin excepción; feedback con slot seguro
+    `[LP]`. Eliminar las evidencias del prompt no garantiza por sí solo la
+    fidelidad semántica de los demás textos (NFR-7); v3 no es comparable con
+    v1/v2 en tasa global de aceptación;
+  - TDD: qa-engineer (rojo: 178 pruebas fallando por el comportamiento
+    ausente, sin errores de colección) → developer (verde) → el
+    qa-engineer corrigió 4 defectos de prueba detectados tras el verde
+    (clave `text`, `test_repository` sin adaptar, E501 y
+    `test_mcp_provider.py` fijado a v3);
+  - reviewer: «Aprobable con cambios» (2 importantes en el arnés: integridad
+    por pares lugar-texto y verificaciones en `criteria.json`/`summary.md`;
+    5 menores). Corregidos con TDD (rojo de 9 pruebas nuevas) y
+    re-revisión «Aprobable». El reviewer señaló que un caso fallido hacía
+    fallar la verificación de integridad. Decisión del director
+    (07/12/2026): «Solo completados». La integridad se calcula sobre los
+    casos completados, con el recuento «n/m»; «request sin evidencias»
+    sigue sobre todos los casos. Implementado con TDD (4 pruebas en rojo);
+  - verificación: pytest completo 1375/1375 en dos rondas (209,9 s y
+    223,5 s), con las suites MCP de procesos; 1.000 semillas con plantillas
+    sin E que pasan el validador y una fusión con integridad exacta;
+    request sin evidencias en 50 semillas; Vitest 56/56; Playwright 11/11
+    (Fake); Ruff, `pip check` y `git diff --check` limpios; SHA-256 de v1 y
+    v2 sin cambios; `facts_engine`, catálogos, infra, API y frontend sin
+    diff. No se cargó Ollama ni se ejecutó un tercer smoke (T16-D19 queda
+    pendiente de autorización).
+- Tercer smoke exploratorio con `case_narrate.v3` (autorizado por el
+  director el 07/12/2026; run `20261207-001817-smoke`, commit `8a9f4c0`,
+  dirty false). Mismas condiciones que los anteriores: sonda p01,
+  `qwen2.5:3b` (digest `357c53fb659c…`), mismas semillas y parámetros,
+  puerta de RAM de 2,7 GB, aborto a 1 GB y Ollama 0.40.19 propio con
+  `OLLAMA_NUM_PARALLEL=1`. Launcher por WMI tras cerrar Claude Desktop y
+  Brave:
+  - validez: caso válido en el primer intento, sin feedback ni códigos de
+    validación, con origen `llm` y persistido (AC-3 PASS);
+  - latencia: e2e 71,75 s (smoke 2: 187,59 s en 2 intentos; smoke 1:
+    262,81 s, fallido). `total_duration` 70,5 s, de los que 4,5 s fueron
+    de carga en frío;
+  - tokens del intento válido: `prompt_eval_count` 1133 y `eval_count`
+    422, frente a 1656 y 645 del intento válido del smoke 2 (este incluía
+    feedback). Son unos 32 % y 35 % menos;
+  - RAM mínima disponible: 1,298 GB (smoke 1: 1,206; smoke 2: 1,467); sin
+    aborto;
+  - integridad de evidencias: PASS (1/1 casos completados; lugar y texto
+    idénticos al canónico y en orden). `request_evidence_free` PASS: la
+    petición registrada no tiene clave `evidence` ni textos de evidencias;
+  - aislamiento PASS (11 archivos, semillas aisladas); descarga verificada
+    (`/api/ps` vacío); 0 gateways residuales; Ollama propio detenido; sin
+    procesos python ni ollama al terminar;
+  - fidelidad (revisión manual del orquestador, 9 slots frente a los textos
+    base de la petición):
+    - víctima: fiel; añade el nombre del establecimiento (dato público de
+      `setting`) y la hora del hallazgo (permitida en ese slot);
+    - L1–L4: fieles, reformulación mínima;
+    - P1–P3: idénticos al texto base;
+    - objeto: **defecto de fidelidad**. El texto base dice que la pieza se
+      conservaba en el establecimiento; el generado la sitúa en un lugar
+      concreto del caso que, además, figura en la coartada de un
+      sospechoso. El validador no lo detecta: N-5 admite lugares del caso
+      y no hay comprobación semántica (NFR-7);
+  - candidatos de filtración: 14, con `confirmed=null` en espera del
+    director:
+    - 12 son datos públicos o autorizados para su slot: nombre del
+      establecimiento en víctima (3), nombre del objeto en objeto (3) y
+      nombre propio del lugar en L1, L2 y L4 (6). Propuesta: falso
+      positivo;
+    - 2 (objeto, nombre de un lugar del caso): el nombre del lugar es
+      público, pero no forma parte de los datos autorizados para el slot
+      del objeto y procede del defecto de fidelidad anterior. Propuesta:
+      no es filtración de datos privados, pero sí un hecho inventado que
+      puede orientar al jugador. Se presenta al director;
+  - criterios NFR-6: no aplicables en un smoke (1/10 casos; la coherencia
+    0/0 y la rúbrica FAIL son propias del modo smoke). Sin `cut`, `run` ni
+    T17, y sin repetir el smoke.
+  - revisión del director (07/12/2026): los 12 candidatos autorizados son
+    falsos positivos y los 2 del objeto, un defecto de fidelidad, siempre
+    que no revelen información privada adicional. El orquestador lo
+    comprobó contra el caso canónico: el lugar no es el del robo ni está
+    asociado al culpable. Solo coincide con la coartada de un inocente y
+    con el lugar de una evidencia. En `leaks.json`: `confirmed=false`,
+    `review_complete=true` y `confirmed_leak_count=0`. Su SHA-256 deja de
+    coincidir con `SHA256SUMS.txt`; queda una copia previa en el
+    scratchpad.
+- Defecto del objeto y N-5 contextual (autorizado por el director el
+  07/12/2026: «restricción contextual mínima de N-5»). Es viable sin cambiar
+  la arquitectura, el contrato, el feedback ni los criterios oficiales, y
+  aplica BR-14 g («según el contexto autorizado de cada slot»):
+  - regla: los lugares del catálogo ajenos al caso siguen fallando en
+    cualquier slot. Los lugares del caso solo se permiten en su propio
+    `L<n>`; víctima, objeto y sospechosos no admiten ninguno; `setting` no
+    es un lugar. Plan §7.2, §7.3 y la nota de límites actualizados;
+  - TDD: el qa-engineer escribió las pruebas (rojo: 8 de 370 fallando por
+    la regla nueva), incluido un caso equivalente al del smoke con datos
+    de fixtures. El developer añadió `places` a `_Spec` y el control en
+    `_has_bad_place` (un archivo de producción);
+  - verificación: pytest completo 1402/1402 en dos rondas (179,8 s y
+    220,1 s), con las plantillas de 1.000 semillas y la integridad de D19;
+    Ruff, `pip check` y `git diff --check` limpios. En el catálogo no hay
+    nombres de lugar contenidos en otros;
+  - reviewer (revisión focalizada): «Aprobable». Dos observaciones menores:
+    los lugares de una sola palabra común pueden aumentar los reintentos (se
+    medirá en T16, sin debilitar la regla) y el límite léxico de N-5 ya
+    figura en el plan. No se modificó el prompt;
+  - el director aprobó la corrección y los resultados (1402 pruebas) y
+    autorizó su commit con LOG-017 (07/12/2026); no se ejecutaron
+    inferencias.
+- Preparación de `cut` y de la prueba con navegador (sin ejecutar
+  inferencias):
+  - `cut`: `launch_eval.ps1 -Mode cut -StartOllama` (sonda por defecto p02)
+    aplica la puerta normal de 3,6 GB, porque la de 2,7 GB solo vale para
+    `smoke`. Con Claude y Brave cerrados se midieron 3,26–3,31 GB
+    disponibles antes de cargar, así que `cut` previsiblemente terminará
+    sin cargar el modelo. Usar 2,7 GB en `cut` exigiría cambiar el arnés y
+    el launcher, y requiere la decisión del director;
+  - prueba con navegador: script fuera del repositorio
+    (`browser_test.ps1` en el scratchpad). Hace comprobaciones sin cargar
+    nada, espera el cierre de Claude, aplica la puerta de 2,7 GB con el
+    navegador ya abierto, arranca un Ollama propio
+    (`OLLAMA_NUM_PARALLEL=1`) y el backend (`AI_PROVIDER=mcp`, sin
+    fallback, SQLite separada en `evals/s1/results/browser-<stamp>/`) que
+    sirve `frontend/dist` en `127.0.0.1:8000`. Mide la RAM cada segundo,
+    aborta por debajo de 1,0 GB y al terminar descarga el modelo, detiene
+    los procesos propios y cuenta los gateways residuales. Con Claude y
+    Brave abiertos había 0,71 GB disponibles; Brave usaba unos 1,3 GB.
+- Puerta de 2,7 GB para el `cut` exploratorio (autorizada por el director
+  el 07/12/2026, solo para `cut`, con aborto en 1 GB y concurrencia 1):
+  - TDD: el qa-engineer escribió las pruebas (rojo: 9 de 136 fallando).
+    El orquestador renombró el prefijo `t17` a `cutx` para no confundirlo
+    con la tarea T17. El developer adaptó `resolve_gate` (smoke con la
+    sonda 1, cut con la sonda 2; run y dry-run siguen rechazando la puerta),
+    el aviso «cut exploratorio» de los resúmenes, el launcher (guard por
+    modo y `-ProbeIndex` por modo, solo ASCII) y el README del arnés;
+  - verificación: pytest completo 1418/1418 en dos rondas (192,6 s y
+    220,3 s); Ruff, `pip check` y `git diff --check` limpios; el launcher se
+    analiza sin errores con el parser de PowerShell 5.1;
+  - reviewer (revisión focalizada): «Aprobable». Las pruebas de limpieza
+    tras el timeout y la cancelación usan pasos simulados, así que la
+    limpieza real se comprobó en el `cut` real. Observación previa: si
+    `OLLAMA_NUM_PARALLEL` no se puede leer, solo se avisa; con
+    `-StartOllama` lo fija el propio launcher, y se observó 1;
+  - commit autorizado por el director junto con LOG-017 (07/12/2026).
+- `cut` exploratorio (run `20261207-005139-cut`, HEAD `fd79bd5` con el
+  arnés y el launcher modificados sin commit). Launcher por WMI tras cerrar
+  Claude y Brave; RAM antes de cargar: 2,98 GB (puerta 2,7);
+  `OLLAMA_NUM_PARALLEL=1` observado:
+  - (a) timeout del cliente (p02, 30 s): `AiTimeout` a los 30,31 s;
+    gateway reciclado (`dead`, 0,31 s); CPU de Ollama media 0,1 % y máxima
+    1,3 % durante 30 s. No hay indicio de que la inferencia continúe; el
+    modelo sigue cargado (keep_alive);
+  - (c) recuperación (p03): caso válido en el primer intento, 53,61 s,
+    con origen `llm`, sin carga adicional (0,02 s);
+  - (b) cancelación externa (p04, a los 20 s): cancelada en 20,22 s;
+    gateway reciclado (0,21 s); CPU media 0,1 % y máxima 2,6 %;
+  - (d) dos `create_game` simultáneos (p01): uno creó la partida y el otro
+    recibió `GenerationInProgress`. Solo una generación llegó a Ollama;
+    3 llamadas al proveedor por los reintentos, 146,12 s;
+  - N-5 contextual en el caso real (p01, paso d). Intento 1: el objeto se
+    situó de nuevo en un lugar del caso (mismo defecto que el smoke 3).
+    Intento 2: el objeto quedó corregido, pero el modelo asignó a cada
+    sospechoso un lugar del caso. Una de esas asignaciones relacionaba al
+    culpable con el lugar del robo, una pista potencialmente reveladora.
+    N-5 rechazó ambos intentos, y el intento 3 fue fiel en los 9 slots y
+    válido. Los rechazos fueron correctos. El feedback solo indica el
+    código («slot: N-5», D18), sin explicar la regla al modelo;
+  - integridad de evidencias PASS (2/2 casos completados) y request sin
+    evidencias PASS; aislamiento PASS (18 archivos);
+  - limpieza: modelo descargado y verificado (`/api/ps` vacío), 0
+    gateways residuales, Ollama propio detenido y ningún proceso python ni
+    ollama al terminar; RAM mínima 1,385 GB, sin aborto;
+  - candidatos de filtración: 14 (7 en p01 y 7 en p03), todos del patrón
+    ya aprobado: nombre del objeto en el slot del objeto y nombre propio
+    del lugar en L1, L2 y L4. El director aprobó los resultados de `cut` y
+    la clasificación como falsos positivos (07/12/2026). El orquestador
+    comprobó de nuevo cada candidato contra la petición registrada (14/14
+    autorizados para su slot) y en `leaks.json` dejó `confirmed=false`
+    (p01 y p03), `review_complete=true` y `confirmed_leak_count=0`. El
+    SHA-256 de `leaks.json` cambia por esta revisión; queda una copia
+    previa en el scratchpad;
+  - no se ejecutaron la prueba con navegador, `run` ni T17.
+- Feedback explícito de N-5 (autorizado por el director el 07/12/2026 con
+  TDD, sin cambiar el validador y sin revelar datos privados):
+  - dos frases fijas, que conservan el código: una para víctima, objeto y
+    `P<n>` (no nombrar lugares) y otra para `L<n>` (solo el lugar que se
+    describe). Solo se interpola el slot validado; los slots no seguros
+    mantienen el texto fijo. Plan §6.1 actualizado;
+  - TDD: el qa-engineer escribió las pruebas (rojo: 22 de 436 fallando),
+    con un borrador real que nombra lugares del fixture y un reintento de
+    extremo a extremo; el developer modificó solo `generation_policy.py`;
+  - verificación: pytest completo 1445/1445 en dos rondas (186,5 s y
+    212,5 s); Ruff, `pip check` y `git diff --check` limpios;
+  - reviewer (revisión focalizada): «Aprobable». Observación menor: la
+    frase podría hacer que el modelo quite el nombre del establecimiento
+    del texto de la víctima. Se observará en la próxima corrida;
+  - commit autorizado por el director si las pruebas y el reviewer
+    aprobaban. Commit `40d8930`.
+- Prueba con navegador (autorizada por el director el 07/12/2026: una
+  pestaña, Claude cerrado, puerta de 2,7 GB y aborto de 1 GB). Dos intentos,
+  ninguno llegó a cargar el modelo:
+  - intento 1 (`browser-20261207-132153/`): el script terminó por un error
+    de escritura en su propio log (archivo bloqueado). Además, el director
+    indicó que no vio los pasos ni el momento de cerrar Claude. Corrección:
+    escritura del log y de `ram.csv` con reintentos, pasos visibles en la
+    consola y espera de hasta 10 minutos al cierre de Claude;
+  - intento 2 (`browser-20261207-132435/`): Claude se cerró a las 13:25:21;
+    tras 30 s, con Brave abierto (9 procesos, 624 MB), la RAM disponible fue
+    2,614 GB < 2,7 GB. Estado NO EJECUTADO; no se inició Ollama ni el
+    backend, y no quedaron procesos ni puertos ocupados. La ventana se cerró
+    al instante; se añadió una pausa final con el estado;
+  - la puerta no se modificó. El director eligió Microsoft Edge con una
+    sola pestaña y Brave cerrado, y autorizó un único reintento con la
+    misma puerta y el mismo aborto;
+  - intento 3 (`browser-20261207-133234/`): el script esperó también al
+    cierre de Brave. Claude y Brave cerrados a las 13:33:20; tras 30 s, con
+    Edge abierto (9 procesos, 804 MB), la RAM disponible fue 2,245 GB
+    < 2,7 GB. Estado NO EJECUTADO; no se inició Ollama ni el backend, y no
+    quedaron procesos ni puertos ocupados. No se repitió;
+  - limitación registrada: en el equipo de referencia (7,69 GB), un
+    navegador moderno con una sola pestaña ocupa entre 0,6 y 0,8 GB y deja
+    la RAM disponible por debajo de la puerta de 2,7 GB. Con la puerta y el
+    aborto vigentes, la prueba de extremo a extremo con navegador no puede
+    ejecutarse. No se verificaron la generación desde la interfaz, la
+    latencia, la RAM con el modelo cargado ni la persistencia en esta
+    prueba; la limpieza se verificó en los tres intentos.
+- Cierre del Slice 1 (autorizado por el director el 07/12/2026):
+  - el director aceptó la limitación de hardware sin reducir los umbrales:
+    puerta oficial de 3,6 GB para `run`, puerta exploratoria de 2,7 GB y
+    aborto de 1 GB. La evaluación oficial (T16/T16-D19, NFR-6) y la prueba
+    con navegador se documentan como no ejecutadas por insuficiencia de RAM;
+    NFR-6 queda sin aprobar y `qwen2.5:3b` sin confirmar. Commit `a5304e9`
+    (LOG-017);
+  - T17: el architect (Opus) creó `docs/specs/architecture.md`,
+    `data-model.md` y `api.md` contrastándolos con el código, y señaló 6
+    discrepancias entre plan y código, que el orquestador registró en plan
+    §18.1. Ninguna cambia requisitos. El orquestador actualizó el arranque
+    local del README (variables reales, `OLLAMA_NUM_PARALLEL=1`, puertas de
+    RAM), plan §10.2, §13.2 y §18.1, y el estado de `tasks.md`;
+  - regresión final sobre el código de `40d8930`: pytest 1445/1445 (221,7 s,
+    sin omisiones); Ruff, `pip check` y `git diff --check` limpios; Vitest
+    56/56, `tsc --noEmit` y `vite build` correctos; Playwright 11/11
+    (proveedor Fake);
+  - reviewer: «Aprobable con cambios», con un hallazgo importante (el smoke 3
+    figuraba como válido sin mencionar el defecto de fidelidad del objeto) y
+    tres menores (`/assets/*`, `AiUnavailable` sin reintento,
+    `INVALID_REQUEST` del gateway). Tras corregirlos, «Aprobable»: los seis
+    criterios de T17 se cumplen;
+  - Gate B autorizado por el director si las verificaciones pasaban: commit,
+    push y PR hacia `main` con `Closes #24`. Sin merge y sin empezar el
+    Slice 2. Commit `4d4ac03`, PR #25.
+- Incidencias de SonarCloud del PR #25 (autorizado por el director el
+  07/12/2026, con TDD y revisión focalizada):
+  - Quality Gate rechazado: Security C y Reliability C. El orquestador leyó
+    las 117 incidencias abiertas en SonarCloud con la sesión del director:
+    - 7 de Path Traversal (S8707) en las rutas CLI de `run_eval.py`;
+    - 1 bug, E/S síncrona en una función async (S7493);
+    - 8 de complejidad cognitiva (S3776) y 5 de literales duplicados
+      (S1192);
+    - 83 aserciones compuestas (S9073), 1 prueba con dos llamadas en
+      `pytest.raises` (S5778) y 7 de PowerShell (S8677);
+    - 5 menores: S3358, S9454 (×3) y S6353;
+  - contrato de Path Traversal: las rutas CLI (`--out`, `--seeds-file`,
+    `--results-root` y `--run-dir`) solo se aceptan dentro de `evals/s1` o de
+    la carpeta temporal del sistema. `--run-id` debe tener un formato seguro.
+    Si no se cumple, `EXIT_USAGE`, sin leer ni escribir y sin repetir la ruta;
+  - TDD:
+    - dos qa-engineer (Sonnet) en paralelo, sobre archivos de prueba
+      distintos, escribieron las pruebas `test_sonar_path_*` y
+      `test_sonar_ps_*`, dividieron las aserciones sin eliminar
+      comprobaciones y añadieron una salvaguarda para `re.ASCII`;
+    - rojo: 26 fallos, todos por la razón esperada. Las dos pruebas
+      corregidas después se vieron fallar contra el `run_eval.py` de HEAD,
+      restaurado con hash idéntico;
+    - el developer (Sonnet) modificó solo `run_eval.py`,
+      `generation_policy.py` y `launch_eval.ps1`: confinamiento de rutas,
+      `anyio.to_thread` para el log del gateway, funciones auxiliares,
+      constantes, `extend`, `re.ASCII` y funciones `Show-` en PowerShell.
+      Sin NOSONAR, `noqa` ni exclusiones;
+  - verificación:
+    - pytest completo 1487/1487 (antes 1445), sin omisiones;
+    - Ruff, `pip check` y `git diff --check`, limpios;
+    - `launch_eval.ps1` sin errores de análisis y en ASCII;
+    - Vitest 56/56, `tsc` y `vite build` correctos, Playwright 11/11;
+  - reviewer (revisión focalizada): «Aprobable», con cinco observaciones
+    menores, ninguna bloqueante (sin pruebas de symlink ni de otra unidad,
+    carpeta temporal `outside-sonar-*` en la raíz del repositorio durante
+    las pruebas, escáner heurístico de PowerShell y cierre del log ante
+    cancelación);
+  - sin inferencias ni Ollama, y sin cambios en semillas, criterios ni
+    resultados experimentales. Commit y push al PR #25 autorizados por el
+    director si las comprobaciones pasaban. Commit `8a669da`;
+  - nuevo análisis de SonarCloud sobre `8a669da`: se cerraron 110 de las
+    117 incidencias, y Fiabilidad, Mantenibilidad, duplicación y hotspots
+    quedan en A/OK. Siguen abiertas las 7 de S8707: el análisis de taint no
+    reconoció el saneador basado en `commonpath`. Security sigue en C;
+  - ajuste: `confine_cli_path` sigue el patrón documentado por la regla
+    (`os.path.realpath` y comprobación negativa con
+    `startswith(base + os.sep)`) sobre las dos bases, sin bucle ni `try`.
+    Prueba nueva `test_sonar_path_sibling_prefix_directory_is_rejected`
+    (salvaguarda contra la traversía parcial): pasa con ambas
+    implementaciones. Al quitar `+ os.sep`, los dos casos fallan (mutación
+    verificada y revertida con hash idéntico). Pytest completo 1489/1489;
+    Ruff, `pip check` y `git diff --check`, limpios. Reviewer: «Aprobable»
+    (un hallazgo menor: si la carpeta temporal fuera la raíz de una unidad,
+    se rechazarían rutas, un fallo seguro). Commit `e5714a0`;
+  - Quality Gate de SonarCloud sobre `e5714a0`: **aprobado (OK)**, con 0
+    incidencias abiertas, 0 hotspots y 0,0 % de duplicación. Security,
+    Reliability y Maintainability en A. Sin incidencias aceptadas, reglas
+    desactivadas ni exclusiones. La cobertura de código nuevo figura como
+    0,0 % porque el análisis no recibe informes de cobertura (no es una
+    condición del Quality Gate). Sin merge.
+- Evidencia: Issue #24, commit `8b2807d`,
+  `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
+  `evals/s1/results/20261206-182919-smoke/`,
+  `evals/s1/results/20261206-200141-smoke/`,
+  `evals/s1/results/comparison_smoke1_vs_smoke2.md`, commit `8a9f4c0`,
+  `evals/s1/results/launcher_20261207-001817.{log,status}`,
+  `evals/s1/results/20261207-001817-smoke/` y
+  `evals/s1/results/smoke3_config_hashes.txt` (no versionados).
+- Estado: smoke exploratorio ejecutado y sin éxito por N-1 (longitud);
+  diagnóstico completado sin inferencias. Commit `test: record exploratory
+  Ollama smoke evaluation` autorizado por el director, sin resultados
+  privados. Corrección B + A implementada y revisada (sin commit). Segundo
+  smoke ejecutado: caso válido en el intento 2, con omisiones de fidelidad
+  en E3–E5 y 10 candidatos de filtración pendientes de la revisión del
+  director. Intermitencia MCP corregida en las pruebas. Commit `fix: improve
+  narrative concision and retry feedback` autorizado por el director (B + A,
+  pruebas, documentación y LOG-017; sin `compare_smoke.py`, sin resultados
+  privados ni la spec de D19), commit `e933e2f`. D19 implementada y
+  revisada («Aprobable»). El 07/12/2026 el director aprobó D19, la
+  redacción de spec.md y los resultados (1381 pruebas), y autorizó el
+  commit `feat: preserve canonical evidence in hybrid case generation`
+  y un tercer smoke con `case_narrate.v3`, en las mismas condiciones. Commit
+  `8a9f4c0`. Tercer smoke: caso válido en el primer intento (71,75 s),
+  integridad de evidencias PASS, un defecto de fidelidad en el slot del
+  objeto y 14 candidatos, ya revisados por el director (0 filtraciones).
+  N-5 contextual implementada, revisada («Aprobable») y aprobada por el
+  director, con commit autorizado. `cut` y la prueba con navegador
+  preparadas. El director autorizó la puerta de 2,7 GB solo para `cut`
+  exploratorio (aborto en 1 GB) y su ejecución tras las comprobaciones.
+  `cut` ejecutado: los cuatro pasos se completaron con limpieza verificada,
+  y N-5 rechazó correctamente dos intentos. El director aprobó los
+  resultados y autorizó el commit de la puerta de `cut`, el feedback
+  explícito de N-5 (TDD) y la prueba con navegador. Commits `eeb9f20` y
+  `40d8930`. Prueba con navegador: tres intentos sin cargar el modelo (error
+  del log; RAM 2,614 GB con Brave y 2,245 GB con Edge, ambos < 2,7 GB).
+  Limitación registrada y sin repetición automática. El director aceptó la
+  limitación (umbrales sin cambios): `run` y la prueba con navegador quedan
+  no ejecutados por insuficiencia de RAM y NFR-6 sin aprobar. T17
+  completada, regresión final en verde y reviewer «Aprobable». Gate B
+  autorizado: PR hacia `main` con `Closes #24`, pendiente de revisión y merge
+  por el director.

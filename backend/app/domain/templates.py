@@ -10,7 +10,6 @@ from collections.abc import Sequence
 
 from app.domain.models import CanonicalCase
 from contracts.narrative import (
-    EVIDENCE_PREFIX,
     LOCATION_PREFIX,
     SUSPECT_PREFIX,
     NarrativeDraft,
@@ -41,7 +40,6 @@ def slot_keys(case: CanonicalCase) -> dict[str, str]:
     pairs = [
         *slotted(LOCATION_PREFIX, [loc.key for loc in case.locations]),
         *slotted(SUSPECT_PREFIX, [s.public.key for s in case.suspects]),
-        *slotted(EVIDENCE_PREFIX, [fact.key for fact in case.evidence]),
     ]
     return dict(pairs)
 
@@ -59,5 +57,4 @@ class TemplateRenderer:
             item=case.stolen_item.base_description,
             locations=_slots(LOCATION_PREFIX, [loc.base_description for loc in case.locations]),
             suspects=_slots(SUSPECT_PREFIX, [s.public.base_description for s in case.suspects]),
-            evidence=_slots(EVIDENCE_PREFIX, [fact.base_text for fact in case.evidence]),
         )

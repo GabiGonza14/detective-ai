@@ -2,7 +2,7 @@
 
 - **Estado:** Aprobada (director, 03/12/2026)
 - **RF trazados:** RF01, RF02, RF03, RF06, RF12
-- **Issue:** #12
+- **Issue:** #12; actualización D19 en #24 (06/12/2026; D19 aprobada por el director; redacción aprobada el 07/12/2026)
 - **Fecha:** 03/12/2026
 - **Autor:** product-owner (borrador) · **Aprobación:** director
 
@@ -39,7 +39,7 @@ Generator Agent (LLM) solo redacta la narrativa, sin modificarlos.
 | Fallo de validación de hechos canónicos | Los hechos fijados por el motor no superan las comprobaciones de BR-14. Detiene la generación sin reintento narrativo. |
 | Fallo de validación narrativa | El texto del LLM no supera el esquema o las comprobaciones de BR-14 sobre la narrativa. Se reintenta dentro del plazo total y del máximo de intentos. |
 | Solución | Culpable, método, motivo y cronología real. Privada hasta la acusación (S3). |
-| Narrativa | Texto redactado por el LLM a partir de los hechos canónicos, sin alterarlos. |
+| Narrativa | Texto redactado por el LLM a partir de los hechos canónicos, sin alterarlos. Comprende los textos de víctima, objeto, lugares (L1–L4) y sospechosos (P1–P3). Excluye los textos de las evidencias (E1–E5), que conservan el `base_text` canónico del motor (D19). |
 | `case_narrate` | Herramienta MCP que recibe los hechos canónicos y devuelve solo la narrativa. Es la evolución de `case_generate`, documentada como evolución arquitectónica sin modificar la arquitectura original congelada. |
 | Expediente | Vista pública del caso: título, hora del hallazgo, víctima/propietario, objeto robado, lugares (nombre y descripción pública) y sospechosos (nombre, rol, descripción). |
 | Dato público / privado | Público: lo que el jugador puede ver (BR-4). Privado: lo que nunca sale del backend durante la partida. |
@@ -122,7 +122,7 @@ Generator Agent (LLM) solo redacta la narrativa, sin modificarlos.
 | BR-11 | Los hechos canónicos son inmutables. Los lugares inspeccionados son progreso del jugador y pueden cambiar. |
 | BR-12 | La aplicación es local y sin autenticación. |
 | BR-13 | Exactamente 4 lugares y 5 evidencias; cada evidencia en exactamente un lugar y cada lugar con 1–2 evidencias. Distribución: la escena del robo con 2 (presencia del culpable y rastro del método), el lugar del motivo con 1 y el lugar de cada inocente con 1. |
-| BR-14 | Clasificación de las comprobaciones de R-6. Sobre los hechos canónicos y sus textos base: b, c (evidencias duplicadas), d (motivo y método concretos), e y j (textos base), f, h, i, k. Sobre la narrativa generada: a (esquema), c (descripciones casi idénticas), e, g, j. Un fallo de hechos canónicos nunca se reintenta; uno de narrativa sí (R-21, R-22). |
+| BR-14 | Clasificación de las comprobaciones de R-6. Sobre los hechos canónicos y sus textos base: b, c (evidencias duplicadas), d (motivo y método concretos), e y j (textos base), f, h, i, k. Sobre la narrativa generada: a (esquema), e, g (nombres, lugares, horas y no filtración según el contexto autorizado de cada slot), j (declaración explícita del culpable en cualquier slot generado). Las evidencias (E1–E5) no forman parte de la narrativa generada (D19): sus comprobaciones (c y j) se aplican a los textos base canónicos (c deja de aplicarse a la narrativa generada: solo comparaba evidencias; decisión del director, 06/12/2026), y su integridad en el expediente final la exige AC-38. Un fallo de hechos canónicos nunca se reintenta; uno de narrativa sí (R-21, R-22). |
 
 ## 7. Requisitos no funcionales
 
@@ -144,7 +144,7 @@ Generator Agent (LLM) solo redacta la narrativa, sin modificarlos.
 |---|---|---|---|---|---|
 | AC-1 | el selector de dificultad | se abre | el fácil es iniciable; medio y difícil se muestran deshabilitados ("Próximamente") | R-1 | RF12 |
 | AC-2 | nivel fácil | se aprueba un caso | tiene exactamente 3 sospechosos y exactamente un culpable entre ellos | R-2 | RF01, RF12 |
-| AC-3 | una generación | termina | los hechos canónicos del caso final coinciden con los fijados por el motor | R-3 | RF01 |
+| AC-3 | una generación | termina | los hechos canónicos del caso final coinciden con los fijados por el motor (para las evidencias, ver AC-38) | R-3 | RF01 |
 | AC-4 | una salida del LLM que no cumple el esquema | se valida | se rechaza y no se usa | R-5 | RF01, RF02 |
 | AC-5 | un caso con robo duplicado o cronología contradictoria | se valida | el validador falla (fixture adaptado del defecto del piloto) | R-6 | RF02 |
 | AC-6 | un caso con dos evidencias duplicadas | se valida | el validador falla | R-6 | RF02 |
@@ -179,6 +179,8 @@ Generator Agent (LLM) solo redacta la narrativa, sin modificarlos.
 | AC-35 | hechos canónicos que fallan la validación de BR-14 | se valida | la generación se detiene sin reintento narrativo, se muestra el error controlado y no queda partida | R-21 | RF01, RF02 |
 | AC-36 | una narrativa que falla la validación de BR-14 con plazo e intentos disponibles | se valida | se reintenta con los mismos hechos canónicos, sin superar 3 intentos ni 300 s | R-22 | RF01, RF02 |
 | AC-37 | un caso fácil | se valida | tiene 4 lugares y la distribución de BR-13 (2, 1, 1, 1); otra distribución falla | R-6 | RF02, RF06 |
+| AC-38 | un caso listo generado con LLM (D19) | se inspeccionan los 4 lugares y se consulta el expediente final | las cinco evidencias E1–E5 aparecen exactamente una vez, cada una con exactamente su `base_text` canónico (fuentes, horarios, cantidades y expresiones, sin omitir, añadir ni reformular), en el lugar y orden de BR-13; la solicitud a `case_narrate` no incluye textos de evidencia y ningún texto de evidencia producido por el LLM se usa; antes de inspeccionar un lugar no se expone ninguna de sus evidencias (AC-16); el caso conserva su coherencia determinista (R-6) | R-3, R-4, R-9, R-12 | RF01, RF02, RF06 |
+| AC-39 | una narrativa de víctima, objeto, lugares o sospechosos que filtra información fuera del contexto autorizado de su slot o atribuye a un sospechoso rasgos de evidencias ajenas | se valida | el validador falla y se reintenta según R-22; retirar de la validación las reglas narrativas específicas de evidencias (D19) no debilita esta protección | R-6, R-22 | RF02 |
 
 ## 9. Errores y comportamiento visible para el jugador
 
@@ -242,11 +244,19 @@ Decisiones adicionales del director (03/12/2026):
 | P-22 | D16 aprobada: tras un timeout o corte se recicla la sesión MCP (QUIESCE_S = 5 s, STARTUP_S = 15 s, plazo interno de generación 295 s, plazo total de respuesta 300 s). No se permiten nuevas generaciones hasta que la recuperación concluya de forma segura; si excede el plazo, se devuelve el error controlado dentro del plazo y la generación queda temporalmente no disponible hasta resolver el estado. No se asume que terminar el gateway termine la inferencia en Ollama; se valida en T14 y T15. |
 | P-23 | D17 aprobada: `OLLAMA_NUM_PARALLEL=1` es un requisito de configuración del entorno local, complementario al control de concurrencia del backend; no garantiza la cancelación ni impide peticiones en cola. |
 
+Decisión adicional del director (06/12/2026), Issue #24:
+
+| # | Decisión |
+|---|---|
+| P-24 | D19 aprobada: protección determinista de evidencias. E1–E5 conservan el `base_text` canónico del motor; el LLM no las recibe ni las genera y sigue redactando víctima, objeto, lugares (L1–L4) y sospechosos (P1–P3) con los límites y reglas existentes. No hay párrafo introductorio ni requisitos nuevos; la interfaz pública y el esquema SQLite no cambian. Ver AC-38 y AC-39. |
+
+Trazabilidad de P-24: D19 → Issue #24 → AC-38, AC-39 (y glosario «Narrativa», BR-14). Historial del prompt de `case_narrate`: v1 → v2 → v3. Motivo: en el smoke real con v2 el LLM eliminó la fuente de las evidencias («el registro… confirma» → afirmación directa), perdió «durante todo el intervalo», cambió «un documento» por «documentos», borró E2 y atribuyó a sospechosos rasgos de evidencias ajenas; el validador estructural no lo detectó. NFR-6 y NFR-9 mantienen sus criterios, pero los resultados con v3 no son directamente comparables con v1 y v2 en tasa global de aceptación, porque cambia el conjunto de slots generados.
+
 Decisiones técnicas relevantes: la víctima/propietario es un dato público; aplicación local sin autenticación; inmutabilidad real de los hechos canónicos sin impedir el progreso del jugador; POST síncrono con estado de carga.
 
 ## 12. Preguntas abiertas
 
-Ninguna. Q-1 a Q-4 quedaron resueltas por el director (P-16, P-19, P-20 y P-21).
+Ninguna. Q-1 a Q-4 quedaron resueltas por el director (P-16, P-19, P-20 y P-21). Sobre D19: BR-14 j se mantiene en todos los slots generados para no debilitar la protección (AC-39), y un caso cuya narrativa redacta el LLM conserva el origen `llm` aunque sus evidencias sean siempre el texto canónico del motor (propuesta del architect aprobada por el director el 06/12/2026; BR-10 y P-20 sin cambios).
 
 ## 13. Riesgos
 

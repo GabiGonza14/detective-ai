@@ -1,0 +1,113 @@
+{
+  "label": "detective-ai/S1/NFR-6",
+  "narrative_label": "detective-ai/S1/NFR-6/narrative",
+  "probe_label": "detective-ai/S1/T15-probe",
+  "probe_narrative_label": "detective-ai/S1/T15-probe/narrative",
+  "status": "approved-by-director",
+  "formula": "value = int.from_bytes(hashlib.sha256(f'{label}/{i}'.encode('utf-8')).digest(), 'big') >> (256 - 63); i is the 0-based decimal index without padding; the label is encoded as UTF-8; tags are s01.. / p01.. (1-based, two digits)",
+  "method": "Official seeds s01..s10 (run) and probe seeds p01..p04 (smoke, cut) use independent labels for the engine and for the narrative. Plan 13 says 'first 10 blocks of 63 bits of SHA-256(label)', but one digest only holds 4 such blocks: each index has its own digest (director's decision).",
+  "separation": "The harness uses its own temporary SQLite inside the results folder, never the normal database. Normal games use secrets.randbits(63): a collision with a harness seed has probability 2^-63 per game.",
+  "bits": 63,
+  "rubric_positions": [
+    1,
+    3,
+    5,
+    7,
+    9
+  ],
+  "reserves": [
+    2,
+    4,
+    6,
+    8,
+    10
+  ],
+  "seeds": [
+    {
+      "index": 1,
+      "tag": "s01",
+      "engine_seed": 3555783276356229745,
+      "narrative_seed": 8250515114928975529
+    },
+    {
+      "index": 2,
+      "tag": "s02",
+      "engine_seed": 8387983636589372816,
+      "narrative_seed": 3724577154469352812
+    },
+    {
+      "index": 3,
+      "tag": "s03",
+      "engine_seed": 7004898441092178503,
+      "narrative_seed": 163249179247805180
+    },
+    {
+      "index": 4,
+      "tag": "s04",
+      "engine_seed": 3225316276869087784,
+      "narrative_seed": 2514093907766764494
+    },
+    {
+      "index": 5,
+      "tag": "s05",
+      "engine_seed": 7548472998484579578,
+      "narrative_seed": 5378307280065909128
+    },
+    {
+      "index": 6,
+      "tag": "s06",
+      "engine_seed": 7855970704585338676,
+      "narrative_seed": 4578541351603109342
+    },
+    {
+      "index": 7,
+      "tag": "s07",
+      "engine_seed": 6784345435236143187,
+      "narrative_seed": 4372518700803685304
+    },
+    {
+      "index": 8,
+      "tag": "s08",
+      "engine_seed": 7191024860238638144,
+      "narrative_seed": 5510112799254871880
+    },
+    {
+      "index": 9,
+      "tag": "s09",
+      "engine_seed": 7548929397054467467,
+      "narrative_seed": 3920620299721214544
+    },
+    {
+      "index": 10,
+      "tag": "s10",
+      "engine_seed": 6445558319363084573,
+      "narrative_seed": 8300036318510836317
+    }
+  ],
+  "probes": [
+    {
+      "index": 1,
+      "tag": "p01",
+      "engine_seed": 2008207630014121044,
+      "narrative_seed": 6429709979851744774
+    },
+    {
+      "index": 2,
+      "tag": "p02",
+      "engine_seed": 3634543371904213632,
+      "narrative_seed": 3277116777794933895
+    },
+    {
+      "index": 3,
+      "tag": "p03",
+      "engine_seed": 8761660950270066488,
+      "narrative_seed": 7920108491798608463
+    },
+    {
+      "index": 4,
+      "tag": "p04",
+      "engine_seed": 4712992455370868438,
+      "narrative_seed": 2164829899804310117
+    }
+  ]
+}

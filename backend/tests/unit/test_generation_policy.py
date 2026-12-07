@@ -74,7 +74,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.domain.coherence import CoherenceValidator
-from app.domain.models import EventKind, EvidenceKind, normalize_text
+from app.domain.models import EventKind, normalize_text
 
 NARRATIVE_SEED = 987_654_321_012_345
 SEED = 11
@@ -89,9 +89,10 @@ KIND_FACTS = "facts"
 KIND_NARRATIVE = "narrative"
 ORIGIN_LLM = "llm"
 ORIGIN_TEMPLATE = "template"
-MAX_FEEDBACK_ENTRY_CHARS = 60
+# Raised from 60: the fixed reminder entry added by case_narrate.v2 feedback is ~75 chars.
+MAX_FEEDBACK_ENTRY_CHARS = 90
 HHMM_RE = re.compile(r"\b\d{2}:\d{2}\b")
-GROUPS = ("locations", "suspects", "evidence")
+GROUPS = ("locations", "suspects")
 ProviderFactory = Callable[..., Any]
 
 
@@ -261,11 +262,8 @@ def authorship_content(case: Any, base_draft: Any) -> str:
 
 
 def hour_slot_and_text(case: Any) -> tuple[str, str]:
-    index, fact = next(
-        (i, f) for i, f in enumerate(case.evidence) if f.kind == EvidenceKind.PRESENCE
-    )
-    first_hour = HHMM_RE.findall(fact.base_text)[0]
-    return f"E{index + 1}", fact.base_text.replace(first_hour, ALTERED_TIME)
+    """D19: an hour in a generated suspect slot (N-4); evidences are no longer generated."""
+    return "P2", f"{case.suspects[1].public.base_description} Llegó a las {ALTERED_TIME}."
 
 
 def hour_content(case: Any, base_draft: Any) -> str:
@@ -546,6 +544,66 @@ async def test_rf01_ac36_retries_receive_feedback_with_rule_code_and_slot(
     assert first == []
     assert any("N-6" in entry and SUSPECT_SLOT in entry for entry in second)
     assert any("N-4" in entry and hour_slot in entry for entry in third)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("suffix", "code"),
+    [
+        (" Hablaban de {method}.", "N-7"),
+        (" Es la culpable del robo.", "N-6"),
+        (" Salió a las 03:07.", "N-4"),
+    ],
+)
+@pytest.mark.parametrize("target", ["victim", "item", "L2", "P3"])
+async def test_d19_ac39_generated_slot_leaking_or_attributing_is_rejected_and_retried(
+    suffix: str, code: str, target: str, fake: Any, make_policy: ProviderFactory, case: Any,
+    base_draft: Any,
+):
+    easy = importlib.import_module("app.domain.catalogs.easy_v1")
+    method = next(m for m in easy.METHODS if m.id == case.solution.method_id)
+    suffix = suffix.format(method=method.keywords[0])
+    data = base_draft.model_dump()
+    if target in ("victim", "item"):
+        data[target] += suffix
+    else:
+        for group in GROUPS:
+            for entry in data[group]:
+                if entry["slot"] == target:
+                    entry["text"] += suffix
+    fake.push_content(json.dumps(data, ensure_ascii=False))
+    fake.push_valid()
+    approved = await make_policy(fake).generate(case, narrative_seed=NARRATIVE_SEED)
+    assert approved.origin == ORIGIN_LLM
+    assert len(fake.calls) == 2
+    assert any(
+        entry.startswith(f"{target}: ") and code in entry for entry in feedback_of(fake.calls[1])
+    )
+
+
+@pytest.mark.anyio
+async def test_d19_ac38_fake_provider_drafts_carry_no_evidence_key(
+    fake: Any, make_policy: ProviderFactory, case: Any
+):
+    fake.push_valid()
+    approved = await make_policy(fake).generate(case, narrative_seed=NARRATIVE_SEED)
+    assert "evidence" not in json.loads(fake.calls[0].request.model_dump_json())
+    assert tuple(approved.texts.evidence) == tuple((f.key, f.base_text) for f in case.evidence)
+
+
+@pytest.mark.anyio
+async def test_d19_ac38_a_draft_with_an_evidence_key_is_a_schema_failure_then_retried(
+    fake: Any, make_policy: ProviderFactory, case: Any, base_draft: Any
+):
+    data = base_draft.model_dump()
+    data["evidence"] = [{"slot": "E1", "text": "Texto de evidencia alterado."}]
+    fake.push_content(json.dumps(data, ensure_ascii=False))
+    fake.push_valid()
+    approved = await make_policy(fake).generate(case, narrative_seed=NARRATIVE_SEED)
+    assert len(fake.calls) == 2
+    assert "Texto de evidencia alterado." not in json.dumps(
+        [approved.texts.evidence], ensure_ascii=False
+    )
 
 
 @pytest.mark.anyio

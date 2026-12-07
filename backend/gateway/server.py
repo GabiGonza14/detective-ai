@@ -32,8 +32,26 @@ from gateway.ollama_client import (
 MAX_REQUEST_BYTES = 16 * 1024
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
-PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v1.md"
+PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v3.md"
 _PLACEHOLDER = "{request_json}"
+TARGET_RATIO = 0.8
+_LIMIT_KINDS = ("victim", "item", "location", "suspect")
+
+
+def length_target(limit: int) -> int:
+    """Indicative length of a text: 80% of its maximum (integer arithmetic)."""
+    return limit * 8 // 10
+
+
+def _render(template: str, validated: NarrativeRequest, request_json: str) -> str:
+    """Limits and targets first; the data last, so it is never re-interpreted."""
+    prompt = template
+    limits = validated.limits.model_dump()
+    for kind in _LIMIT_KINDS:
+        limit = limits[kind]
+        prompt = prompt.replace(f"{{{kind}_target}}", str(length_target(limit)))
+        prompt = prompt.replace(f"{{{kind}_limit}}", str(limit))
+    return prompt.replace(_PLACEHOLDER, request_json, 1)
 
 logger = logging.getLogger("gateway.server")
 
@@ -85,7 +103,7 @@ async def narrate(
             request_json = json.dumps(
                 validated.model_dump(mode="json"), ensure_ascii=False, indent=2
             )
-            prompt = template.replace(_PLACEHOLDER, request_json, 1)
+            prompt = _render(template, validated, request_json)
             messages = [{"role": "user", "content": prompt}]
             reply = await client.chat(
                 messages, schema=NarrativeDraft.model_json_schema(), seed=seed, timeout_s=timeout_s

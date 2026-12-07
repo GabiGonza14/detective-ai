@@ -1,29 +1,24 @@
-"""Red-phase tests for the narrative contract and the request builder (task T5).
+"""Tests for the narrative contract and the request builder (task T5; D19 update: T5-D19).
 
-Spec refs: R-4, R-5; NFR-1; AC-4, AC-14 (plan sections 6 and 12). Also AC-33 and
+Spec refs: R-4, R-5; NFR-1; AC-4, AC-14, AC-38 (plan sections 6.1 and 12). Also AC-33 and
 AC-34 where the contract carries them (victim times, location slots).
 
-ASSUMED API (to be implemented by the developer; documented for the director):
+D19 contract (`case_narrate.v3`): the LLM neither receives nor generates evidences.
 
     contracts/narrative.py   (Pydantic v2, `extra="forbid"`, must not import `app.*`)
-        NarrativeRequest     # plan section 6 input; `feedback` optional (None or empty)
-        NarrativeDraft       # plan section 6 output: victim, item, locations, suspects,
-                             # evidence; NO title field. Slot items are `{slot, text}`.
-                             # The schema checks types, required keys and extra keys only;
-                             # the exact slot set / emptiness / length is rule N-1 of the
-                             # NarrativeValidator (T6), not of the schema.
+        NarrativeRequest     # no `evidence`; `limits` without `evidence`
+        NarrativeDraft       # victim, item, locations, suspects; NO evidence, NO title.
+                             # A draft carrying `evidence` is a schema error.
+        PROMPT_VERSION == "case_narrate.v3"; no NarrativeEvidence, no EVIDENCE_PREFIX.
 
     app/agents/case_writer.py
-        build_narrative_request(case: CanonicalCase, *, feedback: Sequence[str] = ())
-            -> NarrativeRequest
-        Slots follow the public order of the case: L1..L4 = case.locations,
-        P1..P3 = case.suspects, E1..E5 = case.evidence (tuple order).
-        `evidence[].times` = every HH:MM found in the fact's base_text.
+        build_narrative_request(case, *, feedback=()) -> NarrativeRequest
+        L1..L4 = case.locations, P1..P3 = case.suspects (public order).
         `victim.times` = [HH:MM of case.discovery_minute]; location `times` = [].
-        `setting` = Scenario.name of the catalog; `limits` as in plan section 6.
 
-Red-phase note: the modules do not exist yet, so every test fails with
-ModuleNotFoundError (lazy `importlib`) until the developer creates them.
+Replaced from the earlier version: the evidence slot, `times` and theft-hour tests (the request
+has no evidence at all now) and the `evidence` limits. Private-data and size tests are kept and
+made stricter (the theft hour must not appear anywhere in the request).
 """
 
 from __future__ import annotations
@@ -62,7 +57,7 @@ EVIDENCE = "evidence"
 LOCATION = "location"
 TITLE = "title"
 
-LIMITS = {VICTIM: 400, ITEM: 250, LOCATION: 250, "suspect": 300, EVIDENCE: 250}
+LIMITS = {VICTIM: 400, ITEM: 250, LOCATION: 250, "suspect": 300}
 TOP_LEVEL_KEYS = {
     "prompt_version",
     "language",
@@ -72,11 +67,12 @@ TOP_LEVEL_KEYS = {
     VICTIM,
     LOCATIONS,
     SUSPECTS,
-    EVIDENCE,
     "limits",
 }
 # Fragments that would reveal private facts when found in any key of the request.
 FORBIDDEN_KEY_FRAGMENTS = (
+    "evidence",
+    "mentions",
     "method",
     "motive",
     "alibi",
@@ -146,7 +142,6 @@ def draft_data(data: dict[str, Any]) -> dict[str, Any]:
         ITEM: data[ITEM][BASE],
         LOCATIONS: [{SLOT: e[SLOT], TEXT: e[BASE]} for e in data[LOCATIONS]],
         SUSPECTS: [{SLOT: e[SLOT], TEXT: e[BASE]} for e in data[SUSPECTS]],
-        EVIDENCE: [{SLOT: e[SLOT], TEXT: e[BASE]} for e in data[EVIDENCE]],
     }
 
 
@@ -166,7 +161,7 @@ def sample_data(build_request: Callable[..., Any], sample_case: Any) -> dict[str
 def test_rf01_ac14_request_top_level_contract(sample_case: Any, sample_data: dict[str, Any]):
     scenario = next(s for s in easy_v1.SCENARIOS if s.id == sample_case.setting_id)
     assert set(sample_data) - {FEEDBACK} == TOP_LEVEL_KEYS
-    assert sample_data["prompt_version"] == "case_narrate.v1"
+    assert sample_data["prompt_version"] == "case_narrate.v3"
     assert sample_data["language"] == "es"
     assert sample_data["setting"] == scenario.name
     assert sample_data[TITLE] == sample_case.title
@@ -206,29 +201,56 @@ def test_rf01_ac14_request_suspect_slots_follow_public_order(
     assert all(set(e) == {SLOT, NAME, "role", BASE} for e in entries)
 
 
-def test_rf01_ac14_request_evidence_slots_follow_case_order(
+def test_d19_ac38_request_has_no_evidence_section_nor_slot(
     sample_case: Any, sample_data: dict[str, Any]
 ):
-    entries = sample_data[EVIDENCE]
-    place_names = {loc.key: loc.name for loc in sample_case.locations}
-    assert [e[SLOT] for e in entries] == ["E1", "E2", "E3", "E4", "E5"]
-    assert [e[BASE] for e in entries] == [f.base_text for f in sample_case.evidence]
-    assert [e[LOCATION] for e in entries] == [
-        place_names[f.location_key] for f in sample_case.evidence
-    ]
-    assert [e["mentions"] for e in entries] == [list(f.mentions) for f in sample_case.evidence]
-    assert all(set(e) == {SLOT, LOCATION, TIMES, "mentions", BASE} for e in entries)
+    assert EVIDENCE not in sample_data
+    assert EVIDENCE not in sample_data["limits"]
+    dumped = json.dumps(sample_data, ensure_ascii=False)
+    assert not re.search(r"\bE[1-9]\b", dumped)
+    for fact in sample_case.evidence:
+        assert fact.base_text not in dumped
+
+
+def test_d19_ac38_request_carries_no_evidence_base_text_in_50_seeds(
+    build_request: Callable[..., Any], make_case: Callable[[int], Any]
+):
+    for seed in range(N_SEEDS):
+        case = make_case(seed)
+        data = dump(build_request(case))
+        assert EVIDENCE not in data, seed
+        blob = json.dumps(data, ensure_ascii=False)
+        leaked = [f.base_text for f in case.evidence if f.base_text in blob]
+        assert not leaked, f"seed {seed}: {leaked}"
+        assert not re.search(r"\bE[1-9]\b", blob), seed
+
+
+def test_d19_ac38_contract_module_drops_the_evidence_types(narrative_mod: Any):
+    assert not hasattr(narrative_mod, "NarrativeEvidence")
+    assert not hasattr(narrative_mod, "EVIDENCE_PREFIX")
+    assert narrative_mod.PROMPT_VERSION == "case_narrate.v3"
+    assert "evidence" not in narrative_mod.NarrativeRequest.model_fields
+    assert "evidence" not in narrative_mod.NarrativeLimits.model_fields
+    assert "evidence" not in narrative_mod.NarrativeDraft.model_fields
+
+
+def test_d19_ac38_request_rejects_an_evidence_field(
+    narrative_mod: Any, sample_data: dict[str, Any]
+):
+    with pytest.raises(ValidationError):
+        narrative_mod.NarrativeRequest.model_validate({**sample_data, EVIDENCE: []})
+
+
+def test_d19_ac38_limits_reject_an_evidence_limit(narrative_mod: Any):
+    assert narrative_mod.NarrativeLimits().model_dump() == LIMITS
+    with pytest.raises(ValidationError):
+        narrative_mod.NarrativeLimits.model_validate({**LIMITS, EVIDENCE: 250})
 
 
 def test_rf01_ac33_request_victim_times_hold_only_the_discovery_hour(
     sample_case: Any, sample_data: dict[str, Any]
 ):
     assert sample_data[VICTIM][TIMES] == [hhmm(sample_case.discovery_minute)]
-
-
-def test_rf01_ac4_request_evidence_times_come_from_the_base_text(sample_data: dict[str, Any]):
-    for entry in sample_data[EVIDENCE]:
-        assert set(entry[TIMES]) == set(HHMM_RE.findall(entry[BASE])), entry[SLOT]
 
 
 def test_rf01_ac34_request_location_slots_have_no_times_or_evidence_refs(
@@ -267,6 +289,7 @@ def test_rf01_ac14_request_has_no_private_values_in_50_seeds(
         blob = normalized_dump(dump(build_request(case)))
         solution = case.solution
         private_texts = [solution.method_text, solution.motive_text]
+        private_texts += [fact.base_text for fact in case.evidence]  # D19: no evidence either
         for suspect in case.suspects:
             private_texts += [suspect.private.secret, suspect.private.declared_alibi.base_text]
         leaked = [t for t in private_texts if normalize_text(t) in blob]
@@ -277,18 +300,15 @@ def test_rf01_ac14_request_has_no_private_values_in_50_seeds(
         assert re.search(rf"\b{re.escape(solution.culprit_key)}\b", blob) is None, seed
 
 
-def test_rf01_ac33_request_never_carries_the_theft_time_outside_evidence(
+def test_d19_ac33_request_never_carries_the_theft_time_anywhere(
     build_request: Callable[..., Any], make_case: Callable[[int], Any]
 ):
+    """Without evidences the real theft hour cannot reach the LLM in any field (plan 6.1)."""
     for seed in range(N_SEEDS):
         case = make_case(seed)
         theft = hhmm(theft_minute(case))
-        data = dump(build_request(case))
-        evidence = data.pop(EVIDENCE)
-        assert theft not in json.dumps(data), f"seed {seed}: theft hour outside evidence"
-        for entry in evidence:
-            if theft in json.dumps(entry):
-                assert theft in entry[BASE], f"seed {seed}: {entry[SLOT]}"
+        raw = json.dumps(dump(build_request(case)), ensure_ascii=False)
+        assert theft not in raw, f"seed {seed}: theft hour {theft} in the request"
 
 
 def test_rf01_nfr1_request_fits_the_gateway_size_limit_in_50_seeds(
@@ -309,7 +329,7 @@ def test_rf01_ac14_first_request_has_no_feedback(sample_data: dict[str, Any]):
 def test_rf01_ac36_feedback_codes_are_passed_through(
     build_request: Callable[..., Any], sample_case: Any
 ):
-    entries = ("E3: N-4", "P1: N-6")
+    entries = ("L3: N-4", "P1: N-6")
     data = dump(build_request(sample_case, feedback=entries))
     assert data[FEEDBACK] == list(entries)
 
@@ -331,8 +351,13 @@ def _add_title(d: dict[str, Any]) -> None:
     d[TITLE] = "Robo de algo"
 
 
-def _drop_evidence(d: dict[str, Any]) -> None:
-    del d[EVIDENCE]
+def _add_evidence(d: dict[str, Any]) -> None:
+    """D19 (AC-38): a draft with an `evidence` key is a schema error."""
+    d[EVIDENCE] = [{SLOT: "E1", TEXT: "Una evidencia inventada por el modelo."}]
+
+
+def _add_empty_evidence(d: dict[str, Any]) -> None:
+    d[EVIDENCE] = []
 
 
 def _drop_victim(d: dict[str, Any]) -> None:
@@ -348,7 +373,7 @@ def _slot_without_text(d: dict[str, Any]) -> None:
 
 
 def _slot_without_slot_id(d: dict[str, Any]) -> None:
-    del d[EVIDENCE][0][SLOT]
+    del d[SUSPECTS][0][SLOT]
 
 
 def _victim_not_a_string(d: dict[str, Any]) -> None:
@@ -364,7 +389,7 @@ def _locations_not_a_list(d: dict[str, Any]) -> None:
 
 
 def _slot_text_not_a_string(d: dict[str, Any]) -> None:
-    d[EVIDENCE][1][TEXT] = 7
+    d[SUSPECTS][1][TEXT] = 7
 
 
 def _victim_is_an_object(d: dict[str, Any]) -> None:
@@ -373,7 +398,8 @@ def _victim_is_an_object(d: dict[str, Any]) -> None:
 
 INVALID_MUTATIONS = [
     pytest.param(_add_title, id="extra-title-field"),
-    pytest.param(_drop_evidence, id="missing-evidence"),
+    pytest.param(_add_evidence, id="extra-evidence-field"),
+    pytest.param(_add_empty_evidence, id="extra-empty-evidence-field"),
     pytest.param(_drop_victim, id="missing-victim"),
     pytest.param(_extra_field_in_slot, id="extra-field-in-slot"),
     pytest.param(_slot_without_text, id="slot-without-text"),
@@ -420,7 +446,17 @@ def test_rf01_ac4_draft_has_no_title_field(narrative_mod: Any):
     draft_cls = narrative_mod.NarrativeDraft
     assert TITLE not in draft_cls.model_fields
     schema_properties = set(draft_cls.model_json_schema()["properties"])
-    assert schema_properties == {VICTIM, ITEM, LOCATIONS, SUSPECTS, EVIDENCE}
+    assert schema_properties == {VICTIM, ITEM, LOCATIONS, SUSPECTS}
+    assert EVIDENCE not in draft_cls.model_fields
+    assert EVIDENCE not in draft_cls.model_json_schema().get("required", [])
+
+
+def test_d19_ac38_draft_json_with_evidence_is_rejected(
+    narrative_mod: Any, sample_data: dict[str, Any]
+):
+    payload = {**draft_data(sample_data), EVIDENCE: [{SLOT: "E1", TEXT: "x"}]}
+    with pytest.raises(ValidationError):
+        narrative_mod.NarrativeDraft.model_validate_json(json.dumps(payload))
 
 
 # ---------------------------------------------------------------------------

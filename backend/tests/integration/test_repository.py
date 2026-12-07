@@ -490,7 +490,7 @@ def _tagged_template_draft(case: Any) -> Any:
     renderer = importlib.import_module("app.domain.templates").TemplateRenderer()
     draft_cls = importlib.import_module("contracts.narrative").NarrativeDraft
     data = renderer.render(case).model_dump()
-    for group in ("locations", "suspects", "evidence"):
+    for group in ("locations", "suspects"):  # D19: the draft carries no evidence
         for entry in data[group]:
             entry["text"] = f"{TAG}{entry['slot']}"
     return draft_cls.model_validate(data)
@@ -513,7 +513,6 @@ def test_ac3_merged_template_case_is_saved_and_read_back_by_entity(tmp_path: Pat
         public = repo.get_public_case(game_id)
         slot_of_place = {e.name: e.slot for e in request.locations}
         slot_of_suspect = {e.name: e.slot for e in request.suspects}
-        slot_of_evidence = {e.base: e.slot for e in request.evidence}
         assert {loc["name"]: loc["text"] for loc in public["locations"]} == {
             name: f"{TAG}{slot}" for name, slot in slot_of_place.items()
         }, f"seed {seed}"
@@ -523,8 +522,10 @@ def test_ac3_merged_template_case_is_saved_and_read_back_by_entity(tmp_path: Pat
         for place_id in _location_ids(public, case).values():
             repo.inspect_location(game_id, place_id)
         listed = sorted(e["text"] for e in repo.list_discovered_evidence(game_id))
-        expected = sorted(f"{TAG}{slot_of_evidence[e.base_text]}" for e in case.evidence)
+        # D19 (AC-38): evidences are the exact canonical base_text, once each.
+        expected = sorted(e.base_text for e in case.evidence)
         assert listed == expected, f"seed {seed}"
+        assert not [text for text in listed if TAG in text], f"seed {seed}"
 
 
 # --------------------------------------------------------------------------- lock wait (#20)

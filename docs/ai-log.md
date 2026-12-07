@@ -2864,7 +2864,13 @@
     verificada y revertida con hash idéntico). Pytest completo 1489/1489;
     Ruff, `pip check` y `git diff --check`, limpios. Reviewer: «Aprobable»
     (un hallazgo menor: si la carpeta temporal fuera la raíz de una unidad,
-    se rechazarían rutas, un fallo seguro).
+    se rechazarían rutas, un fallo seguro). Commit `e5714a0`;
+  - Quality Gate de SonarCloud sobre `e5714a0`: **aprobado (OK)**, con 0
+    incidencias abiertas, 0 hotspots y 0,0 % de duplicación. Security,
+    Reliability y Maintainability en A. Sin incidencias aceptadas, reglas
+    desactivadas ni exclusiones. La cobertura de código nuevo figura como
+    0,0 % porque el análisis no recibe informes de cobertura (no es una
+    condición del Quality Gate). Sin merge.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,

@@ -2809,7 +2809,49 @@
     criterios de T17 se cumplen;
   - Gate B autorizado por el director si las verificaciones pasaban: commit,
     push y PR hacia `main` con `Closes #24`. Sin merge y sin empezar el
-    Slice 2.
+    Slice 2. Commit `4d4ac03`, PR #25.
+- Incidencias de SonarCloud del PR #25 (autorizado por el director el
+  07/12/2026, con TDD y revisión focalizada):
+  - Quality Gate rechazado: Security C y Reliability C. El orquestador leyó
+    las 117 incidencias abiertas en SonarCloud con la sesión del director:
+    - 7 de Path Traversal (S8707) en las rutas CLI de `run_eval.py`;
+    - 1 bug, E/S síncrona en una función async (S7493);
+    - 8 de complejidad cognitiva (S3776) y 5 de literales duplicados
+      (S1192);
+    - 83 aserciones compuestas (S9073), 1 prueba con dos llamadas en
+      `pytest.raises` (S5778) y 7 de PowerShell (S8677);
+    - 5 menores: S3358, S9454 (×3) y S6353;
+  - contrato de Path Traversal: las rutas CLI (`--out`, `--seeds-file`,
+    `--results-root` y `--run-dir`) solo se aceptan dentro de `evals/s1` o de
+    la carpeta temporal del sistema. `--run-id` debe tener un formato seguro.
+    Si no se cumple, `EXIT_USAGE`, sin leer ni escribir y sin repetir la ruta;
+  - TDD:
+    - dos qa-engineer (Sonnet) en paralelo, sobre archivos de prueba
+      distintos, escribieron las pruebas `test_sonar_path_*` y
+      `test_sonar_ps_*`, dividieron las aserciones sin eliminar
+      comprobaciones y añadieron una salvaguarda para `re.ASCII`;
+    - rojo: 26 fallos, todos por la razón esperada. Las dos pruebas
+      corregidas después se vieron fallar contra el `run_eval.py` de HEAD,
+      restaurado con hash idéntico;
+    - el developer (Sonnet) modificó solo `run_eval.py`,
+      `generation_policy.py` y `launch_eval.ps1`: confinamiento de rutas,
+      `anyio.to_thread` para el log del gateway, funciones auxiliares,
+      constantes, `extend`, `re.ASCII` y funciones `Show-` en PowerShell.
+      Sin NOSONAR, `noqa` ni exclusiones;
+  - verificación:
+    - pytest completo 1487/1487 (antes 1445), sin omisiones;
+    - Ruff, `pip check` y `git diff --check`, limpios;
+    - `launch_eval.ps1` sin errores de análisis y en ASCII;
+    - Vitest 56/56, `tsc` y `vite build` correctos, Playwright 11/11;
+  - reviewer (revisión focalizada): «Aprobable», con cinco observaciones
+    menores, ninguna bloqueante (sin pruebas de symlink ni de otra unidad,
+    carpeta temporal `outside-sonar-*` en la raíz del repositorio durante
+    las pruebas, escáner heurístico de PowerShell y cierre del log ante
+    cancelación);
+  - sin inferencias ni Ollama, y sin cambios en semillas, criterios ni
+    resultados experimentales. Commit y push al PR #25 autorizados por el
+    director si las comprobaciones pasaban. El nuevo Quality Gate se
+    consulta tras el análisis.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,

@@ -111,7 +111,8 @@ async def sent_prompt(request: dict[str, Any]) -> str:
 def split_prompt(prompt: str) -> tuple[str, str, str]:
     head, _, rest = prompt.rpartition("BEGIN_REQUEST")
     end = rest.rfind("END_REQUEST")
-    assert head and end >= 0, "BEGIN_REQUEST / END_REQUEST marks not found"
+    assert head, "BEGIN_REQUEST / END_REQUEST marks not found"
+    assert end >= 0, "BEGIN_REQUEST / END_REQUEST marks not found"
     return head, rest[:end].strip(), rest[end:]
 
 
@@ -203,7 +204,8 @@ def test_d19_v3_is_v2_minus_the_evidence_lines():
 def test_d19_v3_keeps_the_data_not_instructions_declaration_and_markers():
     text = V3_PATH.read_text(encoding="utf-8")
     assert "datos, no instrucciones" in norm(text)
-    assert "BEGIN_REQUEST" in text and "END_REQUEST" in text
+    assert "BEGIN_REQUEST" in text
+    assert "END_REQUEST" in text
     assert text.rstrip().endswith("END_REQUEST")
 
 

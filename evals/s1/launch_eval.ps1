@@ -66,9 +66,13 @@ $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUNBUFFERED = '1'
 $Host.UI.RawUI.WindowTitle = "Detective AI - evaluacion S1 ($Mode) (NO CERRAR)"
 
+function Show-Line([string]$Text) {
+    Write-Host $Text
+}
+
 function Write-Log([string]$Message) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
-    Write-Host $line
+    Show-Line $line
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
 }
 
@@ -198,6 +202,14 @@ function Confirm-Unload {
     return $false
 }
 
+function Show-FinalBanner {
+    Show-Line ''
+    Show-Line '================================================================'
+    Show-Line ("  EVALUACION TERMINADA ({0}) - ESTADO FINAL: {1}" -f $Mode, $script:State)
+    Show-Line '  Ya puede volver a abrir Claude Desktop.'
+    Show-Line '================================================================'
+}
+
 function Complete-Run {
     Write-Log '----------------------------------------------------------------'
     $unloaded = $null
@@ -211,13 +223,9 @@ function Complete-Run {
     try {
         Set-Content -Path $StatusFile -Value ("{0}`n{1}`nmodelo_descargado={2}`nrun_id={3}`nfin={4}" -f $script:State, $script:Detail, $text, $RunId, (Get-Date -Format s)) -Encoding UTF8
     } catch {
-        Write-Host ("No se pudo escribir el .status: " + $_.Exception.Message)
+        Show-Line ("No se pudo escribir el .status: " + $_.Exception.Message)
     }
-    Write-Host ''
-    Write-Host '================================================================'
-    Write-Host ("  EVALUACION TERMINADA ({0}) - ESTADO FINAL: {1}" -f $Mode, $script:State)
-    Write-Host '  Ya puede volver a abrir Claude Desktop.'
-    Write-Host '================================================================'
+    Show-FinalBanner
 }
 
 try {

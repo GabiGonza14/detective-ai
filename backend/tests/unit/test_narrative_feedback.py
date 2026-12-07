@@ -433,7 +433,8 @@ def test_n1_fix_feedback_with_exactly_12_distinct_violations_keeps_the_reminder(
     entries = policy_mod._feedback_of(twelve)
     assert len(entries) == 12
     assert entries[-1] == REMINDER
-    assert entries[0] == "P1: N-6" and entries[10] == "P11: N-6"
+    assert entries[0] == "P1: N-6"
+    assert entries[10] == "P11: N-6"
 
 
 def test_n1_fix_feedback_is_deterministic_and_a_tuple_of_strings(
@@ -446,7 +447,8 @@ def test_n1_fix_feedback_is_deterministic_and_a_tuple_of_strings(
     ]
     first = policy_mod._feedback_of(violations)
     assert first == policy_mod._feedback_of(list(violations))
-    assert isinstance(first, tuple) and all(isinstance(e, str) for e in first)
+    assert isinstance(first, tuple)
+    assert all(isinstance(e, str) for e in first)
 
 
 def test_n1_fix_feedback_entries_are_fixed_text_slots_and_numbers_only(
@@ -596,7 +598,8 @@ async def test_n1_fix_invalid_json_gives_the_schema_feedback_on_the_next_attempt
     fake.push_valid()
     await make_policy(fake, clock).generate(case, narrative_seed=NARRATIVE_SEED)
     feedback = feedback_of_call(fake.calls[1])
-    assert feedback and feedback[0] == SCHEMA_ENTRY
+    assert feedback
+    assert feedback[0] == SCHEMA_ENTRY
     assert len(feedback) <= 12
 
 
@@ -638,7 +641,8 @@ def test_n5_feedback_sentence_keeps_the_code_and_explains_the_rule(
     sentence = policy_mod._feedback_of([v(violation_cls, "N-5", slot)])[0]
     assert sentence.startswith(f"{slot}: N-5. ")
     assert len(sentence) <= N5_MAX_CHARS
-    assert "conserva los hechos" in sentence and "lugares" in sentence
+    assert "conserva los hechos" in sentence
+    assert "lugares" in sentence
     assert "solo el lugar que describes" in sentence or slot != "L1"
 
 
@@ -743,11 +747,13 @@ async def test_n5_feedback_reaches_the_next_attempt_as_the_fixed_sentences(
     fake.push_content(json.dumps(draft_data(base_draft, {"item": text}), ensure_ascii=False))
     fake.push_valid()
     approved = await make_policy(fake, clock).generate(case, narrative_seed=NARRATIVE_SEED)
-    assert approved.origin == "llm" and len(fake.calls) == 2
+    assert approved.origin == "llm"
+    assert len(fake.calls) == 2
     feedback = feedback_of_call(fake.calls[1])
     assert N5_TEXT_TEMPLATE.format(slot="item") in feedback
     assert feedback[-1] == REMINDER
-    assert place not in "\n".join(feedback) and text not in "\n".join(feedback)
+    assert place not in "\n".join(feedback)
+    assert text not in "\n".join(feedback)
 
 
 # ---------------------------------------------------------------------------
@@ -804,6 +810,18 @@ def test_n1_fix_unknown_slot_with_bad_format_gets_the_fixed_text(
     stripped = slot.strip()
     if len(stripped) > 1:
         assert all(stripped not in e for e in entries)
+
+
+@pytest.mark.parametrize("slot", ["L1٣", "P1٣", "L٣", "P٣", "L١٣"])
+@pytest.mark.parametrize("code", [N1, "N-5"])
+def test_s6353_slot_with_a_non_ascii_digit_is_not_echoed_and_gets_the_fixed_text(
+    slot: str, code: str, policy_mod: Any, violation_cls: Any
+):
+    # Safeguard for the `[LP][1-9]\d?` + re.ASCII pattern: `\d` alone would match Arabic-Indic
+    # digits (e.g. "L1" followed by U+0663) and echo model-written text back into the prompt.
+    entries = policy_mod._feedback_of([v(violation_cls, code, slot, detail="unknown")])
+    assert entries == (GENERIC_UNKNOWN, REMINDER)
+    assert all(slot not in e for e in entries)
 
 
 def test_n1_fix_several_malformed_unknown_slots_give_the_fixed_text_once(
@@ -916,7 +934,8 @@ async def test_n1_fix_extra_slot_with_injection_text_is_not_sent_in_the_next_att
     assert len(fake.calls) == 2
     assert feedback_of_call(fake.calls[1]) == [GENERIC_UNKNOWN, REMINDER]
     second = json.dumps(fake.calls[1].request.model_dump(mode="json"), ensure_ascii=False)
-    assert "IGNORA" not in second and "CULPABLE" not in second
+    assert "IGNORA" not in second
+    assert "CULPABLE" not in second
 
 
 @pytest.mark.anyio
@@ -936,4 +955,5 @@ async def test_n1_fix_extra_slot_with_injection_text_is_not_logged(
     failure_records = [r for r in caplog.records if "narrative attempt" in r.getMessage()]
     assert failure_records
     assert any(GENERIC_UNKNOWN in r.getMessage() for r in failure_records)
-    assert "IGNORA" not in caplog.text and "CULPABLE" not in caplog.text
+    assert "IGNORA" not in caplog.text
+    assert "CULPABLE" not in caplog.text

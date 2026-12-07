@@ -47,7 +47,8 @@ def norm(text: str) -> str:
 # v1 and v2 stay intact (AC-4, AC-14; D19 does not modify historical prompts)
 # ---------------------------------------------------------------------------
 def test_n1_fix_v1_is_kept_untouched_and_v2_exists():
-    assert V1_PATH.is_file() and V2_PATH.is_file()
+    assert V1_PATH.is_file()
+    assert V2_PATH.is_file()
     v1 = V1_PATH.read_text(encoding="utf-8")
     assert "Mejora el texto base de cada slot" in v1  # v1 keeps its original wording
     assert "{request_json}" in v1

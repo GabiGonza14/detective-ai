@@ -1056,8 +1056,10 @@ def test_d19_ac38_merge_rejects_a_draft_with_an_evidence_slot(
 ):
     data = base_draft.model_dump()
     data[SUSPECTS].append({SLOT: slot, TEXT: "Texto de evidencia inventado."})
+    # The schema accepts any string slot (N-1 is a validator rule), so only merge can raise.
+    draft = draft_cls.model_validate(data)
     with pytest.raises(ValueError):
-        merge(case, draft_cls.model_validate(data), origin=ORIGIN_LLM)
+        merge(case, draft, origin=ORIGIN_LLM)
 
 
 @pytest.mark.parametrize("origin", [ORIGIN_LLM, ORIGIN_TEMPLATE])

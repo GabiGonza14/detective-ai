@@ -97,33 +97,41 @@ class _Failure:
     feedback: tuple[str, ...] = ()
 
 
+def _n1_sentence(slot: str, v: NarrativeViolation) -> str | None:
+    """Feedback sentence of an N-1 violation, or None when its detail has no fixed sentence."""
+    if v.detail == "too_long" and v.length is not None and v.limit is not None:
+        target = v.limit * 8 // 10
+        return (
+            f"{slot}: longitud excesiva ({v.length} caracteres; máximo {v.limit}). "
+            f"Reformula el texto de manera más breve, con un objetivo aproximado de "
+            f"{target} caracteres, conservando los hechos originales."
+        )
+    if v.detail == "empty":
+        return (
+            f"{slot}: texto vacío. Escribe un texto breve para este slot conservando "
+            "los hechos del texto base."
+        )
+    if v.detail == "missing":
+        return f"{slot}: falta el slot. Incluye un texto para {slot}."
+    if v.detail == "duplicate":
+        return f"{slot}: slot repetido. Escribe un solo texto para {slot}."
+    if v.detail == "unknown":
+        return f"{slot}: slot no solicitado. Elimina {slot} y usa solo los slots recibidos."
+    return None
+
+
 def _feedback_sentence(v: NarrativeViolation) -> str:
     slot = v.slot
     if slot is None:
         return v.code
-    if slot not in ("victim", "item") and not re.fullmatch(r"[LP][1-9][0-9]?", slot):
+    if slot not in ("victim", "item") and not re.fullmatch(r"[LP][1-9]\d?", slot, re.ASCII):
         return _UNKNOWN_SLOTS_FEEDBACK  # model-written text never returns to the prompt
     if v.code == "N-5":
         return (_N5_LOCATION_FEEDBACK if slot[0] == "L" else _N5_TEXT_FEEDBACK).format(slot=slot)
     if v.code == "N-1":
-        if v.detail == "too_long" and v.length is not None and v.limit is not None:
-            target = v.limit * 8 // 10
-            return (
-                f"{slot}: longitud excesiva ({v.length} caracteres; máximo {v.limit}). "
-                f"Reformula el texto de manera más breve, con un objetivo aproximado de "
-                f"{target} caracteres, conservando los hechos originales."
-            )
-        if v.detail == "empty":
-            return (
-                f"{slot}: texto vacío. Escribe un texto breve para este slot conservando "
-                "los hechos del texto base."
-            )
-        if v.detail == "missing":
-            return f"{slot}: falta el slot. Incluye un texto para {slot}."
-        if v.detail == "duplicate":
-            return f"{slot}: slot repetido. Escribe un solo texto para {slot}."
-        if v.detail == "unknown":
-            return f"{slot}: slot no solicitado. Elimina {slot} y usa solo los slots recibidos."
+        sentence = _n1_sentence(slot, v)
+        if sentence is not None:
+            return sentence
     return f"{slot}: {v.code}"
 
 

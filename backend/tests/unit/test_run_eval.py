@@ -29,8 +29,11 @@ import inspect
 import io
 import itertools
 import json
+import os
+import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -149,7 +152,8 @@ def _verify_sums(run_dir: Path) -> None:
 @pytest.fixture(scope="module")
 def harness() -> Iterator[Any]:
     spec = importlib.util.spec_from_file_location("s1_run_eval", HARNESS_PATH)
-    assert spec is not None and spec.loader is not None, "evals/s1/run_eval.py not found"
+    assert spec is not None, "evals/s1/run_eval.py not found"
+    assert spec.loader is not None, "evals/s1/run_eval.py not found"
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclasses with postponed annotations need it
     spec.loader.exec_module(module)
@@ -234,7 +238,8 @@ def test_t15_make_seeds_is_deterministic_and_63_bits(harness: Any, tmp_path: Pat
     assert doc["label"] == "detective-ai/S1/NFR-6"
     assert doc["rubric_positions"] == [1, 3, 5, 7, 9]
     assert doc["reserves"] == [2, 4, 6, 8, 10]
-    assert doc["status"] == "approved-by-director" and doc["method"]
+    assert doc["status"] == "approved-by-director"
+    assert doc["method"]
     assert [s["tag"] for s in doc["seeds"]] == TAGS
     values = [s["engine_seed"] for s in doc["seeds"]] + [s["narrative_seed"] for s in doc["seeds"]]
     assert len(set(values)) == 20
@@ -255,8 +260,10 @@ def test_t15_make_seeds_refuses_to_overwrite_without_force(harness: Any, tmp_pat
 
 def test_t15_readme_documents_the_formula_and_that_results_are_not_added_to_git() -> None:
     text = README_PATH.read_text(encoding="utf-8")
-    assert '"big") >> (256 - 63)' in text and "utf-8" in text
-    assert "T15-probe" in text and "--probe-index" in text
+    assert '"big") >> (256 - 63)' in text
+    assert "utf-8" in text
+    assert "T15-probe" in text
+    assert "--probe-index" in text
     assert "no se añade automáticamente" in text
     assert "2^-63" in text
 
@@ -277,7 +284,8 @@ def test_t15_probe_seeds_follow_the_documented_formula(harness: Any, tmp_path: P
     assert [p["tag"] for p in doc["probes"]] == ["p01", "p02", "p03", "p04"]
     assert doc["probe_label"] == "detective-ai/S1/T15-probe"
     assert doc["probe_narrative_label"] == "detective-ai/S1/T15-probe/narrative"
-    assert "256 - 63" in doc["formula"] and "utf-8" in doc["formula"]
+    assert "256 - 63" in doc["formula"]
+    assert "utf-8" in doc["formula"]
     for i, probe in enumerate(doc["probes"]):
         assert probe["engine_seed"] == _top_63_bits(f"detective-ai/S1/T15-probe/{i}")
         assert probe["narrative_seed"] == _top_63_bits(f"detective-ai/S1/T15-probe/narrative/{i}")
@@ -315,10 +323,12 @@ def test_t15_verify_seeds_passes_and_never_prints_a_value(
     doc = _seeds_doc(harness, tmp_path)
     assert harness.main(["verify-seeds", "--seeds-file", str(tmp_path / "seeds.json")]) == 0
     out = capsys.readouterr().out
-    assert "VERIFY-SEEDS OK" in out and "FAIL" not in out
+    assert "VERIFY-SEEDS OK" in out
+    assert "FAIL" not in out
     assert "db_path_separate_from_normal_db" in out
     for item in [*doc["seeds"], *doc["probes"]]:
-        assert str(item["engine_seed"]) not in out and str(item["narrative_seed"]) not in out
+        assert str(item["engine_seed"]) not in out
+        assert str(item["narrative_seed"]) not in out
 
 
 def _probe_equals_official(d: dict[str, Any]) -> None:
@@ -363,7 +373,8 @@ def test_t15_verify_seeds_fails_on_tampering(
     (tmp_path / "seeds.json").write_text(json.dumps(doc), encoding="utf-8")
     code = harness.main(["verify-seeds", "--seeds-file", str(tmp_path / "seeds.json")])
     out = capsys.readouterr().out
-    assert code != 0 and f"FAIL {failing}" in out
+    assert code != 0
+    assert f"FAIL {failing}" in out
 
 
 def test_t15_execution_refuses_tampered_seeds_before_any_ollama_call(
@@ -400,14 +411,19 @@ def test_t15_dry_run_measures_every_case(dry_run: SimpleNamespace) -> None:
     rows = _metrics(dry_run.run_dir)
     assert [r["tag"] for r in rows] == TAGS
     for row in rows:
-        assert row["ok"] == "true" and row["origin"] == "llm"
-        assert row["persisted_ok"] == "true" and row["within_deadline"] == "true"
+        assert row["ok"] == "true"
+        assert row["origin"] == "llm"
+        assert row["persisted_ok"] == "true"
+        assert row["within_deadline"] == "true"
         assert float(row["e2e_s"]) <= 300
-        assert row["total_duration_s"] and row["load_duration_s"] and row["eval_count"]
+        assert row["total_duration_s"]
+        assert row["load_duration_s"]
+        assert row["eval_count"]
     first_valid = {r["tag"] for r in rows if r["first_attempt_valid"] == "true"}
     assert first_valid == set(TAGS) - {"s03"}  # position 3 is scripted to need a retry
     retried = next(r for r in rows if r["tag"] == "s03")
-    assert retried["attempts"] == "2" and retried["valid_after_retries"] == "true"
+    assert retried["attempts"] == "2"
+    assert retried["valid_after_retries"] == "true"
     assert "N-1:schema" in retried["validation_codes"]
 
 
@@ -419,11 +435,16 @@ def test_t15_dry_run_attempts_keep_request_messages_and_raw_response(
     assert len(attempts) == 11  # 10 cases + 1 retry
     for item in attempts:
         assert item["request"]["prompt_version"] == "case_narrate.v3"
-        assert "evidence" not in item["request"] and "evidence" not in item["request"]["limits"]
-        assert item["raw_response"] is not None and item["latency_s"] >= 0
-        assert item["record"] and item["record"][0]["messages"][0]["role"] == "user"
+        assert "evidence" not in item["request"]
+        assert "evidence" not in item["request"]["limits"]
+        assert item["raw_response"] is not None
+        assert item["latency_s"] >= 0
+        assert item["record"]
+        assert item["record"][0]["messages"][0]["role"] == "user"
         assert item["record"][0]["response"] == item["raw_response"]
-        assert "valid" in item and "validation_codes" in item and "meta" in item
+        assert "valid" in item
+        assert "validation_codes" in item
+        assert "meta" in item
 
 
 # D19 (T15-D19, AC-38). ASSUMED API of the harness, to be implemented by the developer:
@@ -666,7 +687,8 @@ def test_ac3_persisted_facts_match_the_engine(dry_run: SimpleNamespace) -> None:
         canonical = _read(dry_run.run_dir / "cases" / f"{entry['tag']}.canonical.json")
         expected = engine.generate(level=models.Level.EASY, seed=entry["engine_seed"])
         assert canonical["case"] == expected.model_dump(mode="json")
-        assert canonical["persistence_checks"] and all(canonical["persistence_checks"].values())
+        assert canonical["persistence_checks"]
+        assert all(canonical["persistence_checks"].values())
 
 
 def test_t15_dry_run_rejects_a_non_empty_results_folder(
@@ -762,7 +784,8 @@ def test_t15_config_records_disabled_fallback_parameters_and_record_mode(
 ) -> None:
     config = _read(dry_run.run_dir / "config.json")
     assert config["fallback_enabled"] is False
-    assert config["mode"] == "dry-run" and config["dry_run"] is True
+    assert config["mode"] == "dry-run"
+    assert config["dry_run"] is True
     assert config["policy"]["DEADLINE_S"] == 300
     assert config["policy"]["MAX_ATTEMPTS"] == 3
     assert config["policy"]["RESERVE_S"] == 5
@@ -777,7 +800,8 @@ def test_t15_config_records_disabled_fallback_parameters_and_record_mode(
     assert config["versions"]["prompt"] == "case_narrate.v3"
     prompt = EVAL_DIR.parents[1] / "backend" / "gateway" / "prompts" / "case_narrate.v3.md"
     assert config["versions"]["prompt_sha256"] == hashlib.sha256(prompt.read_bytes()).hexdigest()
-    assert config["versions"]["engine"] and config["versions"]["catalog"]
+    assert config["versions"]["engine"]
+    assert config["versions"]["catalog"]
     assert config["record_mode"]["only_this_run"] is True
     assert config["record_mode"]["GATEWAY_RECORD_DIR"].endswith("record")
     assert config["seeds"]["values_in_this_file"] is False
@@ -817,7 +841,8 @@ def test_t15_ram_gate_blocks_before_any_ollama_call(
     assert code == harness.EXIT_RAM_GATE  # _ForbiddenOllama would have raised otherwise
     run_dir = home / "results" / "gate"
     assert _read(run_dir / "status.json")["state"] == "RAM_GATE_BLOCKED"
-    assert not (run_dir / "metrics.csv").exists() and not (run_dir / "record").exists()
+    assert not (run_dir / "metrics.csv").exists()
+    assert not (run_dir / "record").exists()
 
 
 def test_t15_ram_abort_before_the_first_case_keeps_every_artifact(
@@ -886,7 +911,8 @@ def test_t16_finalize_passes_when_every_nfr6_criterion_is_met(
     assert result["extra"]["fallback"]["status"] == "PASS"
     assert result["extra"]["isolation"]["status"] == "PASS"
     summary = (run_dir / "summary.md").read_text(encoding="utf-8")
-    assert "PASS" in summary and "DRY-RUN" in summary
+    assert "PASS" in summary
+    assert "DRY-RUN" in summary
     _verify_sums(run_dir)
 
 
@@ -1062,12 +1088,14 @@ def test_t16_latency_stats_are_reported_separately_from_the_criterion(
     assert stats["median_all_s"] == 65.0  # criterion: failed cases included
     assert stats["median_successful_s"] == 60.0
     assert stats["max_s"] == 295.0
-    assert stats["case_timeouts"] == 1 and stats["attempt_timeouts"] == 2
+    assert stats["case_timeouts"] == 1
+    assert stats["attempt_timeouts"] == 2
     assert result["criteria"]["median_latency"]["value"] == "65.0 s"
     assert "mediana de exitosos 60.0" in result["criteria"]["median_latency"]["detail"]
     assert _read(run_dir / "metrics_summary.json") == stats
     summary = (run_dir / "summary.md").read_text(encoding="utf-8")
-    assert "Mediana de casos exitosos: 60.0" in summary and "Maximo: 295.0" in summary
+    assert "Mediana de casos exitosos: 60.0" in summary
+    assert "Maximo: 295.0" in summary
     assert "Timeouts de caso: 1" in summary
 
 
@@ -1199,7 +1227,9 @@ def test_t15_check_passes_and_reports_the_digest(
     _patch_check(monkeypatch, harness, _stub_ollama([]), 6.0, [])
     assert harness.main(["check"]) == 0
     out = capsys.readouterr().out
-    assert "abc123" in out and "CHECK OK" in out and out.isascii()
+    assert "abc123" in out
+    assert "CHECK OK" in out
+    assert out.isascii()
 
 
 @pytest.mark.parametrize(
@@ -1223,7 +1253,8 @@ def test_t15_check_fails_with_a_non_zero_exit_code(
     _patch_check(monkeypatch, harness, stub, ram_gb, gateways)
     assert harness.main(["check"]) == harness.EXIT_FAILED
     out = capsys.readouterr().out
-    assert f"[FAIL] {cause}" in out and "CHECK FALLIDO" in out
+    assert f"[FAIL] {cause}" in out
+    assert "CHECK FALLIDO" in out
 
 
 def test_t15_session_timings_are_parsed_from_the_manager_logs(harness: Any) -> None:
@@ -1247,8 +1278,10 @@ def test_t15_cpu_samples_are_summarized_without_assuming_the_inference_stopped(
         for i in range(12)
     ]
     summary = harness.summarize_samples(rows)
-    assert summary["n"] == 12 and summary["cpu_pct_max"] == 100.0
-    assert summary["cpu_pct_mean_last10"] == 0.0 and summary["model_loaded_at_end"] is True
+    assert summary["n"] == 12
+    assert summary["cpu_pct_max"] == 100.0
+    assert summary["cpu_pct_mean_last10"] == 0.0
+    assert summary["model_loaded_at_end"] is True
     assert harness.summarize_samples([]) == {"n": 0}
 
 
@@ -1305,7 +1338,8 @@ def test_t15_unload_and_verify_unloads_with_keep_alive_zero_and_checks_ps(harnes
     with _FakeOllamaServer(loaded=True) as fake:
         api = harness.real_ollama_api(fake.url)
         result = harness.unload_and_verify(api, "qwen2.5:3b", wait_s=5)
-    assert result["verified"] is True and result["ps_empty"] is True
+    assert result["verified"] is True
+    assert result["ps_empty"] is True
     assert fake.posts == [{"model": "qwen2.5:3b", "keep_alive": 0, "stream": False}]
 
 
@@ -1313,13 +1347,15 @@ def test_t15_unload_and_verify_reports_a_model_that_stays_loaded(harness: Any) -
     with _FakeOllamaServer(loaded=True, unloads=False) as fake:
         api = harness.real_ollama_api(fake.url)
         result = harness.unload_and_verify(api, "qwen2.5:3b", wait_s=2)
-    assert result["verified"] is False and result["ps_after"] == ["qwen2.5:3b"]
+    assert result["verified"] is False
+    assert result["ps_after"] == ["qwen2.5:3b"]
 
 
 def test_t15_unload_and_verify_survives_a_dead_server(harness: Any) -> None:
     api = harness.real_ollama_api("http://127.0.0.1:1")
     result = harness.unload_and_verify(api, "qwen2.5:3b", 2)
-    assert result["verified"] is False and result["error"]
+    assert result["verified"] is False
+    assert result["error"]
 
 
 def test_t15_warm_up_loads_without_inference_and_sampling_records_ps(harness: Any) -> None:
@@ -1327,8 +1363,10 @@ def test_t15_warm_up_loads_without_inference_and_sampling_records_ps(harness: An
         api = harness.real_ollama_api(fake.url)
         api.warm_up("qwen2.5:3b")
         rows = anyio.run(harness.sample_ollama, api, 2)
-    assert fake.posts[0]["prompt"] == "" and fake.posts[0]["keep_alive"] == "2m"
-    assert len(rows) == 2 and all(r["ps_models"] == ["qwen2.5:3b"] for r in rows)
+    assert fake.posts[0]["prompt"] == ""
+    assert fake.posts[0]["keep_alive"] == "2m"
+    assert len(rows) == 2
+    assert all(r["ps_models"] == ["qwen2.5:3b"] for r in rows)
     assert all({"t_s", "ollama_cpu_pct_total", "per_process"} <= set(r) for r in rows)
 
 
@@ -1363,10 +1401,12 @@ def test_t15_ram_watch_aborts_smoke_and_cut_while_a_step_is_running(
     args = [mode, "--seeds-file", str(seeds), "--results-root", str(home / "r"), "--run-id", "w"]
     assert harness.main(args) == harness.EXIT_RAM_ABORT
     status = _read(home / "r" / "w" / "status.json")
-    assert status["state"] == "ABORTED_RAM" and status["gateways_left"] == 0
+    assert status["state"] == "ABORTED_RAM"
+    assert status["gateways_left"] == 0
     if mode == "smoke":
         rows = _metrics(home / "r" / "w")
-        assert [r["tag"] for r in rows] == ["p01"] and rows[0]["error_type"] == "INTERRUPTED"
+        assert [r["tag"] for r in rows] == ["p01"]
+        assert rows[0]["error_type"] == "INTERRUPTED"
 
 
 @pytest.mark.parametrize(
@@ -1451,18 +1491,24 @@ def test_t15_exploratory_smoke_runs_at_2_8_gb_and_records_the_exception(
         harness, monkeypatch, tmp_path, mode="smoke", provider=provider, ram_gb=2.8,
         extra=("--exploratory-gate",),
     )  # fmt: skip
-    assert res.code == 0 and provider.calls == 1  # one case, no retry after AiUnavailable
+    assert res.code == 0
+    assert provider.calls == 1  # one case, no retry after AiUnavailable
     config = _read(res.run_dir / "config.json")
     status = _read(res.run_dir / "status.json")
     for doc in (config, status):
-        assert doc["exploratory_gate"] is True and doc["gate_used_gb"] == 2.7
-        assert doc["abort_gb"] == 1.0 and doc["official_evaluation"] is False
-    assert config["fallback_enabled"] is False and config["model"]["name"] == "qwen2.5:3b"
+        assert doc["exploratory_gate"] is True
+        assert doc["gate_used_gb"] == 2.7
+        assert doc["abort_gb"] == 1.0
+        assert doc["official_evaluation"] is False
+    assert config["fallback_enabled"] is False
+    assert config["model"]["name"] == "qwen2.5:3b"
     summary = (res.run_dir / "summary.md").read_text(encoding="utf-8")
     assert "smoke exploratorio, no es la evaluación oficial NFR-6" in summary
     raw = (res.run_dir / "summary.md").read_bytes()  # UTF-8 without BOM, no double encoding
-    assert not raw.startswith(b"\xef\xbb\xbf") and b"\xc3\x83" not in raw
-    assert "evaluación oficial NFR-6".encode() in raw and raw.decode("utf-8") == summary
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    assert b"\xc3\x83" not in raw
+    assert "evaluación oficial NFR-6".encode() in raw
+    assert raw.decode("utf-8") == summary
 
 
 @pytest.mark.parametrize(("ram_gb", "flag"), [(2.8, False), (2.6, True)])
@@ -1475,7 +1521,8 @@ def test_t15_gate_blocks_below_the_applicable_threshold(
     )
     assert res.code == harness.EXIT_RAM_GATE
     status = _read(res.run_dir / "status.json")
-    assert status["state"] == "RAM_GATE_BLOCKED" and status["exploratory_gate"] is flag
+    assert status["state"] == "RAM_GATE_BLOCKED"
+    assert status["exploratory_gate"] is flag
     assert status["gate_used_gb"] == (2.7 if flag else 3.6)
 
 
@@ -1545,9 +1592,12 @@ def test_cutx_exploratory_cut_runs_at_2_8_gb_and_records_the_exception(
     config = _read(res.run_dir / "config.json")
     status = _read(res.run_dir / "status.json")
     for doc in (config, status):
-        assert doc["exploratory_gate"] is True and doc["gate_used_gb"] == 2.7
-        assert doc["abort_gb"] == 1.0 and doc["official_evaluation"] is False
-    assert config["fallback_enabled"] is False and config["model"]["name"] == "qwen2.5:3b"
+        assert doc["exploratory_gate"] is True
+        assert doc["gate_used_gb"] == 2.7
+        assert doc["abort_gb"] == 1.0
+        assert doc["official_evaluation"] is False
+    assert config["fallback_enabled"] is False
+    assert config["model"]["name"] == "qwen2.5:3b"
     assert status["gateways_left"] == 0
     summary = (res.run_dir / "summary.md").read_text(encoding="utf-8")
     assert "cut exploratorio" in summary
@@ -1574,9 +1624,11 @@ def test_cutx_exploratory_cut_is_blocked_at_2_6_gb_without_loading_the_model(
     )
     assert res.code == harness.EXIT_RAM_GATE
     status = _read(res.run_dir / "status.json")
-    assert status["state"] == "RAM_GATE_BLOCKED" and status["exploratory_gate"] is True
+    assert status["state"] == "RAM_GATE_BLOCKED"
+    assert status["exploratory_gate"] is True
     assert status["gate_used_gb"] == 2.7
-    assert calls == [] and res.stub.warm_ups == []  # no step ran, the model was never loaded
+    assert calls == []
+    assert res.stub.warm_ups == []  # no step ran, the model was never loaded
 
 
 def test_cutx_cut_without_the_flag_still_needs_the_official_gate(
@@ -1584,7 +1636,8 @@ def test_cutx_cut_without_the_flag_still_needs_the_official_gate(
 ) -> None:
     calls = _patch_fast_cut_steps(monkeypatch, harness)
     res = _run_real(harness, monkeypatch, tmp_path, mode="cut", ram_gb=2.8)
-    assert res.code == harness.EXIT_RAM_GATE and calls == []
+    assert res.code == harness.EXIT_RAM_GATE
+    assert calls == []
     assert _read(res.run_dir / "status.json")["gate_used_gb"] == 3.6
 
 
@@ -1608,8 +1661,10 @@ def test_cutx_exploratory_cut_ram_abort_during_the_model_load_unloads_without_re
     assert Loading.warm_ups == ["qwen2.5:3b"]  # one load, no retry
     assert Loading.unloads == ["qwen2.5:3b"]  # unload requested
     status = _read(res.run_dir / "status.json")
-    assert status["state"] == "ABORTED_RAM" and status["unload"]["verified"] is True
-    assert status["exploratory_gate"] is True and status["abort_gb"] == 1.0
+    assert status["state"] == "ABORTED_RAM"
+    assert status["unload"]["verified"] is True
+    assert status["exploratory_gate"] is True
+    assert status["abort_gb"] == 1.0
     assert status["gateways_left"] == 0
 
 
@@ -1630,10 +1685,12 @@ def test_cutx_exploratory_cut_ram_abort_during_inference_unloads_without_retry(
         memory=_collapsing_memory(drop),
     )  # fmt: skip
     assert res.code == harness.EXIT_RAM_ABORT
-    assert runs == ["a"] and later == []  # step (a) ran once; nothing was retried or continued
+    assert runs == ["a"]
+    assert later == []  # step (a) ran once; nothing was retried or continued
     assert res.stub.unloads == ["qwen2.5:3b"]
     status = _read(res.run_dir / "status.json")
-    assert status["state"] == "ABORTED_RAM" and status["unload"]["verified"] is True
+    assert status["state"] == "ABORTED_RAM"
+    assert status["unload"]["verified"] is True
     assert status["gateways_left"] == 0
 
 
@@ -1660,7 +1717,8 @@ def test_cutx_exploratory_cut_step_timeout_or_external_cancel_leaves_the_model_u
     )
     assert res.stub.unloads == ["qwen2.5:3b"]
     status = _read(res.run_dir / "status.json")
-    assert status["unload"]["verified"] is True and status["gateways_left"] == 0
+    assert status["unload"]["verified"] is True
+    assert status["gateways_left"] == 0
     assert status["state"] != "ABORTED_RAM"
 
 
@@ -1696,8 +1754,10 @@ def test_t15_ram_monitor_samples_before_the_first_provider_call(
     holder = tmp_path / "home" / "r" / "x"
     provider = _UnavailableProvider(lambda: holder / "ram.csv")
     res = _run_real(harness, monkeypatch, tmp_path, mode="smoke", provider=provider)
-    assert res.code == 0 and provider.calls == 1
-    assert provider.ram_lines is not None and provider.ram_lines >= 2  # header + sample(s)
+    assert res.code == 0
+    assert provider.calls == 1
+    assert provider.ram_lines is not None
+    assert provider.ram_lines >= 2  # header + sample(s)
 
 
 def _collapsing_memory(drop: threading.Event) -> Callable[[], Any]:
@@ -1729,7 +1789,8 @@ def test_t15_ram_abort_during_inference_cancels_once_unloads_and_does_not_retry(
     assert SlowProvider.calls == 1  # no retry after the abort
     assert res.stub.unloads == ["qwen2.5:3b"]  # unload requested
     status = _read(res.run_dir / "status.json")
-    assert status["state"] == "ABORTED_RAM" and status["unload"]["verified"] is True
+    assert status["state"] == "ABORTED_RAM"
+    assert status["unload"]["verified"] is True
 
 
 def test_t15_ram_abort_during_model_load_cancels_the_warm_up(
@@ -1749,7 +1810,8 @@ def test_t15_ram_abort_during_model_load_cancels_the_warm_up(
         memory=_collapsing_memory(drop),
     )  # fmt: skip
     assert res.code == harness.EXIT_RAM_ABORT
-    assert Loading.warm_ups == ["qwen2.5:3b"] and Loading.unloads == ["qwen2.5:3b"]
+    assert Loading.warm_ups == ["qwen2.5:3b"]
+    assert Loading.unloads == ["qwen2.5:3b"]
     assert _read(res.run_dir / "status.json")["state"] == "ABORTED_RAM"
 
 
@@ -1760,10 +1822,14 @@ def test_cutx_launcher_exploratory_gate_is_smoke_and_cut_only_and_passes_the_fla
     # Mode guard: valid for smoke and cut; `run` ends in ERROR before doing anything.
     index = next(i for i, ln in enumerate(lines) if "$ExploratoryGate -and $Mode" in ln)
     guard = lines[index]
-    assert "'smoke'" in guard and "'cut'" in guard and "'run'" not in guard
+    assert "'smoke'" in guard
+    assert "'cut'" in guard
+    assert "'run'" not in guard
     message = lines[index + 1]
-    assert "Set-Result 'ERROR'" in message and "No se hizo nada" in message
-    assert "smoke" in message and "cut" in message
+    assert "Set-Result 'ERROR'" in message
+    assert "No se hizo nada" in message
+    assert "smoke" in message
+    assert "cut" in message
     assert "$ExploratoryGate -and $Mode -ne 'smoke'" not in text  # the smoke-only guard is gone
     # Gates: official 3.6 by default, exploratory 2.7.
     assert "if ($ExploratoryGate) { $MinAvailGB = 2.7 }" in text
@@ -1786,17 +1852,26 @@ def test_cutx_launcher_documents_the_exploratory_gate_for_smoke_and_cut() -> Non
 def test_t15_launcher_never_uses_the_cli_and_always_writes_its_status() -> None:
     text = LAUNCHER_PATH.read_text(encoding="ascii")
     lowered = text.lower()
-    assert "} finally {" in text and "Complete-Run" in text
-    assert "& ollama" not in lowered and "ollama ps" not in lowered
-    assert "ollama stop" not in lowered and "taskkill" not in lowered
+    assert "} finally {" in text
+    assert "Complete-Run" in text
+    assert "& ollama" not in lowered
+    assert "ollama ps" not in lowered
+    assert "ollama stop" not in lowered
+    assert "taskkill" not in lowered
     http_words = ("Invoke-RestMethod", "Invoke-WebRequest")
     calls = [ln for ln in text.splitlines() if any(word in ln for word in http_words)]
-    assert calls and all("-TimeoutSec" in ln for ln in calls)  # every HTTP call is bounded
-    assert "/api/ps" in text and "/api/generate" in text and "keep_alive" in text
-    assert "Get-NetTCPConnection" in text and "OwningProcess" in text
-    assert "HasExited" in text and "StartTime" in text
+    assert calls
+    assert all("-TimeoutSec" in ln for ln in calls)  # every HTTP call is bounded
+    assert "/api/ps" in text
+    assert "/api/generate" in text
+    assert "keep_alive" in text
+    assert "Get-NetTCPConnection" in text
+    assert "OwningProcess" in text
+    assert "HasExited" in text
+    assert "StartTime" in text
     assert "$family -notcontains $portOwner" in text  # port owner must be ours or a child
-    assert "[switch]$AllowNumParallel" in text and "--allow-num-parallel" in text
+    assert "[switch]$AllowNumParallel" in text
+    assert "--allow-num-parallel" in text
     assert "run_eval.py fue interrumpido (codigo 5)" in text
 
 
@@ -1806,11 +1881,250 @@ def test_t15_launcher_is_ascii_only_and_never_sets_persistent_variables() -> Non
     text = raw.decode("ascii")
     assert "setx" not in text.lower()
     assert "SetEnvironmentVariable" not in text
-    assert "'Machine'" not in text and "'User'" not in text
+    assert "'Machine'" not in text
+    assert "'User'" not in text
     assert "$psi.EnvironmentVariables['OLLAMA_NUM_PARALLEL']" in text
     assert text.count("OLLAMA_NUM_PARALLEL") >= 2  # the env of the child process + the doc
-    assert "[switch]$StartOllama" in text and "Read-Host" in text
+    assert "[switch]$StartOllama" in text
+    assert "Read-Host" in text
     assert "ValidateSet('smoke', 'cut', 'run')" in text
-    assert "--probe-index" in text and "--seed-index" not in text
-    assert "Invoke-CimMethod" in text and "Win32_Process" in text
+    assert "--probe-index" in text
+    assert "--seed-index" not in text
+    assert "Invoke-CimMethod" in text
+    assert "Win32_Process" in text
     assert "keep_alive" in text  # unload goes through HTTP, not through the CLI
+
+
+# Sonar powershelldre:S8677: `Write-Host` only inside functions named `Show-*` (or at script
+# level, outside any function). Simple scan: `function Name {` ... matching `}` by brace count.
+def _write_host_owners(text: str) -> list[tuple[int, str | None]]:
+    """(line number, enclosing function name or None) of every `Write-Host` use."""
+    owners: list[tuple[int, str | None]] = []
+    current: str | None = None
+    depth = 0
+    opened = False
+    for number, line in enumerate(text.splitlines(), start=1):
+        code = line.split("#", 1)[0]
+        if current is None:
+            match = re.match(r"\s*function\s+([\w-]+)", code)
+            if match:
+                current, depth, opened = match.group(1), 0, False
+        if "Write-Host" in code:
+            owners.append((number, current))
+        if current is not None:
+            depth += code.count("{") - code.count("}")
+            opened = opened or "{" in code
+            if opened and depth <= 0:
+                current = None
+    return owners
+
+
+def test_sonar_ps_write_host_only_inside_show_functions_or_outside_functions() -> None:
+    text = LAUNCHER_PATH.read_text(encoding="ascii")
+    owners = _write_host_owners(text)
+    assert owners, "the launcher is expected to print with Write-Host somewhere"
+    offenders = [(n, f) for n, f in owners if f is not None and not f.startswith("Show-")]
+    assert offenders == [], offenders
+
+
+# --------------------------------------------------------------------------- sonar path traversal
+# Sonar pythonsecurity:S8707 (Issue #24, PR #25). Approved contract: every CLI path is resolved
+# with `os.path.realpath` and accepted only inside `EVAL_DIR` or the system temp directory;
+# otherwise `main()` returns EXIT_USAGE, touches nothing and the message does not echo the path.
+# `--run-id` must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and not contain "..".
+EXECUTE_MODES = ["dry-run", "smoke", "cut", "run"]
+
+
+@pytest.fixture
+def outside_paths() -> Iterator[list[Path]]:
+    """Paths outside the allowed roots that a failing test might create; always cleaned up."""
+    created: list[Path] = []
+    yield created
+    for path in created:
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+
+
+def _outside(name: str) -> Path:
+    """Repository root entry: outside `evals/s1` and outside the system temp directory."""
+    return EVAL_DIR / ".." / ".." / name
+
+
+def _spy_io(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Real paths of every `Path` read/write/open attempted while the spy is active."""
+    touched: list[str] = []
+
+    def wrap(name: str) -> None:
+        original = getattr(Path, name)
+
+        def spy(self: Path, *args: Any, **kwargs: Any) -> Any:
+            touched.append(os.path.realpath(self))
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, name, spy)
+
+    for method in ("read_text", "read_bytes", "write_text", "write_bytes", "open"):
+        wrap(method)
+    return touched
+
+
+def _mode_args(mode: str, seeds: Path, results_root: Path, run_id: str = "x") -> list[str]:
+    return [
+        mode,
+        "--seeds-file",
+        str(seeds),
+        "--results-root",
+        str(results_root),
+        f"--run-id={run_id}",  # `=` form: argparse must not read "-lead" as an option
+        "--coherence-n",
+        "0",
+    ]
+
+
+def _assert_rejected(
+    harness: Any,
+    capsys: pytest.CaptureFixture[str],
+    touched: list[str],
+    argv: list[str],
+    outside: Path,
+) -> None:
+    code = harness.main(argv)
+    out = capsys.readouterr().out
+    real = os.path.realpath(outside)
+    assert code == harness.EXIT_USAGE
+    assert str(outside) not in out
+    assert real not in out
+    assert outside.name not in out
+    assert not [p for p in touched if p == real or p.startswith(real + os.sep)]
+
+
+def test_sonar_path_make_seeds_out_outside_allowed_roots_is_rejected(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    outside_paths: list[Path],
+) -> None:
+    target = _outside("outside-sonar-seeds.json")
+    outside_paths.append(target.resolve())
+    touched = _spy_io(monkeypatch)
+    _assert_rejected(harness, capsys, touched, ["make-seeds", "--out", str(target)], target)
+    assert not target.exists()
+
+
+def test_sonar_path_verify_seeds_file_outside_allowed_roots_is_rejected(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = _outside("outside-sonar-verify.json")
+    touched = _spy_io(monkeypatch)
+    argv = ["verify-seeds", "--seeds-file", str(target)]
+    _assert_rejected(harness, capsys, touched, argv, target)
+
+
+@pytest.mark.parametrize("mode", EXECUTE_MODES)
+def test_sonar_path_execute_seeds_file_outside_allowed_roots_is_rejected(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    home, _ = _sandbox(monkeypatch, harness, tmp_path)
+    capsys.readouterr()
+    target = _outside("outside-sonar-seeds-file.json")
+    touched = _spy_io(monkeypatch)
+    argv = _mode_args(mode, target, home / "results")
+    _assert_rejected(harness, capsys, touched, argv, target)
+    assert not (home / "results").exists()
+
+
+@pytest.mark.parametrize("mode", EXECUTE_MODES)
+def test_sonar_path_execute_results_root_outside_allowed_roots_is_rejected(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    outside_paths: list[Path],
+    mode: str,
+) -> None:
+    _, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    capsys.readouterr()
+    target = _outside("outside-sonar-results")
+    outside_paths.append(target.resolve())
+    touched = _spy_io(monkeypatch)
+    _assert_rejected(harness, capsys, touched, _mode_args(mode, seeds, target), target)
+    assert not target.exists()
+
+
+def test_sonar_path_finalize_run_dir_outside_allowed_roots_is_rejected(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    outside_paths: list[Path],
+) -> None:
+    # Own scratch directory at the repository root (never a versioned folder), removed by the
+    # fixture even if the test fails.
+    target = _outside("outside-sonar-run")
+    outside_paths.append(target.resolve())
+    target.mkdir(exist_ok=True)
+    evaluated: list[Path] = []
+
+    def spy_evaluation(run_dir: Path, *args: Any, **kwargs: Any) -> None:
+        evaluated.append(run_dir)
+        raise harness.HarnessError("must not be reached")
+
+    monkeypatch.setattr(harness, "write_evaluation", spy_evaluation)
+    touched = _spy_io(monkeypatch)
+    _assert_rejected(harness, capsys, touched, ["finalize", "--run-dir", str(target)], target)
+    assert evaluated == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "run_id"),
+    [
+        *itertools.product(EXECUTE_MODES, ["../escape", "a/b"]),
+        ("dry-run", ".."),
+        ("dry-run", "a..b"),
+        ("dry-run", ".hidden"),
+        ("dry-run", "-lead"),
+        ("dry-run", "a b"),
+        ("dry-run", "a\\b"),
+        ("dry-run", "..\\escape"),
+    ],
+)
+def test_sonar_path_invalid_run_id_is_rejected_without_creating_folders(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    run_id: str,
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    capsys.readouterr()
+    code = harness.main(_mode_args(mode, seeds, home / "results", run_id))
+    out = capsys.readouterr().out
+    assert code == harness.EXIT_USAGE
+    assert out.strip()  # a Spanish message was printed through `say`
+    assert not (home / "results").exists()
+    assert not (home / "escape").exists()
+
+
+@pytest.mark.parametrize("run_id", ["20261207-005139-cut", "x", "w", "A1.b_c-d"])
+def test_sonar_path_valid_run_ids_keep_working(
+    harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_id: str
+) -> None:
+    home, seeds = _sandbox(monkeypatch, harness, tmp_path)
+    assert harness.main(_dry_args(home, seeds, run_id)) == 0
+    assert (home / "results" / run_id / "status.json").is_file()
+
+
+def test_sonar_path_dotdot_resolving_inside_the_temp_directory_is_accepted(
+    harness: Any, tmp_path: Path
+) -> None:
+    assert Path(os.path.realpath(tmp_path)).is_relative_to(os.path.realpath(tempfile.gettempdir()))
+    (tmp_path / "sub").mkdir()
+    target = tmp_path / "sub" / ".." / "seeds-dotdot.json"
+    assert harness.main(["make-seeds", "--out", str(target)]) == 0
+    assert (tmp_path / "seeds-dotdot.json").is_file()

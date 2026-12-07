@@ -32,6 +32,7 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -39,6 +40,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -158,6 +160,14 @@ METRIC_FIELDS = [
 ]
 TIMEOUT_ERRORS = ("GenerationTimeout", "HarnessTimeout")
 
+SUMS_NAME = "SHA256SUMS.txt"
+DB_NAME = "eval.sqlite3"
+ISOLATION_NAME = "isolation.json"
+ATTEMPTS_NAME = "attempts.jsonl"
+METRICS_NAME = "metrics.csv"
+
+RUN_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*", re.ASCII)
+
 
 class HarnessError(Exception):
     """Controlled error: the message is safe to print (no seeds, no paths)."""
@@ -166,6 +176,25 @@ class HarnessError(Exception):
 def say(message: str) -> None:
     """ASCII-only console output; seeds are never passed here."""
     print(message.encode("ascii", "replace").decode("ascii"), flush=True)
+
+
+def confine_cli_path(raw: str) -> Path:
+    """Resolve a CLI path and accept it only inside `EVAL_DIR` or the system temp directory.
+
+    The message never repeats the rejected path.
+    """
+    resolved = os.path.realpath(raw)
+    for root in (os.path.realpath(EVAL_DIR), os.path.realpath(tempfile.gettempdir())):
+        try:
+            if os.path.commonpath([resolved, root]) == root:
+                return Path(resolved)
+        except ValueError:  # different drives
+            continue
+    raise HarnessError("Ruta fuera de las carpetas permitidas (evals/s1 o la carpeta temporal).")
+
+
+def is_valid_run_id(run_id: str) -> bool:
+    return RUN_ID_PATTERN.fullmatch(run_id) is not None and ".." not in run_id
 
 
 def now_iso() -> str:
@@ -237,9 +266,9 @@ def sha256_file(path: Path) -> str:
 
 
 def write_sums(run_dir: Path) -> None:
-    files = [p for p in run_dir.rglob("*") if p.is_file() and p.name != "SHA256SUMS.txt"]
+    files = [p for p in run_dir.rglob("*") if p.is_file() and p.name != SUMS_NAME]
     entries = sorted((p.relative_to(run_dir).as_posix(), sha256_file(p)) for p in files)
-    write_text(run_dir / "SHA256SUMS.txt", "".join(f"{h}  {rel}\n" for rel, h in entries))
+    write_text(run_dir / SUMS_NAME, "".join(f"{h}  {rel}\n" for rel, h in entries))
 
 
 def git_info() -> dict[str, Any]:
@@ -375,7 +404,7 @@ def compute_seed_checks(document: dict[str, Any]) -> dict[str, bool]:
 
 def db_path_is_separate() -> bool:
     """The harness database (inside results/) is never the normal application database."""
-    harness_db = (RESULTS_ROOT / "any-run" / "eval.sqlite3").resolve()
+    harness_db = (RESULTS_ROOT / "any-run" / DB_NAME).resolve()
     try:
         normal = Settings.from_env().db_path.resolve()
     except ValueError:
@@ -405,7 +434,12 @@ def load_probes(path: Path) -> list[SeedEntry]:
 
 def command_verify_seeds(args: argparse.Namespace) -> int:
     try:
-        document = json.loads(Path(args.seeds_file).read_text(encoding="utf-8"))
+        seeds_path = confine_cli_path(args.seeds_file)
+    except HarnessError as exc:
+        say(str(exc))
+        return EXIT_USAGE
+    try:
+        document = json.loads(seeds_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         say("seeds.json ausente o ilegible")
         return EXIT_USAGE
@@ -663,6 +697,25 @@ def print_checks(items: Sequence[CheckItem]) -> None:
         say(f"[{item.level.upper():4}] {item.name}: {item.detail}")
 
 
+def _resolve_exploratory_gate(
+    args: argparse.Namespace, mode: str, requested: float | None
+) -> float:
+    if mode not in ("smoke", "check", "cut"):
+        raise HarnessError("--exploratory-gate solo se acepta en smoke, check y cut")
+    if requested not in (None, EXPLORATORY_MIN_AVAIL_GB):
+        raise HarnessError("con --exploratory-gate la puerta es exactamente 2.7 GB")
+    if getattr(args, "allow_num_parallel", False):
+        raise HarnessError("--exploratory-gate no admite --allow-num-parallel")
+    if getattr(args, "model", DEFAULT_MODEL) != DEFAULT_MODEL:
+        raise HarnessError(f"--exploratory-gate solo admite el modelo {DEFAULT_MODEL}")
+    if getattr(args, "base_url", DEFAULT_BASE_URL) != DEFAULT_BASE_URL:
+        raise HarnessError("--exploratory-gate solo admite la --base-url predeterminada")
+    default_probe = 2 if mode == "cut" else 1
+    if getattr(args, "probe_index", default_probe) != default_probe:
+        raise HarnessError(f"--exploratory-gate solo admite --probe-index {default_probe}")
+    return EXPLORATORY_MIN_AVAIL_GB
+
+
 def resolve_gate(args: argparse.Namespace, mode: str) -> float:
     """The RAM gate in GB. The only way below 3.6 GB is `--exploratory-gate` (exactly 2.7 GB).
 
@@ -670,20 +723,7 @@ def resolve_gate(args: argparse.Namespace, mode: str) -> float:
     """
     requested = args.min_avail_gb
     if args.exploratory_gate:
-        if mode not in ("smoke", "check", "cut"):
-            raise HarnessError("--exploratory-gate solo se acepta en smoke, check y cut")
-        if requested not in (None, EXPLORATORY_MIN_AVAIL_GB):
-            raise HarnessError("con --exploratory-gate la puerta es exactamente 2.7 GB")
-        if getattr(args, "allow_num_parallel", False):
-            raise HarnessError("--exploratory-gate no admite --allow-num-parallel")
-        if getattr(args, "model", DEFAULT_MODEL) != DEFAULT_MODEL:
-            raise HarnessError(f"--exploratory-gate solo admite el modelo {DEFAULT_MODEL}")
-        if getattr(args, "base_url", DEFAULT_BASE_URL) != DEFAULT_BASE_URL:
-            raise HarnessError("--exploratory-gate solo admite la --base-url predeterminada")
-        default_probe = 2 if mode == "cut" else 1
-        if getattr(args, "probe_index", default_probe) != default_probe:
-            raise HarnessError(f"--exploratory-gate solo admite --probe-index {default_probe}")
-        return EXPLORATORY_MIN_AVAIL_GB
+        return _resolve_exploratory_gate(args, mode, requested)
     if requested is None:
         return MIN_AVAIL_GB
     if requested < MIN_AVAIL_GB:
@@ -916,50 +956,72 @@ def detect_leaks(tag: str, case: CanonicalCase, public: dict[str, Any]) -> list[
     }
     candidates: list[dict[str, Any]] = []
     for slot, text in texts.items():
-        joined = f" {' '.join(_tokens(text))} "
-        base_joined = f" {' '.join(_tokens(bases.get(slot, '')))} "
-        for source, private in private_sources(case):
-            hits = [g for g in _ngrams(_tokens(private)) if f" {g} " in joined]
-            hits = [g for g in hits if f" {g} " not in base_joined]
-            if hits:
-                candidates.append(
-                    {
-                        "case": tag,
-                        "slot": slot,
-                        "kind": "private_ngram",
-                        "source": source,
-                        "matched": hits[:3],
-                    }
-                )
-        lowered = normalize_text(text)
-        for match in re.finditer(re.escape(culprit_name), lowered):
-            window = lowered[max(0, match.start() - 60) : match.end() + 60]
-            if _AUTHORSHIP_RE.search(window):
-                candidates.append(
-                    {
-                        "case": tag,
-                        "slot": slot,
-                        "kind": "culprit_declared",
-                        "source": "culprit",
-                        "matched": [window.strip()],
-                    }
-                )
-                break
-        allowed = set(clock_times(bases.get(slot, "")))
-        if slot == "victim":
-            allowed.add(format_clock(case.discovery_minute))
-        extra = [c for c in clock_times(text) if c in private_hours and c not in allowed]
-        if extra:
-            candidates.append(
+        base = bases.get(slot, "")
+        candidates.extend(_ngram_candidates(tag, slot, text, base, case))
+        declared = _culprit_declared_candidate(tag, slot, text, culprit_name)
+        if declared is not None:
+            candidates.append(declared)
+        hour = _private_hour_candidate(tag, slot, text, base, case, private_hours)
+        if hour is not None:
+            candidates.append(hour)
+    return candidates
+
+
+def _ngram_candidates(
+    tag: str, slot: str, text: str, base: str, case: CanonicalCase
+) -> list[dict[str, Any]]:
+    joined = f" {' '.join(_tokens(text))} "
+    base_joined = f" {' '.join(_tokens(base))} "
+    found: list[dict[str, Any]] = []
+    for source, private in private_sources(case):
+        hits = [g for g in _ngrams(_tokens(private)) if f" {g} " in joined]
+        hits = [g for g in hits if f" {g} " not in base_joined]
+        if hits:
+            found.append(
                 {
                     "case": tag,
                     "slot": slot,
-                    "kind": "private_hour",
-                    "source": "timeline",
-                    "matched": extra,
+                    "kind": "private_ngram",
+                    "source": source,
+                    "matched": hits[:3],
                 }
             )
-    return candidates
+    return found
+
+
+def _culprit_declared_candidate(
+    tag: str, slot: str, text: str, culprit_name: str
+) -> dict[str, Any] | None:
+    lowered = normalize_text(text)
+    for match in re.finditer(re.escape(culprit_name), lowered):
+        window = lowered[max(0, match.start() - 60) : match.end() + 60]
+        if _AUTHORSHIP_RE.search(window):
+            return {
+                "case": tag,
+                "slot": slot,
+                "kind": "culprit_declared",
+                "source": "culprit",
+                "matched": [window.strip()],
+            }
+    return None
+
+
+def _private_hour_candidate(
+    tag: str, slot: str, text: str, base: str, case: CanonicalCase, private_hours: set[str]
+) -> dict[str, Any] | None:
+    allowed = set(clock_times(base))
+    if slot == "victim":
+        allowed.add(format_clock(case.discovery_minute))
+    extra = [c for c in clock_times(text) if c in private_hours and c not in allowed]
+    if not extra:
+        return None
+    return {
+        "case": tag,
+        "slot": slot,
+        "kind": "private_hour",
+        "source": "timeline",
+        "matched": extra,
+    }
 
 
 def _options_seed_ok(text: str, entries: Sequence[SeedEntry]) -> tuple[str, bool]:
@@ -983,32 +1045,46 @@ def _options_seed_ok(text: str, entries: Sequence[SeedEntry]) -> tuple[str, bool
     return "\n".join(lines), ok
 
 
-def check_isolation(run_dir: Path, entries: Sequence[SeedEntry]) -> dict[str, Any]:
-    """No seed value in any artifact but `canonical.json`; only the narrative seed in options."""
+def _seed_needles(entries: Sequence[SeedEntry]) -> list[tuple[str, str, str]]:
     needles: list[tuple[str, str, str]] = []
     for entry in entries:
         needles.append((entry.tag, "engine_seed", str(entry.engine_seed)))
         for offset in range(GenerationPolicy.MAX_ATTEMPTS):
             value = str(entry.narrative_seed + offset)
             needles.append((entry.tag, "narrative_seed", value))
-    skipped = {"isolation.json", "SHA256SUMS.txt"}
+    return needles
+
+
+def _isolation_scan_files(run_dir: Path) -> list[Path]:
+    skipped = {ISOLATION_NAME, SUMS_NAME}
+    return [
+        path
+        for path in sorted(run_dir.rglob("*"))
+        if path.is_file()
+        and path.suffix != ".sqlite3"
+        and path.name not in skipped
+        and not path.name.endswith(".canonical.json")
+    ]
+
+
+def check_isolation(run_dir: Path, entries: Sequence[SeedEntry]) -> dict[str, Any]:
+    """No seed value in any artifact but `canonical.json`; only the narrative seed in options."""
+    needles = _seed_needles(entries)
     violations: list[dict[str, str]] = []
     options_ok = True
     scanned = 0
-    for path in sorted(run_dir.rglob("*")):
-        if not path.is_file() or path.suffix == ".sqlite3" or path.name in skipped:
-            continue
-        if path.name.endswith(".canonical.json"):
-            continue
+    for path in _isolation_scan_files(run_dir):
         text = path.read_text(encoding="utf-8", errors="replace")
-        if path.name == "attempts.jsonl":
+        if path.name == ATTEMPTS_NAME:
             text, ok = _options_seed_ok(text, entries)
             options_ok = options_ok and ok
         scanned += 1
         relative = path.relative_to(run_dir).as_posix()
-        for tag, kind, value in needles:
-            if value in text:
-                violations.append({"file": relative, "case": tag, "kind": kind})
+        violations.extend(
+            {"file": relative, "case": tag, "kind": kind}
+            for tag, kind, value in needles
+            if value in text
+        )
     return {
         "ok": not violations and options_ok,
         "files_scanned": scanned,
@@ -1080,31 +1156,44 @@ def summarize_samples(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _track_new_processes(tracked: dict[int, psutil.Process]) -> None:
+    for proc in ollama_processes():
+        if proc.pid not in tracked:
+            try:
+                proc.cpu_percent(None)  # priming call
+            except psutil.Error:
+                continue
+            tracked[proc.pid] = proc
+
+
+def _cpu_per_process(tracked: dict[int, psutil.Process]) -> dict[str, float]:
+    per_process: dict[str, float] = {}
+    for pid, proc in list(tracked.items()):
+        try:
+            per_process[f"{proc.name()}:{pid}"] = proc.cpu_percent(None)
+        except psutil.Error:
+            tracked.pop(pid, None)
+    return per_process
+
+
+async def _ps_model_names(api: OllamaApi) -> list[str]:
+    try:
+        listed = await anyio.to_thread.run_sync(api.ps)
+        return [str(m.get("name")) for m in listed]
+    except (httpx.HTTPError, ValueError, OSError):
+        return ["<ps-error>"]
+
+
 async def sample_ollama(api: OllamaApi, seconds: int) -> list[dict[str, Any]]:
     """CPU of the `ollama*` processes (percent of one core) and `/api/ps`, once per second."""
     tracked: dict[int, psutil.Process] = {}
     rows: list[dict[str, Any]] = []
     started = time.monotonic()
     for _ in range(seconds):
-        for proc in ollama_processes():
-            if proc.pid not in tracked:
-                try:
-                    proc.cpu_percent(None)  # priming call
-                except psutil.Error:
-                    continue
-                tracked[proc.pid] = proc
+        _track_new_processes(tracked)
         await anyio.sleep(1.0)
-        per_process: dict[str, float] = {}
-        for pid, proc in list(tracked.items()):
-            try:
-                per_process[f"{proc.name()}:{pid}"] = proc.cpu_percent(None)
-            except psutil.Error:
-                tracked.pop(pid, None)
-        try:
-            listed = await anyio.to_thread.run_sync(api.ps)
-            models = [str(m.get("name")) for m in listed]
-        except (httpx.HTTPError, ValueError, OSError):
-            models = ["<ps-error>"]
+        per_process = _cpu_per_process(tracked)
+        models = await _ps_model_names(api)
         rows.append(
             {
                 "t_s": round(time.monotonic() - started, 1),
@@ -1337,7 +1426,7 @@ class RunContext:
 
     @property
     def db_path(self) -> Path:
-        return self.run_dir / "eval.sqlite3"
+        return self.run_dir / DB_NAME
 
     @property
     def gateway_log(self) -> Path:
@@ -1346,7 +1435,7 @@ class RunContext:
 
 def make_settings(run_dir: Path, args: argparse.Namespace) -> Settings:
     return Settings(
-        db_path=run_dir / "eval.sqlite3",
+        db_path=run_dir / DB_NAME,
         ai_provider="mcp",
         fake_mode="valid",
         narrative_fallback=False,
@@ -1383,7 +1472,9 @@ async def provider_context(ctx: RunContext) -> AsyncIterator[AiProvider]:
         return
     from app.main import build_server_parameters  # lazy: not needed by dry-run
 
-    with ctx.gateway_log.open("w", encoding="utf-8") as errlog:
+    # `stdio_client` needs a real file (with `fileno`) as `errlog`; open it off the event loop.
+    errlog = await anyio.to_thread.run_sync(partial(ctx.gateway_log.open, "w", encoding="utf-8"))
+    with closing(errlog):
         manager = mcp_session.GatewaySessionManager(
             build_server_parameters(ctx.settings), errlog=errlog
         )
@@ -1532,9 +1623,9 @@ async def generate_one(ctx: RunContext, entry: SeedEntry) -> dict[str, Any]:
 
 
 def flush_partial(ctx: RunContext) -> None:
-    write_csv(ctx.run_dir / "metrics.csv", METRIC_FIELDS, ctx.rows)
+    write_csv(ctx.run_dir / METRICS_NAME, METRIC_FIELDS, ctx.rows)
     write_text(
-        ctx.run_dir / "attempts.jsonl",
+        ctx.run_dir / ATTEMPTS_NAME,
         "".join(json.dumps(a, ensure_ascii=False) + "\n" for a in ctx.recorder.attempts),
     )
 
@@ -1763,7 +1854,8 @@ def unload_and_verify(api: OllamaApi, model: str, wait_s: int = UNLOAD_WAIT_S) -
 
 def build_config(ctx: RunContext) -> dict[str, Any]:
     args = ctx.args
-    document = read_json(Path(args.seeds_file), {})
+    seeds_path = confine_cli_path(args.seeds_file)
+    document = read_json(seeds_path, {})
     memory = psutil.virtual_memory()
     return {
         "run_id": ctx.run_dir.name,
@@ -1820,7 +1912,7 @@ def build_config(ctx: RunContext) -> dict[str, Any]:
             "ram_total_gb": round(getattr(memory, "total", 0) / GB, 2),
         },
         "seeds": {
-            "file_sha256": sha256_file(Path(args.seeds_file)),
+            "file_sha256": sha256_file(seeds_path),
             "label": document.get("label"),
             "status": document.get("status"),
             "values_in_this_file": False,
@@ -1930,11 +2022,11 @@ def finish_run(ctx: RunContext, state: str, detail: str) -> None:
     if ctx.recorder is not None:
         flush_partial(ctx)
     else:
-        write_csv(ctx.run_dir / "metrics.csv", METRIC_FIELDS, [])
-        write_text(ctx.run_dir / "attempts.jsonl", "")
+        write_csv(ctx.run_dir / METRICS_NAME, METRIC_FIELDS, [])
+        write_text(ctx.run_dir / ATTEMPTS_NAME, "")
     write_json(ctx.run_dir / "leaks.json", leaks_document(ctx))
     write_json(ctx.run_dir / "rubric.json", rubric_template())
-    write_json(ctx.run_dir / "isolation.json", check_isolation(ctx.run_dir, ctx.seeds))
+    write_json(ctx.run_dir / ISOLATION_NAME, check_isolation(ctx.run_dir, ctx.seeds))
     write_status(
         ctx.run_dir,
         state,
@@ -2061,20 +2153,7 @@ def _leaks_criterion(leaks: dict[str, Any]) -> dict[str, Any]:
     return _criterion("leaks", description, threshold, f"{confirmed}/{N_SEEDS}", status)
 
 
-def evaluate_run(run_dir: Path) -> dict[str, Any]:
-    config = read_json(run_dir / "config.json")
-    if config is None:
-        raise HarnessError("la carpeta no contiene config.json")
-    status = read_json(run_dir / "status.json", {})
-    rows = read_metrics(run_dir / "metrics.csv")
-    ram = read_ram(run_dir / "ram.csv")
-    coherence = read_json(run_dir / "coherence.json", {"total": 0, "coherent": 0})
-    leaks = read_json(run_dir / "leaks.json", {})
-    rubric = read_json(run_dir / "rubric.json", {})
-    isolation = read_json(run_dir / "isolation.json", {})
-    mode = config["mode"]
-    n_first = sum(1 for r in rows if r["first_attempt_valid"])
-    n_valid = sum(1 for r in rows if r["valid_after_retries"])
+def _latency_stats(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], float | None]:
     latencies = [r["e2e_s"] for r in rows if r["e2e_s"] is not None]
     median = statistics.median(latencies) if latencies else None
     ok_latencies = [r["e2e_s"] for r in rows if r["ok"] and r["e2e_s"] is not None]
@@ -2086,18 +2165,25 @@ def evaluate_run(run_dir: Path) -> dict[str, Any]:
         "case_timeouts": sum(1 for r in rows if r["error_type"] in TIMEOUT_ERRORS),
         "attempt_timeouts": sum(r["attempt_timeouts"] for r in rows),
     }
-    ram_min = min(ram) if ram else None
+    return stats, median
+
+
+def _coherence_criterion(coherence: dict[str, Any]) -> dict[str, Any]:
     total = coherence["total"]
     coherent_ok = total >= COHERENCE_TARGET and coherence["coherent"] == total
-    rubric_item, rubric_info = _rubric_criterion(rows, rubric)
-    criteria = {
-        "coherence": _criterion(
-            "coherence",
-            "Semillas del motor coherentes",
-            f"{COHERENCE_TARGET}/{COHERENCE_TARGET}",
-            f"{coherence['coherent']}/{coherence['total']}",
-            "PASS" if coherent_ok else "FAIL",
-        ),
+    return _criterion(
+        "coherence",
+        "Semillas del motor coherentes",
+        f"{COHERENCE_TARGET}/{COHERENCE_TARGET}",
+        f"{coherence['coherent']}/{coherence['total']}",
+        "PASS" if coherent_ok else "FAIL",
+    )
+
+
+def _attempt_criteria(rows: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    n_first = sum(1 for r in rows if r["first_attempt_valid"])
+    n_valid = sum(1 for r in rows if r["valid_after_retries"])
+    return {
         "first_attempt": _criterion(
             "first_attempt",
             "Narrativas validas al primer intento",
@@ -2113,33 +2199,64 @@ def evaluate_run(run_dir: Path) -> dict[str, Any]:
             f"{n_valid}/{N_SEEDS}",
             "PASS" if n_valid >= WITH_RETRIES_MIN else "FAIL",
         ),
-        "median_latency": _criterion(
-            "median_latency",
-            "Mediana de create_game extremo a extremo",
-            f"<= {MEDIAN_MAX_S:.0f} s",
-            "n/a" if median is None else f"{median:.1f} s",
-            "PASS" if median is not None and median <= MEDIAN_MAX_S else "FAIL",
-            f"incluye casos fallidos; mediana de exitosos {stats['median_successful_s']} s, "
-            f"maximo {stats['max_s']} s, timeouts de caso {stats['case_timeouts']}",
-        ),
-        "ram_min": _criterion(
-            "ram_min",
-            "RAM disponible minima durante la corrida",
-            f">= {RAM_MIN_GB} GB",
-            "n/a" if ram_min is None else f"{ram_min:.2f} GB",
-            "PASS" if ram_min is not None and ram_min >= RAM_MIN_GB else "FAIL",
-        ),
+    }
+
+
+def _latency_criterion(median: float | None, stats: dict[str, Any]) -> dict[str, Any]:
+    return _criterion(
+        "median_latency",
+        "Mediana de create_game extremo a extremo",
+        f"<= {MEDIAN_MAX_S:.0f} s",
+        "n/a" if median is None else f"{median:.1f} s",
+        "PASS" if median is not None and median <= MEDIAN_MAX_S else "FAIL",
+        f"incluye casos fallidos; mediana de exitosos {stats['median_successful_s']} s, "
+        f"maximo {stats['max_s']} s, timeouts de caso {stats['case_timeouts']}",
+    )
+
+
+def _ram_criterion(ram: Sequence[float]) -> dict[str, Any]:
+    ram_min = min(ram) if ram else None
+    return _criterion(
+        "ram_min",
+        "RAM disponible minima durante la corrida",
+        f">= {RAM_MIN_GB} GB",
+        "n/a" if ram_min is None else f"{ram_min:.2f} GB",
+        "PASS" if ram_min is not None and ram_min >= RAM_MIN_GB else "FAIL",
+    )
+
+
+def _verdict_of(criteria: dict[str, dict[str, Any]]) -> str:
+    statuses = [c["status"] for c in criteria.values()]
+    if "FAIL" in statuses:
+        return "NO CONFIRMADO: al menos un criterio NFR-6 falla (NFR-9)"
+    if "PENDING" in statuses:
+        return "PENDIENTE: faltan la confirmacion de filtraciones o la rubrica del director"
+    return "TODOS LOS CRITERIOS PASAN (la confirmacion de NFR-9 es decision del director)"
+
+
+def evaluate_run(run_dir: Path) -> dict[str, Any]:
+    config = read_json(run_dir / "config.json")
+    if config is None:
+        raise HarnessError("la carpeta no contiene config.json")
+    status = read_json(run_dir / "status.json", {})
+    rows = read_metrics(run_dir / METRICS_NAME)
+    ram = read_ram(run_dir / "ram.csv")
+    coherence = read_json(run_dir / "coherence.json", {"total": 0, "coherent": 0})
+    leaks = read_json(run_dir / "leaks.json", {})
+    rubric = read_json(run_dir / "rubric.json", {})
+    isolation = read_json(run_dir / ISOLATION_NAME, {})
+    mode = config["mode"]
+    stats, median = _latency_stats(rows)
+    rubric_item, rubric_info = _rubric_criterion(rows, rubric)
+    criteria = {
+        "coherence": _coherence_criterion(coherence),
+        **_attempt_criteria(rows),
+        "median_latency": _latency_criterion(median, stats),
+        "ram_min": _ram_criterion(ram),
         "leaks": _leaks_criterion(leaks),
         "rubric": rubric_item,
     }
     extra = _extra_checks(config, status, rows, isolation)
-    statuses = [c["status"] for c in criteria.values()]
-    if "FAIL" in statuses:
-        verdict = "NO CONFIRMADO: al menos un criterio NFR-6 falla (NFR-9)"
-    elif "PENDING" in statuses:
-        verdict = "PENDIENTE: faltan la confirmacion de filtraciones o la rubrica del director"
-    else:
-        verdict = "TODOS LOS CRITERIOS PASAN (la confirmacion de NFR-9 es decision del director)"
     return {
         "run_id": config["run_id"],
         "mode": mode,
@@ -2147,7 +2264,7 @@ def evaluate_run(run_dir: Path) -> dict[str, Any]:
         "applicable": mode in ("run", "dry-run"),
         "criteria": criteria,
         "extra": extra,
-        "verdict": verdict,
+        "verdict": _verdict_of(criteria),
         "rubric": rubric_info,
         "latency_stats": stats,
         "rows": rows,
@@ -2160,7 +2277,10 @@ def _extra_checks(
     config: dict[str, Any], status: dict[str, Any], rows: list[dict], isolation: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
     def check(identifier: str, description: str, passed: bool | None) -> dict[str, Any]:
-        value = "N/A" if passed is None else ("PASS" if passed else "FAIL")
+        if passed is None:
+            value = "N/A"
+        else:
+            value = "PASS" if passed else "FAIL"
         return {"id": identifier, "description": description, "status": value}
 
     done = [r for r in rows if r["ok"]]
@@ -2193,76 +2313,107 @@ def _extra_checks(
     }
 
 
-def render_summary(evaluation: dict[str, Any]) -> str:
+def _summary_header(evaluation: dict[str, Any]) -> list[str]:
     config = evaluation["config"]
     status = evaluation["status"]
+    model = config["model"]
+    ollama = config["ollama"]
     lines = [f"# Resumen de la ejecucion `{evaluation['run_id']}`", ""]
     lines.append(f"- Modo: `{evaluation['mode']}`")
     if evaluation["dry_run"]:
         lines.append("- **DRY-RUN: proveedor simulado, sin modelo. No es evidencia de NFR-6.**")
-    model = config["model"]
-    ollama = config["ollama"]
-    lines.append(f"- Modelo: `{model['name']}` (digest `{model.get('digest')}`)")
-    lines.append(
-        f"- Ollama: `{ollama.get('version')}`; "
-        f"OLLAMA_NUM_PARALLEL observado: `{ollama.get('num_parallel_observed')}`"
-    )
-    lines.append(f"- Commit: `{config['git']['commit']}` (dirty: {config['git']['dirty']})")
-    lines.append(f"- Estado final: `{status.get('state')}` {status.get('detail', '')}".rstrip())
-    lines.append(f"- Fallback desactivado: {config.get('fallback_enabled') is False}")
-    lines.append(
-        f"- Puerta de RAM usada: {config.get('gate_used_gb')} GB; umbral de aborto: "
-        f"{config.get('abort_gb')} GB; evaluacion oficial: {config.get('official_evaluation')}"
+    lines.extend(
+        [
+            f"- Modelo: `{model['name']}` (digest `{model.get('digest')}`)",
+            f"- Ollama: `{ollama.get('version')}`; "
+            f"OLLAMA_NUM_PARALLEL observado: `{ollama.get('num_parallel_observed')}`",
+            f"- Commit: `{config['git']['commit']}` (dirty: {config['git']['dirty']})",
+            f"- Estado final: `{status.get('state')}` {status.get('detail', '')}".rstrip(),
+            f"- Fallback desactivado: {config.get('fallback_enabled') is False}",
+            f"- Puerta de RAM usada: {config.get('gate_used_gb')} GB; umbral de aborto: "
+            f"{config.get('abort_gb')} GB; "
+            f"evaluacion oficial: {config.get('official_evaluation')}",
+        ]
     )
     if config.get("exploratory_gate"):
-        if evaluation["mode"] == "cut":
-            lines.append(
-                "- **Aviso: cut exploratorio, no es la evaluación oficial NFR-6** "
-                "(puerta excepcional de 2,7 GB autorizada por el director el 07/12/2026)."
-            )
-        else:
-            lines.append(
-                "- **Aviso: smoke exploratorio, no es la evaluación oficial NFR-6** "
-                "(puerta excepcional de 2,7 GB autorizada por el director el 06/12/2026)."
-            )
-    lines.append("")
-    if not evaluation["applicable"]:
-        lines.append("Los criterios NFR-6 solo se evaluan en `run` (10 semillas).")
-    else:
-        lines += ["## Criterios NFR-6", ""]
-        lines += ["| Criterio | Umbral | Valor | Estado |", "|---|---|---|---|"]
-        for item in evaluation["criteria"].values():
-            note = f" ({item['detail']})" if item["detail"] else ""
-            lines.append(
-                f"| {item['description']} | {item['threshold']} | {item['value']}{note} "
-                f"| **{item['status']}** |"
-            )
-        lines += ["", f"**Veredicto:** {evaluation['verdict']}", ""]
-        rubric = evaluation["rubric"]
+        lines.append(_exploratory_notice(evaluation["mode"]))
+    return lines
+
+
+def _exploratory_notice(mode: str) -> str:
+    if mode == "cut":
+        return (
+            "- **Aviso: cut exploratorio, no es la evaluación oficial NFR-6** "
+            "(puerta excepcional de 2,7 GB autorizada por el director el 07/12/2026)."
+        )
+    return (
+        "- **Aviso: smoke exploratorio, no es la evaluación oficial NFR-6** "
+        "(puerta excepcional de 2,7 GB autorizada por el director el 06/12/2026)."
+    )
+
+
+def _summary_criteria_lines(evaluation: dict[str, Any]) -> list[str]:
+    lines = ["## Criterios NFR-6", ""]
+    lines += ["| Criterio | Umbral | Valor | Estado |", "|---|---|---|---|"]
+    for item in evaluation["criteria"].values():
+        note = f" ({item['detail']})" if item["detail"] else ""
         lines.append(
+            f"| {item['description']} | {item['threshold']} | {item['value']}{note} "
+            f"| **{item['status']}** |"
+        )
+    rubric = evaluation["rubric"]
+    lines.extend(
+        [
+            "",
+            f"**Veredicto:** {evaluation['verdict']}",
+            "",
             f"Casos de rubrica efectivos: {rubric['effective']}; "
-            f"sustituciones: {rubric['substitutions'] or 'ninguna'}; media: {rubric['mean']}"
-        )
-        lines += ["", "## Verificaciones adicionales", ""]
-        lines += ["| Verificacion | Estado |", "|---|---|"]
-        for item in evaluation["extra"].values():
-            lines.append(f"| {item['description']} | {item['status']} |")
+            f"sustituciones: {rubric['substitutions'] or 'ninguna'}; media: {rubric['mean']}",
+            "",
+            "## Verificaciones adicionales",
+            "",
+            "| Verificacion | Estado |",
+            "|---|---|",
+        ]
+    )
+    lines.extend(f"| {i['description']} | {i['status']} |" for i in evaluation["extra"].values())
+    return lines
+
+
+def _summary_tail_lines(evaluation: dict[str, Any]) -> list[str]:
     stats = evaluation["latency_stats"]
-    lines += ["", "## Latencia (create_game extremo a extremo)", ""]
-    lines.append(f"- Mediana con casos fallidos (criterio): {stats['median_all_s']} s")
-    lines.append(f"- Mediana de casos exitosos: {stats['median_successful_s']} s")
-    lines.append(f"- Maximo: {stats['max_s']} s")
-    lines.append(f"- Timeouts de caso: {stats['case_timeouts']}")
-    lines.append(f"- Timeouts de intento (AiTimeout): {stats['attempt_timeouts']}")
-    lines += ["", "## Casos", ""]
-    lines += ["| Caso | Pos. | Rol | OK | e2e (s) | Intentos | 1.er intento | Origen | AC-3 |"]
-    lines += ["|---|---|---|---|---|---|---|---|---|"]
-    for row in evaluation["rows"]:
-        lines.append(
-            f"| {row['tag']} | {row['position']} | {row['role']} | {row['ok']} | {row['e2e_s']} "
-            f"| {row['attempts']} | {row['first_attempt_valid']} | {row['origin']} "
-            f"| {row['persisted_ok']} |"
-        )
+    lines = ["", "## Latencia (create_game extremo a extremo)", ""]
+    lines.extend(
+        [
+            f"- Mediana con casos fallidos (criterio): {stats['median_all_s']} s",
+            f"- Mediana de casos exitosos: {stats['median_successful_s']} s",
+            f"- Maximo: {stats['max_s']} s",
+            f"- Timeouts de caso: {stats['case_timeouts']}",
+            f"- Timeouts de intento (AiTimeout): {stats['attempt_timeouts']}",
+            "",
+            "## Casos",
+            "",
+            "| Caso | Pos. | Rol | OK | e2e (s) | Intentos | 1.er intento | Origen | AC-3 |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+    )
+    lines.extend(
+        f"| {row['tag']} | {row['position']} | {row['role']} | {row['ok']} | {row['e2e_s']} "
+        f"| {row['attempts']} | {row['first_attempt_valid']} | {row['origin']} "
+        f"| {row['persisted_ok']} |"
+        for row in evaluation["rows"]
+    )
+    return lines
+
+
+def render_summary(evaluation: dict[str, Any]) -> str:
+    lines = _summary_header(evaluation)
+    lines.append("")
+    if evaluation["applicable"]:
+        lines.extend(_summary_criteria_lines(evaluation))
+    else:
+        lines.append("Los criterios NFR-6 solo se evaluan en `run` (10 semillas).")
+    lines.extend(_summary_tail_lines(evaluation))
     return "\n".join(lines) + "\n"
 
 
@@ -2274,16 +2425,17 @@ def render_cut_summary(cut: dict[str, Any], evaluation: dict[str, Any]) -> str:
             "(puerta excepcional de 2,7 GB autorizada por el director el 07/12/2026).",
             "",
         ]
-    lines.append(
-        f"- Modelo: `{cut.get('model')}`; Ollama `{cut.get('ollama_version')}`; "
-        f"NUM_PARALLEL observado: `{cut.get('num_parallel_observed')}`; fecha {cut.get('date')}"
+    lines.extend(
+        [
+            f"- Modelo: `{cut.get('model')}`; Ollama `{cut.get('ollama_version')}`; "
+            f"NUM_PARALLEL observado: `{cut.get('num_parallel_observed')}`; "
+            f"fecha {cut.get('date')}",
+            f"- Parametros: `{cut.get('params')}`",
+            "- No se asume que terminar el gateway detenga la inferencia: los valores de CPU y "
+            "`/api/ps` son observaciones.",
+            "",
+        ]
     )
-    lines.append(f"- Parametros: `{cut.get('params')}`")
-    lines.append(
-        "- No se asume que terminar el gateway detenga la inferencia: los valores de CPU y "
-        "`/api/ps` son observaciones."
-    )
-    lines.append("")
     for name in ("a_client_timeout", "c_recovery", "b_external_cancel", "d_concurrent_requests"):
         body = dumps(cut.get(name, {"error": "no ejecutado"}))
         lines += [f"## {name}", "", "```json", body, "```", ""]
@@ -2317,7 +2469,11 @@ def write_evaluation(run_dir: Path) -> dict[str, Any]:
 
 
 def command_finalize(args: argparse.Namespace) -> int:
-    run_dir = Path(args.run_dir)
+    try:
+        run_dir = confine_cli_path(args.run_dir)
+    except HarnessError as exc:
+        say(str(exc))
+        return EXIT_USAGE
     if not run_dir.is_dir():
         say("la carpeta de resultados no existe")
         return EXIT_USAGE
@@ -2337,7 +2493,11 @@ def command_finalize(args: argparse.Namespace) -> int:
 # Commands that execute cases
 # ==========================================================================================
 def command_make_seeds(args: argparse.Namespace) -> int:
-    out = Path(args.out)
+    try:
+        out = confine_cli_path(args.out)
+    except HarnessError as exc:
+        say(str(exc))
+        return EXIT_USAGE
     if out.exists() and not args.force:
         say("seeds.json ya existe; --force solo con aprobacion del director")
         return EXIT_USAGE
@@ -2362,39 +2522,79 @@ async def _execute(ctx: RunContext) -> None:
             tg.cancel_scope.cancel()
 
 
+def _load_seed_sets(seeds_path: Path) -> tuple[list[SeedEntry], list[SeedEntry]]:
+    """Official seeds and probe seeds of an already confined seeds file."""
+    seeds = load_seeds(seeds_path)
+    probes = load_probes(seeds_path)
+    checks = compute_seed_checks(read_json(seeds_path))
+    failed = [name for name, passed in checks.items() if not passed]
+    if failed:
+        raise HarnessError("seeds.json no supera la verificacion: " + ", ".join(failed))
+    return seeds, probes
+
+
+def _resolve_run_dir(args: argparse.Namespace, mode: str) -> Path:
+    """Confined results folder of the run; the run id is validated before anything is built."""
+    run_id = args.run_id or default_run_id(mode)
+    if not is_valid_run_id(run_id):
+        raise HarnessError("--run-id no valido: use letras, digitos, '.', '_' o '-' (sin '..')")
+    results_root = confine_cli_path(args.results_root)
+    run_dir = confine_cli_path(str(results_root / run_id))
+    if run_dir.exists() and any(run_dir.iterdir()):
+        raise HarnessError("la carpeta de resultados ya existe y no esta vacia")
+    return run_dir
+
+
+def _prepare_execution(args: argparse.Namespace, mode: str) -> tuple[list[SeedEntry], Path]:
+    """Validate gate, seeds, probe index and paths. Raises `HarnessError` before any write."""
+    args.min_avail_gb = resolve_gate(args, mode)
+    if mode != "dry-run" and args.abort_gb < ABORT_AVAIL_GB:
+        raise HarnessError("--abort-gb no puede bajarse de 1.0 GB en modos reales")
+    if args.exploratory_gate:
+        say(f"{mode.upper()} EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; no es la "
+            "evaluacion oficial NFR-6")
+    seeds_path = confine_cli_path(args.seeds_file)
+    seeds, probes = _load_seed_sets(seeds_path)
+    if mode in ("smoke", "cut"):
+        if not 1 <= args.probe_index <= len(probes):
+            raise HarnessError(f"--probe-index debe estar entre 1 y {len(probes)}")
+        seeds = probes  # smoke and cut never use the 10 official seeds
+    return seeds, _resolve_run_dir(args, mode)
+
+
+def _real_mode_preflight(
+    args: argparse.Namespace, run_dir: Path, gate_info: dict[str, Any]
+) -> tuple[OllamaApi | None, dict[str, Any], int | None]:
+    """RAM gate and environment checks; the last item is an exit code when the run must stop."""
+    available = ram_available_gb()
+    if available < args.min_avail_gb:
+        say(f"PUERTA DE RAM NO CUMPLIDA: {available:.2f} GB < {args.min_avail_gb} GB")
+        say("No se llamo a Ollama.")
+        write_status(run_dir, "RAM_GATE_BLOCKED", f"{available:.2f} GB disponibles", **gate_info)
+        return None, {}, EXIT_RAM_GATE
+    api = OllamaApi(args.base_url)
+    items, info = run_checks(
+        api,
+        args.model,
+        min_avail_gb=args.min_avail_gb,
+        allow_num_parallel=args.allow_num_parallel,
+    )
+    print_checks(items)
+    if any(item.level == "fail" for item in items):
+        say("CHECK FALLIDO: no se cargo ningun modelo.")
+        write_status(run_dir, "CHECK_FAILED", "ver salida de check", **gate_info)
+        return api, info, EXIT_FAILED
+    return api, info, None
+
+
 def command_execute(args: argparse.Namespace, mode: str) -> int:
     dry = mode == "dry-run"
     try:
-        args.min_avail_gb = resolve_gate(args, mode)
-        if mode != "dry-run" and args.abort_gb < ABORT_AVAIL_GB:
-            raise HarnessError("--abort-gb no puede bajarse de 1.0 GB en modos reales")
+        seeds, run_dir = _prepare_execution(args, mode)
     except HarnessError as exc:
         say(str(exc))
         return EXIT_USAGE
     gate_info = gate_info_of(args, mode)
-    if args.exploratory_gate:
-        say(f"{mode.upper()} EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; no es la "
-            "evaluacion oficial NFR-6")
-    try:
-        seeds = load_seeds(Path(args.seeds_file))
-        probes = load_probes(Path(args.seeds_file))
-        checks = compute_seed_checks(read_json(Path(args.seeds_file)))
-        failed = [name for name, passed in checks.items() if not passed]
-    except HarnessError as exc:
-        say(str(exc))
-        return EXIT_USAGE
-    if failed:
-        say("seeds.json no supera la verificacion: " + ", ".join(failed))
-        return EXIT_USAGE
-    if mode in ("smoke", "cut"):
-        if not 1 <= args.probe_index <= len(probes):
-            say(f"--probe-index debe estar entre 1 y {len(probes)}")
-            return EXIT_USAGE
-        seeds = probes  # smoke and cut never use the 10 official seeds
-    run_dir = (Path(args.results_root) / (args.run_id or default_run_id(mode))).resolve()
-    if run_dir.exists() and any(run_dir.iterdir()):
-        say("la carpeta de resultados ya existe y no esta vacia")
-        return EXIT_USAGE
     run_dir.mkdir(parents=True, exist_ok=True)
     if args.coherence_n is None:
         args.coherence_n = COHERENCE_TARGET if mode in ("run", "dry-run") else 0
@@ -2402,26 +2602,9 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
     api: OllamaApi | None = None
     info: dict[str, Any] = {}
     if not dry:
-        available = ram_available_gb()
-        if available < args.min_avail_gb:
-            say(f"PUERTA DE RAM NO CUMPLIDA: {available:.2f} GB < {args.min_avail_gb} GB")
-            say("No se llamo a Ollama.")
-            write_status(
-                run_dir, "RAM_GATE_BLOCKED", f"{available:.2f} GB disponibles", **gate_info
-            )
-            return EXIT_RAM_GATE
-        api = OllamaApi(args.base_url)
-        items, info = run_checks(
-            api,
-            args.model,
-            min_avail_gb=args.min_avail_gb,
-            allow_num_parallel=args.allow_num_parallel,
-        )
-        print_checks(items)
-        if any(item.level == "fail" for item in items):
-            say("CHECK FALLIDO: no se cargo ningun modelo.")
-            write_status(run_dir, "CHECK_FAILED", "ver salida de check", **gate_info)
-            return EXIT_FAILED
+        api, info, early_exit = _real_mode_preflight(args, run_dir, gate_info)
+        if early_exit is not None:
+            return early_exit
     ctx = RunContext(
         args=args,
         mode=mode,
@@ -2435,11 +2618,17 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
         api=api,
         info=info,
     )
+    return _run_and_finish(ctx)
+
+
+def _run_and_finish(ctx: RunContext) -> int:
+    """Run the evaluation, always writing the final status; returns the process exit code."""
+    run_dir = ctx.run_dir
     ctx.monitor.start()
     ctx.logs.install()
     state, detail, code = "COMPLETED", "", EXIT_OK
     try:
-        write_json(run_dir / "coherence.json", compute_coherence(args.coherence_n))
+        write_json(run_dir / "coherence.json", compute_coherence(ctx.args.coherence_n))
         write_json(run_dir / "config.json", build_config(ctx))
         anyio.run(_execute, ctx)
         if ctx.abort_reason:

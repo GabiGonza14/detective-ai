@@ -143,7 +143,8 @@ def test_d19_ac38_an_evidence_slot_replacing_a_location_is_rejected(
     data["locations"][0]["slot"] = "E1"
     draft = draft_cls.model_validate(data)
     codes = {(v.code, v.slot) for v in validator.validate(case, draft).violations}
-    assert ("N-1", "E1") in codes and ("N-1", "L1") in codes
+    assert ("N-1", "E1") in codes
+    assert ("N-1", "L1") in codes
     with pytest.raises(ValueError):
         merge(case, draft, origin="llm")
 

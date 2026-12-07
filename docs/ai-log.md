@@ -2756,7 +2756,35 @@
     frase podría hacer que el modelo quite el nombre del establecimiento
     del texto de la víctima. Se observará en la próxima corrida;
   - commit autorizado por el director si las pruebas y el reviewer
-    aprobaban.
+    aprobaban. Commit `40d8930`.
+- Prueba con navegador (autorizada por el director el 07/12/2026: una
+  pestaña, Claude cerrado, puerta de 2,7 GB y aborto de 1 GB). Dos intentos,
+  ninguno llegó a cargar el modelo:
+  - intento 1 (`browser-20261207-132153/`): el script terminó por un error
+    de escritura en su propio log (archivo bloqueado). Además, el director
+    indicó que no vio los pasos ni el momento de cerrar Claude. Corrección:
+    escritura del log y de `ram.csv` con reintentos, pasos visibles en la
+    consola y espera de hasta 10 minutos al cierre de Claude;
+  - intento 2 (`browser-20261207-132435/`): Claude se cerró a las 13:25:21;
+    tras 30 s, con Brave abierto (9 procesos, 624 MB), la RAM disponible fue
+    2,614 GB < 2,7 GB. Estado NO EJECUTADO; no se inició Ollama ni el
+    backend, y no quedaron procesos ni puertos ocupados. La ventana se cerró
+    al instante; se añadió una pausa final con el estado;
+  - la puerta no se modificó. El director eligió Microsoft Edge con una
+    sola pestaña y Brave cerrado, y autorizó un único reintento con la
+    misma puerta y el mismo aborto;
+  - intento 3 (`browser-20261207-133234/`): el script esperó también al
+    cierre de Brave. Claude y Brave cerrados a las 13:33:20; tras 30 s, con
+    Edge abierto (9 procesos, 804 MB), la RAM disponible fue 2,245 GB
+    < 2,7 GB. Estado NO EJECUTADO; no se inició Ollama ni el backend, y no
+    quedaron procesos ni puertos ocupados. No se repitió;
+  - limitación registrada: en el equipo de referencia (7,69 GB), un
+    navegador moderno con una sola pestaña ocupa entre 0,6 y 0,8 GB y deja
+    la RAM disponible por debajo de la puerta de 2,7 GB. Con la puerta y el
+    aborto vigentes, la prueba de extremo a extremo con navegador no puede
+    ejecutarse. No se verificaron la generación desde la interfaz, la
+    latencia, la RAM con el modelo cargado ni la persistencia en esta
+    prueba; la limpieza se verificó en los tres intentos.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,
@@ -2789,5 +2817,8 @@
   `cut` ejecutado: los cuatro pasos se completaron con limpieza verificada,
   y N-5 rechazó correctamente dos intentos. El director aprobó los
   resultados y autorizó el commit de la puerta de `cut`, el feedback
-  explícito de N-5 (TDD) y la prueba con navegador. `run` sigue sin
-  autorizar.
+  explícito de N-5 (TDD) y la prueba con navegador. Commits `eeb9f20` y
+  `40d8930`. Prueba con navegador: tres intentos sin cargar el modelo (error
+  del log; RAM 2,614 GB con Brave y 2,245 GB con Edge, ambos < 2,7 GB).
+  Limitación registrada y sin repetición automática; pendiente de la
+  decisión del director. `run` sigue sin autorizar.

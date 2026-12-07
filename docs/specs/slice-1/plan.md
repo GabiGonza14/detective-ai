@@ -496,7 +496,7 @@ reglas vigentes; los cambios respecto de v1/v2 y su motivo están en §7.3.
 | N-2 | Sin IDs internos: `\b[pPsSeElL]-?\d{1,2}\b`, UUID, `culprit`, `points_to`, `slot`, `key`, `seed` | AC-8 |
 | N-3 | Nombres: solo los de `mentions` del slot (sospechoso: el propio; víctima: la víctima); cualquier otro nombre del pool de catálogo o el patrón `(señor\|señora\|sr\.\|sra\.\|don\|doña) X` no permitido → falla | AC-10 |
 | N-4 | Horas: toda `HH:MM` o "las N" debe estar en `times` del slot (víctima: solo la hora del hallazgo; objeto, lugares y sospechosos: ninguna) | AC-10 |
-| N-5 | Lugares: nombres de lugares del catálogo ajenos al caso → falla, en cualquier slot generado | AC-10 |
+| N-5 | Lugares según el contexto autorizado de cada slot: nombres de lugares del catálogo ajenos al caso → falla en cualquier slot generado; nombres de lugares del caso → solo se permite el propio en su `L<n>`; en víctima, objeto y sospechosos ninguno (restricción contextual, decisión del director, 07/12/2026, tras el smoke 3) | AC-10, AC-39 |
 | N-6 | Sin declaración de autoría, en **todos** los slots generados (BR-14 j): "culpable", "ladr(ón\|ona)", "autor(a) del robo", "responsable del robo", "confes", "fue quien", verbos `robar/sustraer/llevarse` en ventana de 6 palabras de un nombre | AC-32, AC-39 |
 | N-7 | Antifuga según el contexto autorizado de cada slot generado: ningún slot generado contiene palabras clave del método ni del motivo (ninguno es su «slot propio»), ni textos de coartada o secretos. Junto con N-3 (cada sospechoso solo su nombre) y N-4 (sin horas en P), impide atribuir léxicamente a un sospechoso rasgos de evidencias ajenas | AC-14, AC-39 |
 | N-8 | Sin objeto desde D19 (decisión del director, 06/12/2026): comparaba solo evidencias (Jaccard ≥ 0,8) y las evidencias ya no se generan. Los duplicados de evidencias los cubre V-c sobre los textos base, idénticos a los publicados. El código `N-8` se conserva reservado (contrato de `feedback`, D18) y no se emite | AC-6 (vía V-c) |
@@ -531,7 +531,7 @@ V-j) y a la igualdad exacta en la fusión (AC-38).
 | N-2 | Todos los slots | Igual (slots generados); el patrón sigue incluyendo `e`/`E` | Sin cambio |
 | N-3 | E: solo nombres de `mentions` | Se retira la rama E; victim/item/L/P sin cambios | Sin cambio en slots generados |
 | N-4 | E: horas de `times` y obligación de conservarlas | Se retira la rama E (la obligación de conservar horas desaparece porque el texto es el canónico) | Sin cambio en slots generados |
-| N-5 | E: mencionar su lugar o no mencionar otro | Se retira la rama E; se mantiene «lugar del catálogo ajeno» en todos los slots generados | Sin cambio en slots generados |
+| N-5 | E: mencionar su lugar o no mencionar otro | Se retira la rama E; se mantiene «lugar del catálogo ajeno» en todos los slots generados. Desde el 07/12/2026 también rechaza lugares del caso no autorizados para el slot (solo `L<n>` admite su propio nombre) | Más estricta: impide situar el objeto, la víctima o un sospechoso en un lugar del caso (defecto del smoke 3) |
 | N-6 | Todos los slots | Todos los slots generados (BR-14 j); E1–E5 cubiertas por V-j sobre textos base | Sin cambio |
 | N-7 | Palabras clave de método/motivo permitidas solo en su evidencia (`method_trace`/`motive`) | Ningún slot generado es «propio» de método ni de motivo: prohibidas en todos; coartadas y secretos prohibidos en todos | Igual o más estricta; nunca más débil (AC-39) |
 | N-8 | Jaccard ≥ 0,8 solo entre evidencias | Sin objeto: no se emite; los duplicados de evidencias los cubre V-c sobre textos base (decisión del director, 06/12/2026; no se añade comparación nueva entre descripciones) | Duplicados de evidencias: igual (V-c, sobre texto idéntico al publicado) |
@@ -551,7 +551,10 @@ V-j) y a la igualdad exacta en la fusión (AC-38).
 - **Lo que D19 no cubre:** quitar las evidencias del prompt no garantiza por
   sí solo la fidelidad semántica de víctima, objeto, lugares y sospechosos
   (NFR-7); un rasgo inventado sin léxico prohibido no se detecta. Se mide con
-  C1 y C4 (§13).
+  C1 y C4 (§13). N-5 contextual detecta el nombre exacto de un lugar del
+  caso, pero no las menciones parciales o genéricas («la sala», «el
+  pasillo»). Los lugares de una sola palabra común (p. ej. «Recepción»)
+  pueden aumentar los reintentos; se medirán por slot en T16.
 
 ## 8. Persistencia SQLite
 

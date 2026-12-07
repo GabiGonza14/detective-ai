@@ -499,6 +499,110 @@ def test_d19_ac39_n5_catalog_place_foreign_to_the_case_fails_in_every_generated_
     assert target in slots_for(result, N5)
 
 
+# N-5 correction (director, smoke 3 with v3): a case place may be named only inside its own
+# `L<n>`; victim, item and suspects name none; catalog places foreign to the case fail anywhere.
+NON_LOCATION_TARGETS = [VICTIM, ITEM, "P1", "P2", "P3"]
+
+
+def _place_names(case: Any) -> list[str]:
+    return [loc.name for loc in case.locations]
+
+
+@pytest.mark.parametrize(TARGET, NON_LOCATION_TARGETS)
+def test_n5_fix_a_case_place_in_victim_item_or_suspect_text_fails(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    for name in _place_names(case):
+        text = f"{text_of(target)} Se guardaba en {name}."
+        result = validator.validate(case, edit(target, text))
+        assert N5 in codes(result), (target, name)
+        assert target in slots_for(result, N5), (target, name)
+
+
+def test_n5_fix_smoke_3_item_placed_in_a_case_place_fails_in_every_seed_sample(
+    validator: Any, renderer: Any, draft_cls: Any, make_case: Callable[[int], Any]
+):
+    """Equivalent to the smoke 3 failure, built from fixture places (no private case data)."""
+    for seed in range(N_SEEDS):
+        case = make_case(seed)
+        data = renderer.render(case).model_dump()
+        data[ITEM] += f" Estaba guardado en el {case.locations[3].name.lower()}."
+        result = validator.validate(case, draft_cls.model_validate(data))
+        assert (N5, ITEM) in {(v.code, v.slot) for v in result.violations}, f"seed {seed}"
+
+
+def test_n5_fix_a_location_text_naming_another_case_place_fails(
+    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+):
+    names = _place_names(case)
+    for i, own in enumerate(names):
+        slot = f"L{i + 1}"
+        for other in (n for n in names if n != own):
+            result = validator.validate(case, edit(slot, f"{text_of(slot)} Junto a {other}."))
+            assert slot in slots_for(result, N5), (slot, other)
+
+
+def test_n5_fix_a_location_text_may_name_its_own_place(
+    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+):
+    for i, own in enumerate(_place_names(case)):
+        slot = f"L{i + 1}"
+        result = validator.validate(case, edit(slot, f"{text_of(slot)} Es {own}."))
+        assert N5 not in codes(result), (slot, own)
+
+
+@pytest.mark.parametrize(TARGET, [*ALL_TARGETS, "P2", "L3"])
+def test_n5_fix_catalog_places_foreign_to_the_case_still_fail_in_every_slot(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    own = {loc.name for loc in case.locations}
+    foreign = [p.name for sc in easy_v1.SCENARIOS for p in sc.places if p.name not in own]
+    assert foreign
+    for name in foreign[:6]:
+        result = validator.validate(case, edit(target, f"{text_of(target)} Pasó por {name}."))
+        assert target in slots_for(result, N5), (target, name)
+
+
+@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT, "P1"])
+def test_n5_fix_the_setting_name_is_not_a_place(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    scenario = next(s for s in easy_v1.SCENARIOS if s.id == case.setting_id)
+    assert scenario.name.lower() not in {n.lower() for n in _place_names(case)}
+    text = f"{text_of(target)} Ocurrió en {scenario.name}."
+    assert N5 not in codes(validator.validate(case, edit(target, text)))
+
+
+def test_n5_fix_template_texts_still_pass_n5_in_every_seed_of_the_sample(
+    validator: Any, renderer: Any, make_case: Callable[[int], Any]
+):
+    """The 1,000-seed run is in `test_issue20_...` here and in `test_evidence_integrity.py`."""
+    for seed in range(N_SEEDS):
+        case = make_case(seed)
+        assert N5 not in codes(validator.validate(case, renderer.render(case))), seed
+
+
+def test_n5_fix_feedback_of_an_n5_violation_in_the_item_has_no_text_echo(
+    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+):
+    policy = importlib.import_module("app.domain.generation_policy")
+    place = case.locations[3].name
+    result = validator.validate(case, edit(ITEM, f"{text_of(ITEM)} Se guardaba en {place}."))
+    entries = policy._feedback_of(result.violations)
+    assert "item: N-5" in entries
+    assert not [e for e in entries if place in e or place.lower() in e.lower()]
+
+
+def test_n5_fix_feedback_sentence_for_n5_is_the_fixed_code_format():
+    policy = importlib.import_module("app.domain.generation_policy")
+    violation_cls = importlib.import_module("app.domain.narrative_validator").NarrativeViolation
+    violation = violation_cls(code=N5, slot=ITEM, message="x")
+    assert policy._feedback_of([violation])[0] == "item: N-5"
+
+
 # ---------------------------------------------------------------------------
 # N-6: authorship (AC-32)
 # ---------------------------------------------------------------------------

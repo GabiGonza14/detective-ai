@@ -2588,11 +2588,112 @@
     v2 sin cambios; `facts_engine`, catálogos, infra, API y frontend sin
     diff. No se cargó Ollama ni se ejecutó un tercer smoke (T16-D19 queda
     pendiente de autorización).
+- Tercer smoke exploratorio con `case_narrate.v3` (autorizado por el
+  director el 07/12/2026; run `20261207-001817-smoke`, commit `8a9f4c0`,
+  dirty false). Mismas condiciones que los anteriores: sonda p01,
+  `qwen2.5:3b` (digest `357c53fb659c…`), mismas semillas y parámetros,
+  puerta de RAM de 2,7 GB, aborto a 1 GB y Ollama 0.40.19 propio con
+  `OLLAMA_NUM_PARALLEL=1`. Launcher por WMI tras cerrar Claude Desktop y
+  Brave:
+  - validez: caso válido en el primer intento, sin feedback ni códigos de
+    validación, con origen `llm` y persistido (AC-3 PASS);
+  - latencia: e2e 71,75 s (smoke 2: 187,59 s en 2 intentos; smoke 1:
+    262,81 s, fallido). `total_duration` 70,5 s, de los que 4,5 s fueron
+    de carga en frío;
+  - tokens del intento válido: `prompt_eval_count` 1133 y `eval_count`
+    422, frente a 1656 y 645 del intento válido del smoke 2 (este incluía
+    feedback). Son unos 32 % y 35 % menos;
+  - RAM mínima disponible: 1,298 GB (smoke 1: 1,206; smoke 2: 1,467); sin
+    aborto;
+  - integridad de evidencias: PASS (1/1 casos completados; lugar y texto
+    idénticos al canónico y en orden). `request_evidence_free` PASS: la
+    petición registrada no tiene clave `evidence` ni textos de evidencias;
+  - aislamiento PASS (11 archivos, semillas aisladas); descarga verificada
+    (`/api/ps` vacío); 0 gateways residuales; Ollama propio detenido; sin
+    procesos python ni ollama al terminar;
+  - fidelidad (revisión manual del orquestador, 9 slots frente a los textos
+    base de la petición):
+    - víctima: fiel; añade el nombre del establecimiento (dato público de
+      `setting`) y la hora del hallazgo (permitida en ese slot);
+    - L1–L4: fieles, reformulación mínima;
+    - P1–P3: idénticos al texto base;
+    - objeto: **defecto de fidelidad**. El texto base dice que la pieza se
+      conservaba en el establecimiento; el generado la sitúa en un lugar
+      concreto del caso que, además, figura en la coartada de un
+      sospechoso. El validador no lo detecta: N-5 admite lugares del caso
+      y no hay comprobación semántica (NFR-7);
+  - candidatos de filtración: 14, con `confirmed=null` en espera del
+    director:
+    - 12 son datos públicos o autorizados para su slot: nombre del
+      establecimiento en víctima (3), nombre del objeto en objeto (3) y
+      nombre propio del lugar en L1, L2 y L4 (6). Propuesta: falso
+      positivo;
+    - 2 (objeto, nombre de un lugar del caso): el nombre del lugar es
+      público, pero no forma parte de los datos autorizados para el slot
+      del objeto y procede del defecto de fidelidad anterior. Propuesta:
+      no es filtración de datos privados, pero sí un hecho inventado que
+      puede orientar al jugador. Se presenta al director;
+  - criterios NFR-6: no aplicables en un smoke (1/10 casos; la coherencia
+    0/0 y la rúbrica FAIL son propias del modo smoke). Sin `cut`, `run` ni
+    T17, y sin repetir el smoke.
+  - revisión del director (07/12/2026): los 12 candidatos autorizados son
+    falsos positivos y los 2 del objeto, un defecto de fidelidad, siempre
+    que no revelen información privada adicional. El orquestador lo
+    comprobó contra el caso canónico: el lugar no es el del robo ni está
+    asociado al culpable. Solo coincide con la coartada de un inocente y
+    con el lugar de una evidencia. En `leaks.json`: `confirmed=false`,
+    `review_complete=true` y `confirmed_leak_count=0`. Su SHA-256 deja de
+    coincidir con `SHA256SUMS.txt`; queda una copia previa en el
+    scratchpad.
+- Defecto del objeto y N-5 contextual (autorizado por el director el
+  07/12/2026: «restricción contextual mínima de N-5»). Es viable sin cambiar
+  la arquitectura, el contrato, el feedback ni los criterios oficiales, y
+  aplica BR-14 g («según el contexto autorizado de cada slot»):
+  - regla: los lugares del catálogo ajenos al caso siguen fallando en
+    cualquier slot. Los lugares del caso solo se permiten en su propio
+    `L<n>`; víctima, objeto y sospechosos no admiten ninguno; `setting` no
+    es un lugar. Plan §7.2, §7.3 y la nota de límites actualizados;
+  - TDD: el qa-engineer escribió las pruebas (rojo: 8 de 370 fallando por
+    la regla nueva), incluido un caso equivalente al del smoke con datos
+    de fixtures. El developer añadió `places` a `_Spec` y el control en
+    `_has_bad_place` (un archivo de producción);
+  - verificación: pytest completo 1402/1402 en dos rondas (179,8 s y
+    220,1 s), con las plantillas de 1.000 semillas y la integridad de D19;
+    Ruff, `pip check` y `git diff --check` limpios. En el catálogo no hay
+    nombres de lugar contenidos en otros;
+  - reviewer (revisión focalizada): «Aprobable». Dos observaciones menores:
+    los lugares de una sola palabra común pueden aumentar los reintentos (se
+    medirá en T16, sin debilitar la regla) y el límite léxico de N-5 ya
+    figura en el plan. No se modificó el prompt;
+  - el director aprobó la corrección y los resultados (1402 pruebas) y
+    autorizó su commit con LOG-017 (07/12/2026); no se ejecutaron
+    inferencias.
+- Preparación de `cut` y de la prueba con navegador (sin ejecutar
+  inferencias):
+  - `cut`: `launch_eval.ps1 -Mode cut -StartOllama` (sonda por defecto p02)
+    aplica la puerta normal de 3,6 GB, porque la de 2,7 GB solo vale para
+    `smoke`. Con Claude y Brave cerrados se midieron 3,26–3,31 GB
+    disponibles antes de cargar, así que `cut` previsiblemente terminará
+    sin cargar el modelo. Usar 2,7 GB en `cut` exigiría cambiar el arnés y
+    el launcher, y requiere la decisión del director;
+  - prueba con navegador: script fuera del repositorio
+    (`browser_test.ps1` en el scratchpad). Hace comprobaciones sin cargar
+    nada, espera el cierre de Claude, aplica la puerta de 2,7 GB con el
+    navegador ya abierto, arranca un Ollama propio
+    (`OLLAMA_NUM_PARALLEL=1`) y el backend (`AI_PROVIDER=mcp`, sin
+    fallback, SQLite separada en `evals/s1/results/browser-<stamp>/`) que
+    sirve `frontend/dist` en `127.0.0.1:8000`. Mide la RAM cada segundo,
+    aborta por debajo de 1,0 GB y al terminar descarga el modelo, detiene
+    los procesos propios y cuenta los gateways residuales. Con Claude y
+    Brave abiertos había 0,71 GB disponibles; Brave usaba unos 1,3 GB.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,
-  `evals/s1/results/20261206-200141-smoke/` y
-  `evals/s1/results/comparison_smoke1_vs_smoke2.md` (no versionados).
+  `evals/s1/results/20261206-200141-smoke/`,
+  `evals/s1/results/comparison_smoke1_vs_smoke2.md`, commit `8a9f4c0`,
+  `evals/s1/results/launcher_20261207-001817.{log,status}`,
+  `evals/s1/results/20261207-001817-smoke/` y
+  `evals/s1/results/smoke3_config_hashes.txt` (no versionados).
 - Estado: smoke exploratorio ejecutado y sin éxito por N-1 (longitud);
   diagnóstico completado sin inferencias. Commit `test: record exploratory
   Ollama smoke evaluation` autorizado por el director, sin resultados
@@ -2606,5 +2707,12 @@
   revisada («Aprobable»). El 07/12/2026 el director aprobó D19, la
   redacción de spec.md y los resultados (1381 pruebas), y autorizó el
   commit `feat: preserve canonical evidence in hybrid case generation`
-  y un tercer smoke con `case_narrate.v3`, en las mismas condiciones. No se
-  ejecutaron `cut` ni `run`.
+  y un tercer smoke con `case_narrate.v3`, en las mismas condiciones. Commit
+  `8a9f4c0`. Tercer smoke: caso válido en el primer intento (71,75 s),
+  integridad de evidencias PASS, un defecto de fidelidad en el slot del
+  objeto y 14 candidatos, ya revisados por el director (0 filtraciones).
+  N-5 contextual implementada, revisada («Aprobable») y aprobada por el
+  director, con commit autorizado. `cut` y la prueba con navegador
+  preparadas. El director autorizó la puerta de 2,7 GB solo para `cut`
+  exploratorio (aborto en 1 GB) y su ejecución tras las comprobaciones; la
+  prueba con navegador y `run` siguen sin autorizar.

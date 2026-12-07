@@ -98,6 +98,7 @@ class _Spec:
     limit: int
     names: frozenset[str] = frozenset()
     times: frozenset[str] = frozenset()
+    places: frozenset[str] = frozenset()
 
 
 # ---------------------------------------------------------------------------
@@ -160,8 +161,13 @@ def _build_specs(case: CanonicalCase) -> list[_Spec]:
         _Spec(_ITEM, _ITEM, limits.item),
     ]
     specs += [
-        _Spec(slot_id(LOCATION_PREFIX, i), _LOCATION, limits.location)
-        for i in range(len(case.locations))
+        _Spec(
+            slot_id(LOCATION_PREFIX, i),
+            _LOCATION,
+            limits.location,
+            places=frozenset({normalize_text(loc.name)}),
+        )
+        for i, loc in enumerate(case.locations)
     ]
     specs += [
         _Spec(
@@ -267,6 +273,7 @@ class _Checks:
         )
         self.name_lookup, self.name_re = _name_index(case)
         self.foreign_places_re = _phrases_re(sorted(catalog_places - set(own_places)))
+        self.own_places_re = _phrases_re(own_places)
 
     def violated(self, spec: _Spec, text: str) -> list[str]:
         """Codes of the rules N-2..N-7 and N-9..N-11 broken by one non-empty text.
@@ -278,7 +285,7 @@ class _Checks:
             (N2, self._has_internal_id(norm)),
             (N3, self._has_foreign_name(spec, text, norm)),
             (N4, self._has_bad_hours(spec, norm)),
-            (N5, self._has_bad_place(norm)),
+            (N5, self._has_bad_place(spec, norm)),
             (N6, self._has_authorship(norm)),
             (N7, self._leaks_private(norm)),
             (N9, _not_spanish(text, norm)),
@@ -305,8 +312,11 @@ class _Checks:
     def _has_bad_hours(spec: _Spec, norm: str) -> bool:
         return _has_bare_hour(norm) or not _clock_mentions(norm) <= spec.times
 
-    def _has_bad_place(self, norm: str) -> bool:
-        return bool(self.foreign_places_re.search(norm))
+    def _has_bad_place(self, spec: _Spec, norm: str) -> bool:
+        """Catalog places foreign to the case fail anywhere; case places only in their own slot."""
+        if self.foreign_places_re.search(norm):
+            return True
+        return any(m.group(0) not in spec.places for m in self.own_places_re.finditer(norm))
 
     def _has_authorship(self, norm: str) -> bool:
         return bool(coherence.AUTHORSHIP_RE.search(norm)) or (

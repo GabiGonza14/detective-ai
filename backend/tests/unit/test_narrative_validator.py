@@ -592,15 +592,22 @@ def test_n5_fix_feedback_of_an_n5_violation_in_the_item_has_no_text_echo(
     place = case.locations[3].name
     result = validator.validate(case, edit(ITEM, f"{text_of(ITEM)} Se guardaba en {place}."))
     entries = policy._feedback_of(result.violations)
-    assert "item: N-5" in entries
+    assert N5_ITEM_SENTENCE in entries  # explicit fixed sentence, keeps the N-5 code
     assert not [e for e in entries if place in e or place.lower() in e.lower()]
 
 
-def test_n5_fix_feedback_sentence_for_n5_is_the_fixed_code_format():
+# Fixed N-5 feedback sentence for victim, item and suspects (director, explicit N-5 feedback).
+N5_ITEM_SENTENCE = (
+    "item: N-5. No nombres lugares en este texto, ni del caso ni otros; reformúlalo sin "
+    "mencionarlos y conserva los hechos del texto base."
+)
+
+
+def test_n5_fix_feedback_sentence_for_n5_is_the_explicit_fixed_sentence():
     policy = importlib.import_module("app.domain.generation_policy")
     violation_cls = importlib.import_module("app.domain.narrative_validator").NarrativeViolation
     violation = violation_cls(code=N5, slot=ITEM, message="x")
-    assert policy._feedback_of([violation])[0] == "item: N-5"
+    assert policy._feedback_of([violation])[0] == N5_ITEM_SENTENCE
 
 
 # ---------------------------------------------------------------------------

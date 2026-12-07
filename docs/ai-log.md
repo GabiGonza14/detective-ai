@@ -2741,6 +2741,22 @@
     SHA-256 de `leaks.json` cambia por esta revisión; queda una copia
     previa en el scratchpad;
   - no se ejecutaron la prueba con navegador, `run` ni T17.
+- Feedback explícito de N-5 (autorizado por el director el 07/12/2026 con
+  TDD, sin cambiar el validador y sin revelar datos privados):
+  - dos frases fijas, que conservan el código: una para víctima, objeto y
+    `P<n>` (no nombrar lugares) y otra para `L<n>` (solo el lugar que se
+    describe). Solo se interpola el slot validado; los slots no seguros
+    mantienen el texto fijo. Plan §6.1 actualizado;
+  - TDD: el qa-engineer escribió las pruebas (rojo: 22 de 436 fallando),
+    con un borrador real que nombra lugares del fixture y un reintento de
+    extremo a extremo; el developer modificó solo `generation_policy.py`;
+  - verificación: pytest completo 1445/1445 en dos rondas (186,5 s y
+    212,5 s); Ruff, `pip check` y `git diff --check` limpios;
+  - reviewer (revisión focalizada): «Aprobable». Observación menor: la
+    frase podría hacer que el modelo quite el nombre del establecimiento
+    del texto de la víctima. Se observará en la próxima corrida;
+  - commit autorizado por el director si las pruebas y el reviewer
+    aprobaban.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,

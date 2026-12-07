@@ -384,6 +384,12 @@ pierde el campo `evidence` y `NarrativeLimits` pierde `evidence`; el modelo
   `^[LPE][1-9][0-9]?$` a `^[LP][1-9][0-9]?$` (más `victim` e `item`). Un slot
   `E<n>` devuelto por el modelo recibe el texto fijo sin eco. Las demás
   frases, el orden, la deduplicación y el máximo de 12 entradas no cambian.
+- **Feedback de N-5 (decisión del director, 07/12/2026):** N-5 usa dos
+  frases fijas, una para víctima, objeto y `P<n>` y otra para `L<n>`. Las
+  dos conservan el código, explican la regla contextual y no repiten
+  ningún dato del borrador ni del caso. Los slots no seguros mantienen el
+  texto fijo. Motivo: en el `cut` real, el modelo solo recibía «slot:
+  N-5». El validador no cambia.
 - Con v3 la hora real del robo **no se envía al LLM** en ningún campo: antes
   solo podía llegar dentro de `times`/`base` de una evidencia.
 - La reducción del request no se presenta como garantía de fidelidad

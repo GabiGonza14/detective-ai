@@ -59,6 +59,15 @@ _REMINDER = "Los demás slots también deben cumplir su límite de caracteres y 
 _UNKNOWN_SLOTS_FEEDBACK = (
     "Hay slots no solicitados. Usa solo los identificadores de slot recibidos."
 )
+# N-5 (director, 07/12/2026): fixed sentences, no place name or text of the draft is echoed.
+_N5_TEXT_FEEDBACK = (
+    "{slot}: N-5. No nombres lugares en este texto, ni del caso ni otros; reformúlalo sin "
+    "mencionarlos y conserva los hechos del texto base."
+)
+_N5_LOCATION_FEEDBACK = (
+    "{slot}: N-5. Nombra solo el lugar que describes, ningún otro; reformula el texto sin "
+    "mencionar otros lugares y conserva los hechos del texto base."
+)
 MAX_FEEDBACK_ENTRIES = 12
 TARGET_RATIO = 0.8  # same ratio as the gateway prompt; the target is `limit * 8 // 10`
 
@@ -94,6 +103,8 @@ def _feedback_sentence(v: NarrativeViolation) -> str:
         return v.code
     if slot not in ("victim", "item") and not re.fullmatch(r"[LP][1-9][0-9]?", slot):
         return _UNKNOWN_SLOTS_FEEDBACK  # model-written text never returns to the prompt
+    if v.code == "N-5":
+        return (_N5_LOCATION_FEEDBACK if slot[0] == "L" else _N5_TEXT_FEEDBACK).format(slot=slot)
     if v.code == "N-1":
         if v.detail == "too_long" and v.length is not None and v.limit is not None:
             target = v.limit * 8 // 10

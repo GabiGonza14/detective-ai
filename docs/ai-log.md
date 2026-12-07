@@ -2785,6 +2785,31 @@
     ejecutarse. No se verificaron la generación desde la interfaz, la
     latencia, la RAM con el modelo cargado ni la persistencia en esta
     prueba; la limpieza se verificó en los tres intentos.
+- Cierre del Slice 1 (autorizado por el director el 07/12/2026):
+  - el director aceptó la limitación de hardware sin reducir los umbrales:
+    puerta oficial de 3,6 GB para `run`, puerta exploratoria de 2,7 GB y
+    aborto de 1 GB. La evaluación oficial (T16/T16-D19, NFR-6) y la prueba
+    con navegador se documentan como no ejecutadas por insuficiencia de RAM;
+    NFR-6 queda sin aprobar y `qwen2.5:3b` sin confirmar. Commit `a5304e9`
+    (LOG-017);
+  - T17: el architect (Opus) creó `docs/specs/architecture.md`,
+    `data-model.md` y `api.md` contrastándolos con el código, y señaló 6
+    discrepancias entre plan y código, que el orquestador registró en plan
+    §18.1. Ninguna cambia requisitos. El orquestador actualizó el arranque
+    local del README (variables reales, `OLLAMA_NUM_PARALLEL=1`, puertas de
+    RAM), plan §10.2, §13.2 y §18.1, y el estado de `tasks.md`;
+  - regresión final sobre el código de `40d8930`: pytest 1445/1445 (221,7 s,
+    sin omisiones); Ruff, `pip check` y `git diff --check` limpios; Vitest
+    56/56, `tsc --noEmit` y `vite build` correctos; Playwright 11/11
+    (proveedor Fake);
+  - reviewer: «Aprobable con cambios», con un hallazgo importante (el smoke 3
+    figuraba como válido sin mencionar el defecto de fidelidad del objeto) y
+    tres menores (`/assets/*`, `AiUnavailable` sin reintento,
+    `INVALID_REQUEST` del gateway). Tras corregirlos, «Aprobable»: los seis
+    criterios de T17 se cumplen;
+  - Gate B autorizado por el director si las verificaciones pasaban: commit,
+    push y PR hacia `main` con `Closes #24`. Sin merge y sin empezar el
+    Slice 2.
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,
@@ -2820,5 +2845,9 @@
   explícito de N-5 (TDD) y la prueba con navegador. Commits `eeb9f20` y
   `40d8930`. Prueba con navegador: tres intentos sin cargar el modelo (error
   del log; RAM 2,614 GB con Brave y 2,245 GB con Edge, ambos < 2,7 GB).
-  Limitación registrada y sin repetición automática; pendiente de la
-  decisión del director. `run` sigue sin autorizar.
+  Limitación registrada y sin repetición automática. El director aceptó la
+  limitación (umbrales sin cambios): `run` y la prueba con navegador quedan
+  no ejecutados por insuficiencia de RAM y NFR-6 sin aprobar. T17
+  completada, regresión final en verde y reviewer «Aprobable». Gate B
+  autorizado: PR hacia `main` con `Closes #24`, pendiente de revisión y merge
+  por el director.

@@ -57,6 +57,44 @@ Frontend:
 npm run dev --prefix frontend
 ```
 
+Por defecto el backend usa el proveedor simulado (`AI_PROVIDER=fake`), que no
+necesita Ollama. Tras `npx vite build`, el backend también sirve la interfaz
+compilada en `http://127.0.0.1:8000`.
+
+### Con Ollama real (`qwen2.5:3b`)
+
+Requisitos del entorno: Ollama con el modelo `qwen2.5:3b` ya descargado y
+`OLLAMA_NUM_PARALLEL=1` (una sola inferencia a la vez, D17). No definas
+`GATEWAY_RECORD_DIR` fuera del arnés de evaluación.
+
+```powershell
+$env:OLLAMA_NUM_PARALLEL = '1'; ollama serve
+```
+
+En otra terminal, desde la raíz del repositorio:
+
+```powershell
+cd backend; $env:AI_PROVIDER = 'mcp'; $env:NARRATIVE_FALLBACK = 'off'; .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Variables que lee el backend:
+
+| Variable | Valores | Por defecto |
+|---|---|---|
+| `AI_PROVIDER` | `fake`, `mcp` | `fake` |
+| `FAKE_AI_MODE` | `valid`, `unavailable` | `valid` |
+| `NARRATIVE_FALLBACK` | `on`, `off` (plantilla canónica si la IA falla) | `off` |
+| `DETECTIVE_DB_PATH` | ruta de SQLite | `backend/var/detective.sqlite3` |
+| `FRONTEND_DIST` | carpeta de la interfaz compilada | `frontend/dist` |
+| `OLLAMA_BASE_URL` | URL de Ollama | `http://127.0.0.1:11434` |
+| `OLLAMA_MODEL` | modelo de Ollama | `qwen2.5:3b` |
+
+Limitación conocida: en el equipo de referencia (7,69 GB de RAM), la
+evaluación oficial exige 3,6 GB disponibles antes de cargar el modelo, y las
+pruebas exploratorias, 2,7 GB. Con un navegador abierto no se alcanzó ni
+siquiera esta última, así que la evaluación oficial (NFR-6) y la prueba con
+navegador quedaron sin ejecutar. Ver `docs/specs/architecture.md`.
+
 ## Comprobaciones
 
 Backend, desde `backend/`:

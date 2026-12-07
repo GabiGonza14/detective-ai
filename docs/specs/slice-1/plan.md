@@ -818,8 +818,8 @@ técnica importante para descartarla.
   herramienta en S1, `case_narrate(request, timeout_s, seed)`, donde `seed`
   es la **semilla narrativa** (§5.1), nunca la semilla privada del motor. Valida
   `request` con `contracts.NarrativeRequest` y tamaño ≤ 16 KB; renderiza el
-  prompt versionado `gateway/prompts/case_narrate.v2.md` (`PROMPT_VERSION =
-  "case_narrate.v2"`, D18; `case_narrate.v1.md` se conserva por trazabilidad;
+  prompt versionado `gateway/prompts/case_narrate.v3.md` (`PROMPT_VERSION =
+  "case_narrate.v3"`, D19; v2 de D18 y v1 se conservan por trazabilidad;
   los datos van como JSON delimitado y se declaran "datos, no instrucciones").
   El v2 pide reformular de forma breve, natural y fiel (preferentemente una o
   dos oraciones por slot), sin adornos ni redundancia, conservando nombres,
@@ -848,7 +848,8 @@ técnica importante para descartarla.
   `keep_alive:"2m"`, modelo `OLLAMA_MODEL` (candidato `qwen2.5:3b`, NFR-9).
   Devuelve `{"content", "meta":{model, prompt_version, prompt_sha256,
   total_duration, load_duration, eval_count, prompt_eval_count}}` o un error
-  `UNAVAILABLE`/`TIMEOUT`/`PROVIDER_ERROR`. No parsea ni valida el draft.
+  `UNAVAILABLE`/`TIMEOUT`/`PROVIDER_ERROR`/`INVALID_REQUEST` (este último si
+  el request no es válido o supera los 16 KB). No parsea ni valida el draft.
   Timeout de `httpx` = `timeout_s − 2` (§2.1, punto 4). Prompt versionado en
   el gateway y `contracts/` compartido: D9, aprobada.
 - **Modo registro (D10, aprobada):** solo en evaluaciones autorizadas por el
@@ -1042,6 +1043,23 @@ Media = suma de 20 puntuaciones (5 casos × 4 criterios) / 20.
      `extra="forbid"`). Se calcula sobre **todos** los casos,
      incluidos los fallidos, porque estos también enviaron solicitudes.
 
+### 13.2 Estado de la validación experimental (07/12/2026)
+
+- **Ejecutado (exploratorio, puerta excepcional de 2,7 GB autorizada por el
+  director):** tres `smoke` (el tercero con v3: aceptado por el validador en
+  el primer intento, 71,75 s, integridad exacta de evidencias; la revisión
+  manual halló un defecto de fidelidad en el objeto, que motivó N-5
+  contextual) y `cut` (cancelación,
+  recuperación y solicitud simultánea con limpieza verificada; RAM mínima
+  1,385 GB). Son evidencia de funcionamiento, no de NFR-6.
+- **No ejecutado por insuficiencia de RAM:** la evaluación oficial `run`
+  (T16 y T16-D19) y la prueba con navegador abierto, que no superó la puerta
+  de 2,7 GB (2,614 GB con Brave y 2,245 GB con Edge). El director aceptó la
+  limitación de hardware y mantuvo los umbrales: puerta oficial de 3,6 GB
+  para `run`, puerta exploratoria de 2,7 GB y aborto de 1 GB.
+- **Consecuencia:** NFR-6 queda **sin aprobar**, `qwen2.5:3b` sin confirmar y
+  D8 sin recalibrar. Los criterios de este apartado no cambian.
+
 ## 14. Evolución arquitectónica (sin modificar `docs/architecture/architecture-original.*`)
 
 | Original (02/12/2026) | Evolución S1 (P-6, aprobada) |
@@ -1145,6 +1163,22 @@ herramienta.
 5. **T0 y T17** — *resuelta:* son habilitadoras y no cubren AC; tienen
    criterios de finalización verificables en `tasks.md` y no introducen
    requisitos funcionales.
+
+### 18.1 Alineación con el código en T17 (07/12/2026)
+
+Al redactar la documentación viva (`docs/specs/architecture.md`,
+`data-model.md` y `api.md`) se compararon plan y código. Se documenta el
+código; ninguna diferencia cambia requisitos, contratos ni AC:
+
+1. El motor expone `CaseFactsEngine.generate` (no `build`).
+2. Además de `AiProvider`, `CaseRepository` y `Clock`, el dominio define los
+   puertos `FactsEngine` y `NarrativeWriter`.
+3. Con `NARRATIVE_FALLBACK=on`, la plantilla también se usa si la generación
+   falla definitivamente por `AiUnavailable` (R-17, AC-23); el fallback se
+   omite cuando el último intento falla por timeout.
+4. Inspección y evidencias también responden 422 `INVALID_REQUEST` ante un
+   UUID inválido (regla general de §9).
+5. El gateway usa `case_narrate.v3` (§10.2 actualizado).
 
 ## 19. Tareas
 

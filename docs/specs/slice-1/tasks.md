@@ -50,10 +50,16 @@ T17 tras T10 y T14.
 ## Notas D19 (06/12/2026, Issue #24; plan §6.1, §7.3, §13.1, §17.1)
 
 Estado (07/12/2026): Red → Green completados para T5, T6, T7, T9/T10, T13 y
-T15-D19, con revisión del reviewer; pendientes de la aprobación del director
-antes del commit. T16-D19 (corrida real) **pendiente** de autorización. Orden: T5-D19
+T15-D19, con revisión del reviewer, aprobados por el director e integrados
+(commit `8a9f4c0`). T15: smoke y `cut` exploratorios ejecutados (puerta
+excepcional de 2,7 GB). **T16 y T16-D19 (evaluación oficial `run`, NFR-6) no
+ejecutadas por insuficiencia de RAM**, al igual que la prueba con navegador
+abierto (2,614 GB con Brave y 2,245 GB con Edge, < 2,7 GB). El director aceptó
+la limitación de hardware sin reducir los umbrales; NFR-6 queda **sin
+aprobar** y `qwen2.5:3b` sin confirmar. T17 ejecutada tras esa decisión.
+Orden: T5-D19
 → (T6-D19 ∥ T13-D19) → T7-D19 → T9/T10-D19 → T15-D19 → T16-D19; T11/T12 solo
-se vuelven a ejecutar. T17 no se inicia. Sin cambios en `schema.sql`, DTO,
+se vuelven a ejecutar. T17 quedó fuera de D19. Sin cambios en `schema.sql`, DTO,
 frontend, motor, catálogo, modelo ni parámetros.
 
 | Tarea | Cambio | Archivos de producción | Pruebas (Red primero) | AC |

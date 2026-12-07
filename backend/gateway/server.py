@@ -32,10 +32,10 @@ from gateway.ollama_client import (
 MAX_REQUEST_BYTES = 16 * 1024
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
-PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v2.md"
+PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v3.md"
 _PLACEHOLDER = "{request_json}"
 TARGET_RATIO = 0.8
-_LIMIT_KINDS = ("victim", "item", "location", "suspect", "evidence")
+_LIMIT_KINDS = ("victim", "item", "location", "suspect")
 
 
 def length_target(limit: int) -> int:

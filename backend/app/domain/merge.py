@@ -1,7 +1,8 @@
 """Merge of the engine facts with the approved narrative texts (AC-3, plan section 4).
 
 The approved texts are indexed by canonical key: the public slot ids of the draft are
-translated with the same slot <-> entity correspondence the narrative request uses.
+translated with the same slot <-> entity correspondence the narrative request uses. The
+evidence texts are never generated: they are the canonical `base_text` of the facts (D19).
 """
 
 from __future__ import annotations
@@ -30,6 +31,6 @@ def merge_narrative(
         item=draft.item,
         locations=_by_key(draft.locations, keys),
         suspects=_by_key(draft.suspects, keys),
-        evidence=_by_key(draft.evidence, keys),
+        evidence=tuple((fact.key, fact.base_text) for fact in case.evidence),
     )
     return ApprovedCase(facts=case, texts=texts, origin=origin)

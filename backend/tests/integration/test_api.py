@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import logging
 import sqlite3
 import time
@@ -412,6 +413,45 @@ async def test_rf06_ac27_ac26_reinspection_is_stable_and_never_duplicates(
         assert [loc["inspected"] for loc in after["locations"]] == [True, False, False, False]
         assert count_rows(env.db_path, "location_inspections") == 1
     assert len(listed) == len(evidence_texts(case, 0))
+
+
+REWRITE_SUFFIX = " Todo y cada detalle se ve limpio y en orden."
+
+
+def rewritten_draft_json(case: Any) -> str:
+    """Draft whose L and P texts differ from the base ones; it has no evidence (D19)."""
+    renderer = importlib.import_module("app.domain.templates").TemplateRenderer()
+    data = renderer.render(case).model_dump()
+    for group in ("locations", "suspects"):
+        for entry in data[group]:
+            entry["text"] += REWRITE_SUFFIX
+    return json.dumps(data, ensure_ascii=False)
+
+
+@pytest.mark.anyio
+async def test_d19_ac38_ac16_llm_narrative_still_serves_the_canonical_evidence_texts(
+    api_factory: Any, reference_case: Callable[[int], Any]
+):
+    """Texts L/P rewritten by the LLM; E1..E5 stay the exact base_text, once, in order."""
+    case = reference_case(ENGINE_SEED)
+    async with api_factory(seeds=seed_pairs(1)) as env:
+        env.fake.push_content(rewritten_draft_json(case))
+        game_id = await make_game(env)
+        before = await env.client.get(f"/api/games/{game_id}/evidence")
+        assert before.json() == {"evidence": []}  # nothing exposed before inspecting
+        public = (await env.client.get(f"/api/games/{game_id}")).json()
+        assert REWRITE_SUFFIX in json.dumps(public, ensure_ascii=False)  # the draft was used
+        served: list[str] = []
+        for index, location in enumerate(public["locations"]):
+            path = f"/api/games/{game_id}/locations/{location['id']}/inspection"
+            body = (await env.client.post(path)).json()
+            texts = [item["description"] for item in body["evidence"]]
+            assert texts == evidence_texts(case, index)
+            served += texts
+        listed = (await env.client.get(f"/api/games/{game_id}/evidence")).json()["evidence"]
+    assert sorted(served) == sorted(f.base_text for f in case.evidence)
+    assert len(served) == len(set(served)) == EVIDENCE_COUNT
+    assert sorted(item["description"] for item in listed) == sorted(served)
 
 
 @pytest.mark.anyio

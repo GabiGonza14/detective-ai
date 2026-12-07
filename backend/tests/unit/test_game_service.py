@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import logging
 import sqlite3
 import threading
@@ -947,6 +948,38 @@ async def test_rf06_ac13_ac27_inspection_reveals_only_its_evidence_and_is_idempo
     for location in locations[1:]:
         await service.inspect_location(game_id, location["id"])
     assert len(await service.list_evidence(game_id)) == EVIDENCE_COUNT
+
+
+@pytest.mark.anyio
+async def test_d19_ac38_ac16_llm_case_with_rewritten_texts_keeps_exact_canonical_evidence(
+    make_service: ProviderFactory, fake: Any, repo: SpyRepository, real_engine: Any, level: Any
+):
+    case = real_engine.generate(level=level, seed=ENGINE_SEED)
+    renderer = importlib.import_module("app.domain.templates").TemplateRenderer()
+    data = renderer.render(case).model_dump()
+    suffix = " Todo y cada detalle se ve limpio y en orden."
+    for group in ("locations", "suspects"):
+        for entry in data[group]:
+            entry["text"] += suffix
+    fake.push_content(json.dumps(data, ensure_ascii=False))
+    service = make_service()
+    game_id = await service.create_game(level)
+
+    approved = repo.saved[0]["approved"]
+    assert approved.origin == "llm"
+    assert all(text.endswith(suffix) for _, text in approved.texts.locations)  # draft was used
+    assert tuple(approved.texts.evidence) == tuple((f.key, f.base_text) for f in case.evidence)
+    assert approved.facts == case
+    assert await service.list_evidence(game_id) == []  # nothing before inspecting
+
+    served: list[str] = []
+    for location in (await service.get_case(game_id))["locations"]:
+        found = await service.inspect_location(game_id, location["id"])
+        served += [e["text"] for e in found]
+    assert sorted(served) == sorted(f.base_text for f in case.evidence)
+    assert len(served) == len(set(served)) == EVIDENCE_COUNT
+    listed = [e["text"] for e in await service.list_evidence(game_id)]
+    assert listed == served
 
 
 # ---------------------------------------------------------------------------

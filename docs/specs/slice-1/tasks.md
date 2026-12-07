@@ -5,6 +5,11 @@
 - **Estado:** Aprobado (director, 03/12/2026)
 - **Revisión 2 (03/12/2026, S1-T01):** cubre AC-33..AC-37, R-21, R-22, BR-13 y
   BR-14; decisiones D1–D17 aprobadas según plan §15.
+- **Revisión 3 (06/12/2026, Issue #24):** D19 aprobada (protección
+  determinista de evidencias, AC-38, AC-39, P-24). Trabajo nuevo descrito en
+  «Notas D19». Implementadas en verde T5, T6, T7, T9/T10, T13 y T15-D19
+  (pendientes de la aprobación del director y del commit); T16-D19 pendiente
+  de autorización.
 
 Convenciones:
 - **Red → Green:** el `qa-engineer` escribe la prueba indicada (debe verse
@@ -41,6 +46,26 @@ Convenciones:
 **Orden recomendado:** T0 → T1 → (T2 ∥ T3 ∥ T8) → T4 → T5 → (T6 ∥ T13) →
 T7 → T9 → T10 → T11 → T12 [slice completo con Fake] → T14 → T15 → T16;
 T17 tras T10 y T14.
+
+## Notas D19 (06/12/2026, Issue #24; plan §6.1, §7.3, §13.1, §17.1)
+
+Estado (07/12/2026): Red → Green completados para T5, T6, T7, T9/T10, T13 y
+T15-D19, con revisión del reviewer; pendientes de la aprobación del director
+antes del commit. T16-D19 (corrida real) **pendiente** de autorización. Orden: T5-D19
+→ (T6-D19 ∥ T13-D19) → T7-D19 → T9/T10-D19 → T15-D19 → T16-D19; T11/T12 solo
+se vuelven a ejecutar. T17 no se inicia. Sin cambios en `schema.sql`, DTO,
+frontend, motor, catálogo, modelo ni parámetros.
+
+| Tarea | Cambio | Archivos de producción | Pruebas (Red primero) | AC |
+|---|---|---|---|---|
+| T5-D19 | Contrato sin evidencias: eliminar `NarrativeEvidence`, `NarrativeRequest.evidence`, `NarrativeLimits.evidence`, `NarrativeDraft.evidence` y `EVIDENCE_PREFIX`; `PROMPT_VERSION = "case_narrate.v3"`; `build_narrative_request` sin evidencias; `TemplateRenderer.render` sin E; `slot_keys` solo L y P | `be/contracts/narrative.py`, `be/app/agents/case_writer.py`, `be/app/domain/templates.py` | `be/tests/unit/test_narrative_contract.py`: request de 50 semillas sin clave `evidence` ni ningún `base_text` de evidencia; JSON Schema de `NarrativeDraft` sin `evidence`; draft con `evidence` → `ValidationError`; `limits` sin `evidence`; renderer sin E | AC-4, AC-14, AC-38 |
+| T6-D19 | Validador según plan §7.3 (N-1 sin E; N-3/N-4/N-5 sin rama E; N-7 en todos los slots generados; N-8 sin objeto, no se emite (decisión del director, 06/12/2026); N-11 sin excepción); `merge_narrative` rellena E1..E5 desde `fact.base_text` en orden público | `be/app/domain/narrative_validator.py`, `be/app/domain/merge.py` | `be/tests/unit/test_narrative_validator.py` (actualizar casos con E; negativos AC-39 de plan §12); nueva `be/tests/unit/test_evidence_integrity.py`: integridad exacta, slot E en draft rechazado, 1.000 plantillas (validador + fusión), hechos = mismo objeto | AC-3, AC-6, AC-32, AC-38, AC-39 |
+| T7-D19 | Patrón de slot seguro del `feedback` `[LP][1-9][0-9]?`; `FakeAiProvider` sin evidencias | `be/app/domain/generation_policy.py`, `be/app/ai/fake_provider.py` | `be/tests/unit/test_narrative_feedback.py` (`E1` → texto fijo sin eco; `L5`/`P4` → eco), `be/tests/unit/test_generation_policy.py` (drafts sin `evidence`; reintento AC-39) | AC-36, AC-39 |
+| T9/T10-D19 | Solo pruebas: caso con origen `llm` y draft con textos L/P distintos del base → evidencias persistidas y servidas = `base_text` exacto, una vez, en su lugar y orden; ninguna antes de inspeccionar. Ajustar la redacción de la prueba de AC-33 («evidencia cuyo `base_text` contiene la hora») | — | `be/tests/unit/test_game_service.py`, `be/tests/integration/test_api.py` (y revisar `test_api_no_private_data.py`) | AC-16, AC-33, AC-38 |
+| T13-D19 | Gateway a v3: nuevo `case_narrate.v3.md` (= v2 sin líneas ni límites de evidencia); `PROMPT_PATH` → v3; `_LIMIT_KINDS` sin `evidence`; v1 y v2 intactos | `be/gateway/prompts/case_narrate.v3.md`, `be/gateway/server.py` | nueva `be/tests/unit/test_prompt_v3.py` (v3 activo, sin `evidence` ni placeholders de evidencia, resto igual a v2, `meta` v3, SHA-256 de v1 y v2 sin cambios); `test_prompt_v2.py` (retirar o adaptar las aserciones de «v2 activo» y conservar las de integridad de v1/v2); `test_gateway.py` y `test_mcp_provider_unit.py` (fixtures sin `NarrativeEvidence`; `format` sin `evidence`) | AC-4, AC-14, AC-38 |
+| T15-D19 | Arnés: `PROMPT_PATH` → v3; integridad exacta de evidencias del expediente final; comprobación de que los mensajes registrados no contienen `base_text` de evidencia; `detect_leaks`/`base_slot_texts` sin cambios de lógica | `evals/s1/run_eval.py`, `evals/s1/README.md` | `be/tests/unit/test_run_eval.py` (dry-run con Fake: integridad OK; un texto E alterado → fallo; request con evidencia → fallo) | AC-38 |
+| T16-D19 | Nueva corrida autorizada con v3 y mismas semillas; informe por separado y con la nota de no comparabilidad con v1/v2 (plan §13.1) | `evals/s1/results/<run_id>/` | Criterios NFR-6 sin cambios + integridad exacta en todos los casos completados («n/n», decisión del director, 07/12/2026) + request sin evidencias en todos los casos | AC-32, AC-38 (evidencia experimental) |
+| T11/T12 | Sin cambios de código; volver a ejecutar Vitest y Playwright (Fake) | — | Existentes | AC-1, AC-13, AC-34 |
 
 ## Criterios de finalización de T0 y T17
 
@@ -123,9 +148,10 @@ biblioteca estándar. Ollama y `qwen2.5:3b` ya están instalados (piloto).
 | AC-16 | T10 | AC-35 | T7, T9, T10 |
 | AC-17 | T10 | AC-36 | T7, T9, T10 |
 | AC-18 | T3, T4 | AC-37 | T3, T4 |
-| AC-19 | T3, T4 | | |
+| AC-19 | T3, T4 | AC-38 | T5, T6, T9, T10, T13, T15, T16 (D19) |
+| | | AC-39 | T6, T7 (D19) |
 
-**Cobertura:** 37/37 AC cubiertos. T0 y T17 son habilitadoras y no cubren
+**Cobertura:** 39/39 AC cubiertos (AC-38 y AC-39 con tareas D19 en verde; la evidencia experimental de T16-D19 está pendiente). T0 y T17 son habilitadoras y no cubren
 ningún AC; tienen criterios de finalización verificables (plan §18.5).
 
 ## Matriz R / BR nuevos → T

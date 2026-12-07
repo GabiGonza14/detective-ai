@@ -92,7 +92,7 @@ def _feedback_sentence(v: NarrativeViolation) -> str:
     slot = v.slot
     if slot is None:
         return v.code
-    if slot not in ("victim", "item") and not re.fullmatch(r"[LPE][1-9][0-9]?", slot):
+    if slot not in ("victim", "item") and not re.fullmatch(r"[LP][1-9][0-9]?", slot):
         return _UNKNOWN_SLOTS_FEEDBACK  # model-written text never returns to the prompt
     if v.code == "N-1":
         if v.detail == "too_long" and v.length is not None and v.limit is not None:

@@ -8,7 +8,8 @@ inspections of all locations, evidence lists and error bodies) and the captured 
 (default INFO level and DEBUG) are scanned for private keys and private values: engine seed,
 narrative seed (and `seed + attempt`), method and motive texts, secrets, alibi texts,
 canonical keys and the real theft time. The theft `HH:MM` may only appear inside the
-description of a discovered evidence whose own text contains it (AC-33).
+description of a discovered evidence whose canonical `base_text` contains it (AC-33; since
+D19 evidence descriptions are always the exact `base_text` of the engine, never LLM text).
 
 Red-phase note: production modules are imported lazily (through `api_factory` and the
 fixtures), so each test fails on its own while they do not exist.

@@ -51,7 +51,7 @@ from _mcp_helpers import (
     tree_of,
 )
 
-PROMPT_PATH = Path(__file__).resolve().parents[2] / "gateway" / "prompts" / "case_narrate.v2.md"
+PROMPT_PATH = Path(__file__).resolve().parents[2] / "gateway" / "prompts" / "case_narrate.v3.md"
 STARTUP_S = 10.0
 QUIESCE_S = 5.0
 TIMEOUT_S = 4.0  # the gateway cuts Ollama at TIMEOUT_S - 2
@@ -96,7 +96,7 @@ async def test_t14_ac15_success_returns_the_content_of_ollama(
         result = await narrate(make_provider(manager), public_request(case))
     assert isinstance(result, ports.NarrativeResult)
     assert result.content == RESPONSE_CONTENT
-    assert result.meta["prompt_version"] == "case_narrate.v2"
+    assert result.meta["prompt_version"] == "case_narrate.v3"
     assert fake_ollama.count == 1
 
 

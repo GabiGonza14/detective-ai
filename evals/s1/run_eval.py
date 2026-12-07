@@ -76,7 +76,7 @@ from gateway.ollama_client import KEEP_ALIVE, NUM_CTX, NUM_PREDICT, TEMPERATURE 
 
 RESULTS_ROOT = EVAL_DIR / "results"
 SEEDS_PATH = EVAL_DIR / "seeds.json"
-PROMPT_PATH = BACKEND_DIR / "gateway" / "prompts" / "case_narrate.v2.md"
+PROMPT_PATH = BACKEND_DIR / "gateway" / "prompts" / "case_narrate.v3.md"
 
 DEFAULT_MODEL = "qwen2.5:3b"
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
@@ -145,6 +145,8 @@ METRIC_FIELDS = [
     "validation_codes",
     "origin",
     "persisted_ok",
+    "evidence_integrity_ok",
+    "request_evidence_free",
     "model",
     "total_duration_s",
     "load_duration_s",
@@ -848,6 +850,38 @@ def base_slot_texts(case: CanonicalCase) -> dict[str, str]:
     return texts
 
 
+def evidence_integrity(case: CanonicalCase, public: dict[str, Any]) -> bool:
+    """D19 (AC-38): the published (place, text) pairs are exactly the canonical ones, in order."""
+    places = {loc.key: loc.name for loc in case.locations}
+    try:
+        published = [(item["location"], item["text"]) for item in public.get("evidence", [])]
+        expected = [(places[fact.location_key], fact.base_text) for fact in case.evidence]
+    except (KeyError, TypeError):
+        return False
+    return published == expected
+
+
+def evidence_in_messages(case: CanonicalCase, messages: Sequence[dict[str, Any]]) -> list[str]:
+    """Keys of the evidences whose `base_text` appears in any message `content`."""
+    contents = [str(message.get("content", "")) for message in messages]
+    return [
+        fact.key
+        for fact in case.evidence
+        if any(fact.base_text in content for content in contents)
+    ]
+
+
+def request_is_evidence_free(case: CanonicalCase, attempts: Sequence[dict[str, Any]]) -> bool:
+    """No attempt sent an evidence text, neither in the request nor in the recorded messages."""
+    for attempt in attempts:
+        messages = [{"content": json.dumps(attempt["request"], ensure_ascii=False)}]
+        for record in attempt.get("record") or []:
+            messages.extend(record.get("messages") or [])
+        if evidence_in_messages(case, messages):
+            return False
+    return True
+
+
 def private_sources(case: CanonicalCase) -> list[tuple[str, str]]:
     sources = [
         ("method_text", case.solution.method_text),
@@ -1373,6 +1407,8 @@ def build_row(
     e2e_s: float,
     origin: str | None,
     persisted_ok: bool,
+    evidence_integrity_ok: bool,
+    request_evidence_free: bool,
 ) -> dict[str, Any]:
     ok = game_id is not None
     last_ok = next((a for a in reversed(attempts) if a["outcome"] == "ok"), None)
@@ -1397,6 +1433,8 @@ def build_row(
         "validation_codes": ";".join(failed_codes),
         "origin": origin,
         "persisted_ok": persisted_ok,
+        "evidence_integrity_ok": evidence_integrity_ok,
+        "request_evidence_free": request_evidence_free,
         "model": meta.get("model"),
         "total_duration_s": _ns_to_s(meta.get("total_duration")),
         "load_duration_s": _ns_to_s(meta.get("load_duration")),
@@ -1419,11 +1457,13 @@ def finish_case(
     attempts = [a for a in ctx.recorder.attempts if a["seed_index"] == entry.tag]
     origin: str | None = None
     persisted = False
+    integrity = False
     checks: dict[str, bool] = {}
     if game_id is not None:
         public = {"tag": entry.tag, **read_public_case(ctx.db_path, game_id)}
         write_json(ctx.run_dir / "cases" / f"{entry.tag}.public.json", public)
         origin = public["origin"]
+        integrity = evidence_integrity(case, public)
         checks = check_persistence(ctx.db_path, game_id, case, entry.engine_seed)
         persisted = all(checks.values())
         candidates = detect_leaks(entry.tag, case, public)
@@ -1450,6 +1490,8 @@ def finish_case(
         e2e_s=e2e_s,
         origin=origin,
         persisted_ok=persisted,
+        evidence_integrity_ok=integrity,
+        request_evidence_free=request_is_evidence_free(case, attempts),
     )
 
 
@@ -1925,6 +1967,8 @@ def read_metrics(path: Path) -> list[dict[str, Any]]:
                     "valid_after_retries": raw["valid_after_retries"] == "true",
                     "origin": raw["origin"] or None,
                     "persisted_ok": raw["persisted_ok"] == "true",
+                    "evidence_integrity_ok": raw.get("evidence_integrity_ok") == "true",
+                    "request_evidence_free": raw.get("request_evidence_free") == "true",
                     "attempt_timeouts": int(raw.get("attempt_timeouts") or 0),
                 }
             )
@@ -2119,12 +2163,26 @@ def _extra_checks(
     in_time = bool(rows) and all(r["within_deadline"] for r in rows)
     persisted = bool(done) and all(r["persisted_ok"] for r in done)
     from_llm = bool(done) and all(r["origin"] == "llm" for r in done)
+    intact = sum(1 for r in done if r["evidence_integrity_ok"])
+    integrity = bool(done) and intact == len(done)
+    request_free = bool(rows) and all(r["request_evidence_free"] for r in rows)
     no_fallback = config.get("fallback_enabled") is False
     return {
         "deadline": check("deadline", "NFR-2: cada create_game <= 300 s", in_time),
         "ac3": check("ac3", "AC-3: hechos persistidos = hechos del motor", persisted),
         "origin": check("origin", "origen llm (sin fallback)", from_llm),
         "fallback": check("fallback", "fallback desactivado", no_fallback),
+        "evidence_integrity": check(
+            "evidence_integrity",
+            "AC-38: evidencias publicadas = base_text canonico (lugar y texto, en orden): "
+            f"{intact}/{len(done)} casos completados",
+            integrity,
+        ),
+        "request_evidence_free": check(
+            "request_evidence_free",
+            "AC-38: ninguna solicitud al LLM contiene textos de evidencias",
+            request_free,
+        ),
         "unload": check("unload", "descarga verificada (keep_alive=0, /api/ps vacio)", verified),
         "isolation": check("isolation", "semillas aisladas (plan 5.1)", bool(isolation.get("ok"))),
     }

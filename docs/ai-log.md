@@ -2535,6 +2535,59 @@
     Propuesta: sin filtración de datos, aunque relevante para la fidelidad,
     porque el texto reformulado pierde la fuente de la evidencia y se parece
     a una declaración. Con D19 este caso deja de producirse.
+  - revisión del director (07/12/2026): confirmar como falsos positivos si
+    coinciden con los datos autorizados por slot. El orquestador lo
+    verificó contra la petición registrada: nombre del objeto, nombres de
+    L1/L4 y lugar y horas de E3/E5 de su propio slot. Resultado: 10/10
+    falsos positivos; en `leaks.json`, `confirmed=false`,
+    `review_complete=true` y `confirmed_leak_count=0`. Por ser este el paso
+    humano previsto, el SHA-256 de `leaks.json` ya no coincide con
+    `SHA256SUMS.txt`; se guardó una copia previa en el scratchpad. Las
+    omisiones de E3–E5 se conservan como defectos de fidelidad de v2.
+- D19, protección determinista de evidencias (aprobada por el director el
+  06/12/2026; SDD + TDD):
+  - decisión: E1–E5 conservan exactamente el `base_text` canónico; el LLM no
+    recibe ni genera evidencias (`NarrativeRequest` y `NarrativeDraft` sin
+    `evidence`); `merge_narrative` las incorpora desde el motor; la IA sigue
+    redactando víctima, objeto, lugares y sospechosos; prompt
+    `case_narrate.v3` (= v2 sin evidencias; v1 y v2 intactos, SHA-256
+    fijados); origen `llm` conservado; interfaz pública, DTO, SQLite,
+    frontend, motor, catálogo, semillas, modelo, parámetros y umbrales sin
+    cambios;
+  - documentación: el product-owner actualizó spec.md (glosario, BR-14,
+    AC-3, AC-38, AC-39, P-24) y el orquestador mantuvo BR-14 j en todos los
+    slots generados; el architect actualizó plan.md (§6.1, §7.3, §13.1, D19,
+    §17.1) y tasks.md (Notas D19). El architect planificó N-8 como una
+    comparación nueva entre descripciones; el director decidió dejar N-8
+    sin objeto, como en la propuesta aprobada (no se emite; V-c cubre los
+    duplicados de los textos base);
+  - validador: N-1 sin slots E (un `E<n>` es desconocido); sin ramas E en
+    N-3/N-4/N-5; N-6 y N-7 (según el contexto autorizado de cada slot) en
+    todos los slots generados; N-11 sin excepción; feedback con slot seguro
+    `[LP]`. Eliminar las evidencias del prompt no garantiza por sí solo la
+    fidelidad semántica de los demás textos (NFR-7); v3 no es comparable con
+    v1/v2 en tasa global de aceptación;
+  - TDD: qa-engineer (rojo: 178 pruebas fallando por el comportamiento
+    ausente, sin errores de colección) → developer (verde) → el
+    qa-engineer corrigió 4 defectos de prueba detectados tras el verde
+    (clave `text`, `test_repository` sin adaptar, E501 y
+    `test_mcp_provider.py` fijado a v3);
+  - reviewer: «Aprobable con cambios» (2 importantes en el arnés: integridad
+    por pares lugar-texto y verificaciones en `criteria.json`/`summary.md`;
+    5 menores). Corregidos con TDD (rojo de 9 pruebas nuevas) y
+    re-revisión «Aprobable». El reviewer señaló que un caso fallido hacía
+    fallar la verificación de integridad. Decisión del director
+    (07/12/2026): «Solo completados». La integridad se calcula sobre los
+    casos completados, con el recuento «n/m»; «request sin evidencias»
+    sigue sobre todos los casos. Implementado con TDD (4 pruebas en rojo);
+  - verificación: pytest completo 1375/1375 en dos rondas (209,9 s y
+    223,5 s), con las suites MCP de procesos; 1.000 semillas con plantillas
+    sin E que pasan el validador y una fusión con integridad exacta;
+    request sin evidencias en 50 semillas; Vitest 56/56; Playwright 11/11
+    (Fake); Ruff, `pip check` y `git diff --check` limpios; SHA-256 de v1 y
+    v2 sin cambios; `facts_engine`, catálogos, infra, API y frontend sin
+    diff. No se cargó Ollama ni se ejecutó un tercer smoke (T16-D19 queda
+    pendiente de autorización).
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,
@@ -2549,5 +2602,9 @@
   director. Intermitencia MCP corregida en las pruebas. Commit `fix: improve
   narrative concision and retry feedback` autorizado por el director (B + A,
   pruebas, documentación y LOG-017; sin `compare_smoke.py`, sin resultados
-  privados ni la spec de D19). D19 en curso. No se ejecutaron `cut` ni
-  `run`.
+  privados ni la spec de D19), commit `e933e2f`. D19 implementada y
+  revisada («Aprobable»). El 07/12/2026 el director aprobó D19, la
+  redacción de spec.md y los resultados (1381 pruebas), y autorizó el
+  commit `feat: preserve canonical evidence in hybrid case generation`
+  y un tercer smoke con `case_narrate.v3`, en las mismas condiciones. No se
+  ejecutaron `cut` ni `run`.

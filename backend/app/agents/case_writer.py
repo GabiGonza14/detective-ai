@@ -13,13 +13,11 @@ from collections.abc import Sequence
 from app.domain.catalogs import easy_v1
 from app.domain.models import CanonicalCase
 from app.domain.ports import AiProvider
-from app.domain.templates import clock_times, format_clock, slotted
+from app.domain.templates import format_clock, slotted
 from contracts.narrative import (
-    EVIDENCE_PREFIX,
     LOCATION_PREFIX,
     SUSPECT_PREFIX,
     NarrativeDraft,
-    NarrativeEvidence,
     NarrativeItem,
     NarrativeLocation,
     NarrativeRequest,
@@ -39,7 +37,6 @@ def build_narrative_request(
     case: CanonicalCase, *, feedback: Sequence[str] = ()
 ) -> NarrativeRequest:
     """Public projection of the facts for the LLM; slots follow the public order."""
-    place_names = {loc.key: loc.name for loc in case.locations}
     victim = case.victim
     return NarrativeRequest(
         setting=_setting_name(case),
@@ -68,16 +65,6 @@ def build_narrative_request(
                 base=s.public.base_description,
             )
             for slot, s in slotted(SUSPECT_PREFIX, case.suspects)
-        ],
-        evidence=[
-            NarrativeEvidence(
-                slot=slot,
-                location=place_names[fact.location_key],
-                times=list(clock_times(fact.base_text)),
-                mentions=list(fact.mentions),
-                base=fact.base_text,
-            )
-            for slot, fact in slotted(EVIDENCE_PREFIX, case.evidence)
         ],
         feedback=list(feedback) or None,
     )

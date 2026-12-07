@@ -11,6 +11,14 @@ temporal y `fallback_enabled=False`. Criterios: plan §13 (NFR-6, NFR-9).
 - `seeds.json`: se genera con `make-seeds` (nunca a mano); derivación aprobada, ver "Semillas".
 - `results/<run_id>/`: artefactos de cada ejecución.
 
+## Prompt activo y evidencias (D19)
+
+El prompt activo es `backend/gateway/prompts/case_narrate.v3.md` (`PROMPT_VERSION =
+"case_narrate.v3"`). Desde D19 las evidencias E1..E5 no van al LLM: ni en la solicitud, ni en el
+prompt, ni en el esquema del borrador. Se publican con el `base_text` canónico del motor, que
+las inserta la fusión (`merge_narrative`). El LLM solo redacta víctima, objeto, lugares y
+sospechosos. Los prompts v1 y v2 se conservan sin cambios como histórico.
+
 ## Requisitos
 
 - `backend/.venv` con mcp, anyio, httpx, pydantic, psutil y pytest (sin instalar nada más).
@@ -83,7 +91,20 @@ perfil se sustituyen por `~`.
 mediana ≤ 180 s; RAM mínima ≥ 1 GB; 0/10 filtraciones confirmadas; rúbrica media ≥ 1,5 sin 0
 en C1 ni C4. Posiciones de rúbrica 1,3,5,7,9; reservas 2,4,6,8,10 (solo sustituyen a un caso no
 válido). Verificaciones adicionales: plazo ≤ 300 s, AC-3, origen `llm`, fallback desactivado,
-descarga verificada, aislamiento de semillas.
+descarga verificada, aislamiento de semillas y, desde D19 (AC-38), `evidence_integrity` y
+`request_evidence_free`.
+
+Columnas nuevas de `metrics.csv` (`true`/`false` por caso):
+
+- `evidence_integrity_ok`: los pares (lugar, texto) de las evidencias publicadas son
+  exactamente los canónicos (`base_text` del motor), en el mismo orden y una vez cada uno.
+- `request_evidence_free`: ningún `base_text` de evidencia aparece en la solicitud ni en los
+  mensajes grabados de ningún intento.
+
+Ambas verificaciones aparecen en `criteria.json` (`extra`) y en «Verificaciones adicionales» de
+`summary.md`. `evidence_integrity` se evalúa solo sobre los casos completados (como `ac3` y
+`origin`), su descripción incluye el recuento «n/m» y es FAIL si no hay ningún caso completado.
+`request_evidence_free` se evalúa sobre todos los casos, también los fallidos.
 
 **Pasos humanos tras `run`:** (1) revisar los candidatos de `leaks.json`, rellenar `confirmed`
 por caso y `director_confirmation.review_complete=true`; (2) puntuar `rubric.json`; (3)

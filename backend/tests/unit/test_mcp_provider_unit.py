@@ -16,7 +16,6 @@ import anyio
 import pytest
 
 from contracts.narrative import (
-    NarrativeEvidence,
     NarrativeItem,
     NarrativeLocation,
     NarrativeRequest,
@@ -37,12 +36,7 @@ def make_request() -> NarrativeRequest:
         victim=NarrativeVictim(name="Marta", relation="duena", base="Coleccionista.", times=[]),
         locations=[NarrativeLocation(slot="L1", name="Hall", base="Un hall.", times=[])],
         suspects=[NarrativeSuspect(slot="P1", name="Ana", role="restauradora", base="Meticulosa.")],
-        evidence=[
-            NarrativeEvidence(
-                slot="E1", location="Hall", times=[], mentions=[], base="Una camara."
-            )
-        ],
-    )
+    )  # D19: the request carries no evidence
 
 
 class FakeSession:

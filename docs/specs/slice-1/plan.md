@@ -8,12 +8,20 @@
 - **Tareas:** [`tasks.md`](tasks.md)
 
 > **Estado:** plan de la spec Aprobada (director, 03/12/2026). Todas las
-> decisiones D1–D17 están aprobadas (§15). Los parámetros experimentales se
+> decisiones D1–D19 están aprobadas (§15; D18 y D19 el 06/12/2026). Los parámetros experimentales se
 > recalibran solo con aprobación del director.
 >
 > **Revisión 3 (03/12/2026, S1-T01):** incorpora R-21, R-22, BR-13, BR-14,
 > AC-33..AC-37 y P-16..P-23 de la spec. D7: sesión MCP persistente (§10.1).
 > D14, D16 y D17 aprobadas.
+>
+> **Revisión 4 (06/12/2026, Issue #24):** D18 (prompt `case_narrate.v2` y
+> `feedback`) y **D19** (protección determinista de evidencias, aprobada por
+> el director) aprobadas. D19 incorpora AC-38, AC-39 y P-24 de la spec y el
+> prompt `case_narrate.v3`: E1–E5 conservan el `base_text` del motor y el LLM
+> no las recibe ni las genera. Cambios en §1, §2, §4, §6, §7 (nueva §7.3),
+> §10.2, §11, §12, §13, §14, §15, §16 y §17 (nueva §17.1). El historial de v1 y
+> v2 se conserva en cada sección.
 
 ## 1. Componentes por capa
 
@@ -29,11 +37,12 @@
 | Dominio | `domain/catalogs/` | Catálogos versionados del nivel fácil | Datos de partidas |
 | Dominio | `CaseFactsEngine` | Fija todos los hechos canónicos desde (nivel, semilla) | Llamar a IA, persistir |
 | Dominio | `CoherenceValidator` | Comprobaciones de BR-14 sobre hechos canónicos y textos base: b, c, d, e, f, h, i, j, k + deducibilidad estructural (§7.1). Fallo → R-21 | Validar narrativa; reintentar |
-| Dominio | `NarrativeValidator` | Comprobaciones de BR-14 sobre la narrativa: a, c, e, g, j + antifuga (§7.2). Fallo → R-22 | Juicio semántico (NFR-7) |
-| Dominio | `TemplateRenderer` | Texto base por slot (oráculo de pruebas y fallback) | Presentarse como LLM (BR-10) |
+| Dominio | `NarrativeValidator` | Comprobaciones de BR-14 sobre la narrativa generada (víctima, objeto, L1–L4, P1–P3; sin E desde D19): a, c, e, g, j + antifuga (§7.2, §7.3). Fallo → R-22 | Juicio semántico (NFR-7); validar textos de evidencia (son canónicos, D19) |
+| Dominio | `TemplateRenderer` | Texto base por slot generado: víctima, objeto, L1–L4, P1–P3 (oráculo de pruebas y fallback). Desde D19 no emite E (§7.3) | Presentarse como LLM (BR-10) |
+| Dominio | `merge_narrative` (`domain/merge.py`) | Compone `ApprovedCase`: hechos del motor (misma identidad) + textos generados por slot + E1–E5 tomados de `EvidenceFact.base_text` en el orden público (D19, AC-38) | Usar texto de evidencia de un draft |
 | Dominio | `GameService` + `GenerationPolicy` | Orquesta, lock de concurrencia, plazo, reintentos, fallback | Conocer HTTP, MCP u Ollama |
 | Dominio | Puertos `AiProvider`, `CaseRepository`, `Clock` | Abstracciones que implementan otras capas | — |
-| Agente del juego | `agents/case_writer.py` (Case Generator Agent) | Construye `NarrativeRequest` sin solución y parsea `NarrativeDraft` | Ver culpable, método, motivo, cronología, coartadas ni secretos |
+| Agente del juego | `agents/case_writer.py` (Case Generator Agent) | Construye `NarrativeRequest` sin solución y, desde D19, sin evidencias; parsea `NarrativeDraft` | Ver culpable, método, motivo, cronología, coartadas, secretos ni (D19) evidencias |
 | IA | `ai/fake_provider.py` | Respuestas guionizadas para pruebas y modo `AI_PROVIDER=fake` | Red |
 | IA | `ai/mcp_session.py` (`GatewaySessionManager`) | Posee la única sesión MCP stdio (tarea propietaria dedicada, §10.1): arranque en el lifespan, recreación tras fallo, reciclado tras cancelación, cierre controlado | Lógica de dominio; reintentos narrativos |
 | IA | `ai/mcp_provider.py` | Implementa `AiProvider` sobre la sesión del gestor; mapea errores | Validar dominio; abrir o cerrar el transporte |
@@ -61,7 +70,9 @@ dependencias nuevas): `domain` no importa `api`, `ai`, `agents`, `infra`,
    → Ollama.
 6. `NarrativeDraft` (Pydantic, R-5) → `NarrativeValidator`; si falla, reintento
    con los **mismos hechos canónicos** según §11 (R-22, AC-36).
-7. Fusión: hechos del motor + textos por slot → `ApprovedCase` (AC-3).
+7. Fusión: hechos del motor + textos por slot → `ApprovedCase` (AC-3). Desde
+   D19, E1–E5 se toman del `base_text` del motor en la fusión, nunca del LLM
+   (AC-38).
 8. `CaseRepository.save_new_case` en un hilo (`anyio.to_thread.run_sync`), una
    transacción → 201 con `game_id`.
 9. SPA navega a `/games/{id}`; `GET` expediente; `POST .../inspection` revela
@@ -276,6 +287,14 @@ class ApprovedCase(Frozen): facts: CanonicalCase; texts: NarrativeTexts; origin:
   (LLM o plantillas) son tipos distintos; `ApprovedCase` los compone sin
   copiar texto a los hechos. La fusión no puede alterar un hecho (AC-3): los
   hechos del `ApprovedCase` son el mismo objeto que devolvió el motor.
+- **Evidencias en `NarrativeTexts` (D19):** el modelo no cambia (conserva el
+  campo `evidence`, de modo que el repositorio y el esquema SQLite siguen
+  igual). Desde D19 ese campo lo rellena **solo** `merge_narrative`, con
+  `(fact.key, fact.base_text)` para cada `fact` de `case.evidence`, en el orden
+  público (E1..E5). Ni el draft del LLM ni el del `TemplateRenderer` aportan
+  textos de evidencia. `slot_keys` deja de incluir slots E: un slot E en un
+  draft no tiene correspondencia y la fusión lo rechaza (defensa en
+  profundidad; antes ya lo rechaza N-1).
 
 ## 5. Variedad con coherencia
 
@@ -325,6 +344,54 @@ class ApprovedCase(Frozen): facts: CanonicalCase; texts: NarrativeTexts; origin:
     solo jugador. Se revisará si cambia el despliegue.
 
 ## 6. Contrato `case_narrate`
+
+### 6.1 Contrato vigente: `case_narrate.v3` (D19, 06/12/2026)
+
+**Entrada (sin solución ni evidencias):** no incluye culpable, método, motivo,
+cronología, coartadas, secretos, `stance`, `subject_key` ni, desde D19,
+evidencias (ni sus textos base, lugares, `times` ni `mentions`). `NarrativeRequest`
+pierde el campo `evidence` y `NarrativeLimits` pierde `evidence`; el modelo
+`NarrativeEvidence` se elimina. Los slots `P1..P3` siguen el orden alfabético y
+`L1..L4` el orden público.
+
+```json
+{"prompt_version":"case_narrate.v3","language":"es",
+ "setting":"Museo municipal","title":"Robo del broche de esmeraldas",
+ "item":{"name":"broche de esmeraldas","base":"…"},
+ "victim":{"name":"Elena Robles","relation":"coleccionista","base":"…",
+           "times":["22:35"]},
+ "locations":[{"slot":"L1","name":"Sala de joyería","base":"…","times":[]}],
+ "suspects":[{"slot":"P1","name":"Lucía Ferrer","role":"conservadora","base":"…"}],
+ "limits":{"victim":400,"item":250,"location":250,"suspect":300},
+ "feedback":["P2: longitud excesiva (312 caracteres; máximo 300). Reformula el texto de manera más breve, con un objetivo aproximado de 240 caracteres, conservando los hechos originales.",
+             "Los demás slots también deben cumplir su límite de caracteres y las reglas."]}
+```
+
+**Salida (solo textos de los slots generados; ningún hecho ni evidencia):**
+
+```json
+{"victim":"…","item":"…",
+ "locations":[{"slot":"L1","text":"…"}],
+ "suspects":[{"slot":"P1","text":"…"}]}
+```
+
+- `NarrativeDraft` pierde `evidence`; como es también el `format` enviado a
+  Ollama (`NarrativeDraft.model_json_schema()`), el esquema de salida tampoco
+  lo contiene. Una clave `evidence` en la respuesta es un error de esquema
+  (`extra="forbid"`, R-5); un slot `E<n>` dentro de `locations` o `suspects` es
+  un slot **desconocido** (N-1 `unknown`).
+- **Feedback (D18 tras D19):** el patrón de slot seguro pasa de
+  `^[LPE][1-9][0-9]?$` a `^[LP][1-9][0-9]?$` (más `victim` e `item`). Un slot
+  `E<n>` devuelto por el modelo recibe el texto fijo sin eco. Las demás
+  frases, el orden, la deduplicación y el máximo de 12 entradas no cambian.
+- Con v3 la hora real del robo **no se envía al LLM** en ningún campo: antes
+  solo podía llegar dentro de `times`/`base` de una evidencia.
+- La reducción del request no se presenta como garantía de fidelidad
+  semántica de los textos generados (NFR-7, §7.2).
+- `EVIDENCE_PREFIX` deja de formar parte de `contracts/` (no hay slots E en la
+  frontera). Las pruebas y el arnés que etiquetan E1..E5 usan el literal.
+
+### 6.2 Historial: contrato `case_narrate.v1`/`v2` (sustituido por v3 en D19)
 
 **Entrada (sin solución):** no incluye culpable, método, motivo, cronología,
 coartadas, secretos, `stance` ni `subject_key`. Los slots `P1..P3` siguen el
@@ -377,6 +444,7 @@ El conjunto de slots de la salida debe ser exactamente el de la entrada.
   puede figurar dentro de `times` de una evidencia si el motor la fijó allí.
 - Los slots de lugar llevan `times: []` y ninguna referencia a evidencias:
   la descripción pública del lugar no puede mencionarlas (AC-34, N-10).
+  (Vigente también en v3.)
 
 ## 7. Validadores
 
@@ -386,14 +454,14 @@ Clasificación según **BR-14** (spec): las letras se refieren a R-6.
 |---|---|---|
 | a esquema | — (los hechos se construyen como modelos Pydantic; un error de construcción es un defecto del motor y también detiene la generación) | N-1 |
 | b cronología | V-b | — |
-| c duplicados | V-c (evidencias duplicadas) | N-8 (descripciones casi idénticas) |
+| c duplicados | V-c (evidencias duplicadas; desde D19 es la única comprobación de duplicados de evidencias) | — (N-8 sin objeto desde D19: comparaba solo evidencias) |
 | d motivo/método | V-d | — |
 | e IDs internos | V-e (textos base) | N-2 |
 | f nivel fácil | V-f | — |
-| g conserva hechos | — | N-3, N-4, N-5 |
+| g conserva hechos | — (E1–E5: igualdad exacta con el `base_text` en la fusión, AC-38) | N-3, N-4, N-5, N-7 (contexto autorizado de cada slot generado, AC-39), N-10, N-11 |
 | h 5 evidencias | V-h | — |
 | i distribución | V-i (BR-13) | — |
-| j sin declaración | V-j (textos base) | N-6 |
+| j sin declaración | V-j (textos base, incluidos E1–E5) | N-6 (todos los slots generados) |
 | k coartada contradicha | V-k | — |
 
 **Consecuencia:** un fallo de `CoherenceValidator` detiene la generación sin
@@ -418,21 +486,23 @@ reintenta con los mismos hechos (R-22, AC-36). Ver §11.
 
 ### 7.2 `NarrativeValidator` (narrativa; fallo → R-22, reintentable)
 
-Texto normalizado (minúsculas, sin tildes) por slot:
+Texto normalizado (minúsculas, sin tildes) por slot. **Slots generados
+(desde D19):** `victim`, `item`, `L1..L4`, `P1..P3`. La tabla describe las
+reglas vigentes; los cambios respecto de v1/v2 y su motivo están en §7.3.
 
 | Regla | Comprobación | AC |
 |---|---|---|
-| N-1 | Slots exactos (ni faltan ni sobran), no vacíos, longitud ≤ límite | AC-4 |
+| N-1 | Slots generados exactos (ni faltan ni sobran; un `E<n>` es desconocido), no vacíos, longitud ≤ límite | AC-4 |
 | N-2 | Sin IDs internos: `\b[pPsSeElL]-?\d{1,2}\b`, UUID, `culprit`, `points_to`, `slot`, `key`, `seed` | AC-8 |
 | N-3 | Nombres: solo los de `mentions` del slot (sospechoso: el propio; víctima: la víctima); cualquier otro nombre del pool de catálogo o el patrón `(señor\|señora\|sr\.\|sra\.\|don\|doña) X` no permitido → falla | AC-10 |
-| N-4 | Horas: toda `HH:MM` o "las N" debe estar en `times` del slot; las evidencias con hora deben conservarla | AC-10 |
-| N-5 | Lugares: nombres de lugares del catálogo ajenos al caso → falla; la evidencia debe mencionar su lugar o no mencionar otro | AC-10 |
-| N-6 | Sin declaración de autoría: "culpable", "ladr(ón\|ona)", "autor(a) del robo", "responsable del robo", "confes", "fue quien", verbos `robar/sustraer/llevarse` en ventana de 6 palabras de un nombre | AC-32 |
-| N-7 | Antifuga: palabras clave del método y del motivo solo en su slot de evidencia; nunca en víctima, objeto, lugares ni sospechosos; textos de coartada y secretos no aparecen | AC-14 |
-| N-8 | Evidencias no casi iguales: Jaccard de tokens ≥ 0,8 entre dos slots → falla | AC-6 |
+| N-4 | Horas: toda `HH:MM` o "las N" debe estar en `times` del slot (víctima: solo la hora del hallazgo; objeto, lugares y sospechosos: ninguna) | AC-10 |
+| N-5 | Lugares: nombres de lugares del catálogo ajenos al caso → falla, en cualquier slot generado | AC-10 |
+| N-6 | Sin declaración de autoría, en **todos** los slots generados (BR-14 j): "culpable", "ladr(ón\|ona)", "autor(a) del robo", "responsable del robo", "confes", "fue quien", verbos `robar/sustraer/llevarse` en ventana de 6 palabras de un nombre | AC-32, AC-39 |
+| N-7 | Antifuga según el contexto autorizado de cada slot generado: ningún slot generado contiene palabras clave del método ni del motivo (ninguno es su «slot propio»), ni textos de coartada o secretos. Junto con N-3 (cada sospechoso solo su nombre) y N-4 (sin horas en P), impide atribuir léxicamente a un sospechoso rasgos de evidencias ajenas | AC-14, AC-39 |
+| N-8 | Sin objeto desde D19 (decisión del director, 06/12/2026): comparaba solo evidencias (Jaccard ≥ 0,8) y las evidencias ya no se generan. Los duplicados de evidencias los cubre V-c sobre los textos base, idénticos a los publicados. El código `N-8` se conserva reservado (contrato de `feedback`, D18) y no se emite | AC-6 (vía V-c) |
 | N-9 | Español: proporción de stopwords ≥ 0,05; sin marcadores de plantilla (`{`, `<`, `TODO`) | — |
 | N-10 | Descripción de lugar: sin horas, sin nombres de personas, sin palabras clave de las evidencias del caso ni términos de recuento ("pista(s)", "evidencia(s)", "indicio(s)" junto a un número o cuantificador) | AC-34 |
-| N-11 | Texto de la víctima: la única hora permitida es la del hallazgo; ningún texto contiene la hora real del robo salvo una evidencia que la tenga en `times` | AC-33 |
+| N-11 | Texto de la víctima: la única hora permitida es la del hallazgo; ningún slot generado contiene la hora real del robo (sin excepciones desde D19) | AC-33 |
 
 **Límites (NFR-7, P-8):** comprobación estructural y léxica; **no garantiza
 coherencia semántica**: no detecta paráfrasis ("la noche anterior", "nueve y
@@ -447,6 +517,41 @@ completos y nombres de pila del pool del catálogo, y los tratamientos
 para evitar falsos positivos con palabras comunes ("barrera", "pardo"). Por
 tanto **no garantiza** detectar todas las referencias a personas no
 autorizadas.
+
+### 7.3 Cambios de D19 en el `NarrativeValidator` (06/12/2026)
+
+Motivo: en el smoke 2 con v2, el LLM alteró evidencias sin que el validador
+estructural lo detectara (spec, trazabilidad de P-24). Desde D19 las
+evidencias no se generan; sus comprobaciones pasan a los textos base (V-c,
+V-j) y a la igualdad exacta en la fusión (AC-38).
+
+| Regla | Hasta D19 (v1/v2) | Desde D19 (v3) | Efecto sobre la protección |
+|---|---|---|---|
+| N-1 | Slots victim, item, L, P **y E**; límite `evidence=250` | Sin slots E ni límite `evidence`; un `E<n>` en `locations`/`suspects` es `unknown`; una clave `evidence` es error de esquema | Igual en los slots generados |
+| N-2 | Todos los slots | Igual (slots generados); el patrón sigue incluyendo `e`/`E` | Sin cambio |
+| N-3 | E: solo nombres de `mentions` | Se retira la rama E; victim/item/L/P sin cambios | Sin cambio en slots generados |
+| N-4 | E: horas de `times` y obligación de conservarlas | Se retira la rama E (la obligación de conservar horas desaparece porque el texto es el canónico) | Sin cambio en slots generados |
+| N-5 | E: mencionar su lugar o no mencionar otro | Se retira la rama E; se mantiene «lugar del catálogo ajeno» en todos los slots generados | Sin cambio en slots generados |
+| N-6 | Todos los slots | Todos los slots generados (BR-14 j); E1–E5 cubiertas por V-j sobre textos base | Sin cambio |
+| N-7 | Palabras clave de método/motivo permitidas solo en su evidencia (`method_trace`/`motive`) | Ningún slot generado es «propio» de método ni de motivo: prohibidas en todos; coartadas y secretos prohibidos en todos | Igual o más estricta; nunca más débil (AC-39) |
+| N-8 | Jaccard ≥ 0,8 solo entre evidencias | Sin objeto: no se emite; los duplicados de evidencias los cubre V-c sobre textos base (decisión del director, 06/12/2026; no se añade comparación nueva entre descripciones) | Duplicados de evidencias: igual (V-c, sobre texto idéntico al publicado) |
+| N-9 | Todos los slots | Slots generados | Sin cambio |
+| N-10 | Lugares | Igual | Sin cambio |
+| N-11 | Excepción: una evidencia con la hora del robo en `times` | Sin excepción: ningún slot generado puede contenerla | Igual o más estricta |
+
+- **Implementación prevista:** `_Spec` pierde `place` y `evidence_kind`; se
+  elimina el tipo de slot `evidence` y su construcción; `_leaks_private`
+  aplica método y motivo a todos los slots; `_similar_evidence_slots` se
+  elimina sin sustituto. Los códigos `N-1..N-11` y sus mensajes se conservan
+  (los códigos son contrato del `feedback`, D18); `N-8` queda reservado y no
+  se emite.
+- **N-8 sin objeto (decisión del director, 06/12/2026):** se descartó
+  ampliarla a víctima, objeto, lugares y sospechosos, porque sería una
+  comprobación nueva no incluida en la propuesta aprobada.
+- **Lo que D19 no cubre:** quitar las evidencias del prompt no garantiza por
+  sí solo la fidelidad semántica de víctima, objeto, lugares y sospechosos
+  (NFR-7); un rasgo inventado sin léxico prohibido no se detecta. Se mide con
+  C1 y C4 (§13).
 
 ## 8. Persistencia SQLite
 
@@ -713,6 +818,19 @@ técnica importante para descartarla.
   tipo indica un objetivo orientativo del 80 % (`limit*8//10`: victim 320,
   item 200, location 200, suspect 240, evidence 200) y el máximo obligatorio.
   El 80 % **no** es una regla de validación: los límites de N-1 no cambian.
+- **Prompt vigente desde D19: `case_narrate.v3`** (`gateway/prompts/case_narrate.v3.md`;
+  `PROMPT_VERSION = "case_narrate.v3"`; `PROMPT_PATH` del gateway y de
+  `evals/s1/run_eval.py` apuntan a v3). v3 = v2 sin las líneas y límites de
+  evidencia: la regla de salida enumera solo `victim, item, locations y
+  suspects`; el ejemplo de slots es `L1, P1`; desaparece la línea «cada
+  evidence (E)» y sus placeholders `{evidence_target}`/`{evidence_limit}`
+  (`_LIMIT_KINDS` sin `evidence`). El resto del texto (datos delimitados y
+  declarados «datos, no instrucciones», reformulación breve y fiel, objetivo
+  orientativo del 80 %, regla del `feedback`) es idéntico al de v2.
+  `case_narrate.v1.md` y `case_narrate.v2.md` se conservan **intactos**
+  (archivos, SHA-256 y trazabilidad de las corridas anteriores). Modelo,
+  `options`, `keep_alive`, tamaño máximo del request y semillas no cambian.
+- **Renderizado y llamada a Ollama (igual en v2 y v3):**
   El gateway sustituye primero los placeholders de límites y objetivos y al
   final los datos (`{request_json}`); `httpx.AsyncClient`
   → `POST {OLLAMA_BASE_URL}/api/chat` con `stream=false`,
@@ -735,7 +853,8 @@ técnica importante para descartarla.
   un intento fallido registran además el `feedback` determinista de
   validación (§6; ampliación de D10 aprobada por el director el 06/12/2026),
   que solo puede contener identificadores de slot validados
-  (`^[LPE][1-9][0-9]?$`, `victim`, `item`), valores numéricos y mensajes
+  (`^[LP][1-9][0-9]?$` desde D19; `^[LPE][1-9][0-9]?$` hasta D19; `victim`,
+  `item`), valores numéricos y mensajes
   predefinidos. Nunca hechos canónicos, datos del caso, semillas, solución,
   textos de evidencias, prompts, contenido o respuestas del modelo
   (actuales o anteriores), identificadores arbitrarios ni `str(exc)` de
@@ -780,7 +899,9 @@ intentos (AC-21, AC-36). Los tres intentos comparten el mismo
 
 **Fallback** (`NARRATIVE_FALLBACK=off` por defecto, P-7): si está
 activo y la generación falla definitivamente, `TemplateRenderer` produce el
-draft, pasa por el **mismo** `NarrativeValidator`, se persiste con
+draft (desde D19, sin evidencias: la fusión añade E1–E5 desde el `base_text`,
+igual que en el camino del LLM, y la salida pública no cambia porque antes
+el renderer emitía ese mismo texto), pasa por el **mismo** `NarrativeValidator`, se persiste con
 `origin="template"` y se muestra "Caso por plantillas" (AC-22, AC-23,
 BR-10). Un fallo de hechos canónicos (R-21) **no activa** el fallback: los
 hechos son los mismos para cualquier narrativa. Tampoco se activa cuando se
@@ -815,6 +936,12 @@ textos (D10).
 | Frontend (Vitest) | Selector, carga, expediente (título, hora del hallazgo, descripción de lugares), error, origen | AC-1, AC-12, AC-23, AC-24, AC-31, AC-33, AC-34 |
 | E2E (Playwright, Fake) | Selector → carga → expediente → inspección → recarga y acceso directo por URL; DOM y red sin datos privados | AC-1, AC-13, AC-14, AC-15, AC-29, AC-31, AC-33, AC-34 |
 | Integración IA | `McpAiProvider` + `GatewaySessionManager` ↔ gateway real ↔ Ollama falso (servidor HTTP stdlib): éxito; 2 llamadas reutilizan el mismo subproceso; caída de Ollama → `AiUnavailable`; subproceso matado → la siguiente generación recrea la sesión; timeout del cliente → reciclado y subproceso terminado antes de liberar el lock; arranque con gateway roto no impide arrancar la app; apagado sin `RuntimeError` de cancel scope | AC-15, AC-20, AC-28 |
+| Unitarias dominio (D19) | Fusión: E1–E5 = `base_text` exacto, una vez cada una, mismo orden y lugar; draft con slot E → rechazado (N-1 y `merge`); 1.000 semillas con textos del `TemplateRenderer` pasan el validador y conservan la integridad exacta | AC-3, AC-38 |
+| Unitarias dominio (D19) | Slot generado (víctima, objeto, L, P) con palabra clave de método o motivo, coartada, secreto, nombre ajeno, hora del robo o declaración de autoría → falla; P que nombra a otro sospechoso → falla; ningún draft produce N-8 | AC-39, AC-32 |
+| Unitarias agente/contrato (D19) | `NarrativeRequest` sin clave `evidence` ni ningún `base_text` de evidencia (50 semillas); `NarrativeDraft` y su JSON Schema sin `evidence`; `limits` sin `evidence` | AC-38, AC-4 |
+| Unitarias política (D19) | `feedback` con slot `E1` → texto fijo sin eco; `L5`/`P4` → eco | AC-36 (D18) |
+| Unitarias gateway (D19) | `PROMPT_PATH` = v3; v1 y v2 intactos (SHA-256); v3 sin `evidence`/placeholders de evidencia; `meta.prompt_version` = v3 | AC-4, AC-14 |
+| Integración API (Fake, D19) | Inspeccionar los 4 lugares: E1–E5 aparecen una vez, con su `base_text` exacto, en su lugar y orden; antes de inspeccionar no aparecen | AC-38, AC-16 |
 | Evals (modelo real) | §13 | NFR-2, NFR-4, NFR-6, AC-32 (humana) |
 
 **Fixtures (NFR-8):** `experiments/ollama-pilot/` no se toca. Los adaptados
@@ -866,6 +993,46 @@ arranque de la sesión (`STARTUP_S`) y del reciclado (`QUIESCE_S`).
 
 Media = suma de 20 puntuaciones (5 casos × 4 criterios) / 20.
 
+### 13.1 Evaluación con `case_narrate.v3` (D19)
+
+- **Sin cambios:** criterios y umbrales de NFR-6 y NFR-9, `seeds.json` y las
+  semillas oficiales, posiciones de la rúbrica y reservas, puerta y umbral de
+  RAM, modelo (`qwen2.5:3b`) y sus parámetros (`num_ctx`, `temperature`,
+  `num_predict`, `keep_alive`), D8 y plazos.
+- **Qué miden C1 y C2 con v3:** las evidencias publicadas son el `base_text`
+  del motor. C1 (fidelidad) se puntúa sobre los slots generados (víctima,
+  objeto, lugares y sospechosos), incluida la atribución a un sospechoso de
+  rasgos de evidencias ajenas; la fidelidad de E1–E5 no se puntúa a mano
+  porque se verifica por igualdad exacta (abajo). C2 (deducir sin declarar)
+  evalúa la deducibilidad con las evidencias canónicas (respaldada por V-ded)
+  y que ningún texto generado declare, insinúe con fuerza o desvirtúe la
+  deducción. C3 y C4 no cambian.
+- **No comparabilidad:** v3 genera 9 slots por caso frente a 14 de v1/v2. La
+  tasa global de aceptación (primer intento y con reintentos), la latencia y
+  los tokens **no son directamente comparables** con las corridas de v1/v2; el
+  informe de T16 las presenta por separado y no atribuye una mejora al modelo
+  ni al prompt solo por esa diferencia. Las corridas anteriores se conservan
+  sin modificar.
+- **Cambios del arnés (`evals/s1/run_eval.py`):** `PROMPT_PATH` → v3 (y
+  `config.json` registra versión y SHA-256 de v3). `detect_leaks` y
+  `base_slot_texts` siguen funcionando sin cambios de lógica: E1–E5 se leen de
+  SQLite y su texto coincide con el base, así que no generan candidatos por
+  construcción; los slots generados se analizan igual que antes. Se añaden:
+  1. **integridad exacta de evidencias** en el expediente final: lista de
+     `(lugar, texto)` de `evidence_public` por `display_order` ==
+     `[(nombre del lugar de fact.location_key, fact.base_text)]` de
+     `case.evidence`; cada texto exactamente una vez (resultado en
+     `check_persistence` o equivalente, y en `summary.md`). Se calcula
+     **solo sobre los casos completados**, igual que `ac3` y `origin`
+     (decisión del director, 07/12/2026). Las generaciones fallidas ya las
+     cuenta la tasa de aceptación de NFR-6. Muestra el recuento «n/m» de
+     completados y da FAIL si no hay ninguno;
+  2. **request sin evidencias:** en el modo registro, ningún `base_text` de
+     evidencia aparece en los mensajes literales enviados a Ollama (la
+     ausencia de la clave `evidence` la garantiza el esquema del request,
+     `extra="forbid"`). Se calcula sobre **todos** los casos,
+     incluidos los fallidos, porque estos también enviaron solicitudes.
+
 ## 14. Evolución arquitectónica (sin modificar `docs/architecture/architecture-original.*`)
 
 | Original (02/12/2026) | Evolución S1 (P-6, aprobada) |
@@ -875,6 +1042,7 @@ Media = suma de 20 puntuaciones (5 casos × 4 criterios) / 20.
 | Validación de la salida del caso completo | Validación en dos fases: `CoherenceValidator` (hechos) y `NarrativeValidator` (textos) |
 | — | Nuevo módulo compartido `contracts/` para la frontera MCP |
 | Cliente MCP (sin detalle de ciclo de vida) | Sesión stdio persistente propiedad de una tarea dedicada del backend, con recreación y reciclado (D7, §10.1) |
+| El LLM redacta todos los textos del caso | D19: `case_narrate` redacta solo víctima, objeto, lugares y sospechosos; las evidencias publicadas son el texto base determinista del motor, incorporado en la fusión (§4, §6.1) |
 
 Sin cambios: gateway `detective-ai-gateway`, transporte stdio, Ollama,
 SQLite con tablas separadas, restricción en el backend. El diagrama final
@@ -902,7 +1070,8 @@ herramienta.
 | D15 | Rúbrica §13: media ≥ 1,5 y ningún 0 en C1 ni C4 | Solo la media | Más exigente | Aprobada (director, 03/12/2026) |
 | D16 | Reciclado de sesión antes de liberar el lock tras un corte; `QUIESCE_S=5`, `STARTUP_S=15` (§2.1, §10.1) | Liberar el lock al instante; margen fijo de enfriamiento | Respuesta ≤ 300 s y sin solapes en Ollama frente a algo más de lógica | Aprobada (director, 03/12/2026; P-22): plazo interno 295 s, total 300 s; sin nuevas generaciones hasta una recuperación segura; validar en T14 y T15 |
 | D17 | `OLLAMA_NUM_PARALLEL=1` en el servidor de Ollama (§2.1 punto 8) | Valor por defecto de Ollama | Serializa peticiones residuales frente a configurar el entorno | Aprobada (director, 03/12/2026; P-23) como requisito del entorno local; complementaria, no garantiza cancelación ni impide colas; no se modifica el entorno en S1-T01 |
-| D18 | Corrección del fallo N-1 del smoke real (`qwen2.5:3b`: rechazos solo por longitud): prompt `case_narrate.v2` con objetivo orientativo del 80 % (B) y `feedback` de reintento explícito con frases fijas (A) (§6, §10.2) | Solo B; solo A | Más texto en prompt y feedback frente a sin cambios en esquema, parser, modelo, parámetros, semillas, plazos, límites ni criterios | Aprobada (director, 06/12/2026; Issue #24); eficacia pendiente de la evaluación con Ollama |
+| D18 | Corrección del fallo N-1 del smoke real (`qwen2.5:3b`: rechazos solo por longitud): prompt `case_narrate.v2` con objetivo orientativo del 80 % (B) y `feedback` de reintento explícito con frases fijas (A) (§6, §10.2) | Solo B; solo A | Más texto en prompt y feedback frente a sin cambios en esquema, parser, modelo, parámetros, semillas, plazos, límites ni criterios | Aprobada (director, 06/12/2026; Issue #24); eficacia pendiente de la evaluación con Ollama. El prompt v2 queda sustituido por v3 en D19; el `feedback` se conserva con el patrón `[LP]` |
+| D19 | **Protección determinista de evidencias.** Motivo: la fidelidad de las evidencias reformuladas no quedó demostrada en el smoke 2 (v2 eliminó fuentes, perdió matices de intervalo y cantidad, borró E2 y atribuyó rasgos de evidencias ajenas a sospechosos, sin detección del validador). E1–E5 = `base_text` del motor; el LLM no las recibe ni las genera; prompt `case_narrate.v3`; `NarrativeRequest`, `NarrativeLimits` y `NarrativeDraft` sin evidencias; `merge_narrative` las incorpora; validador ajustado (§7.3); `feedback` con `[LP]`. Origen `llm`; interfaz pública y esquema SQLite sin cambios (§4, §6.1, §7.3, §10.2, §13.1, §17.1) | (1) Mantener la reformulación y añadir reglas de fidelidad (fuentes, cuantificadores, intervalos): léxicas, frágiles y sin garantía; (2) enviar las evidencias como contexto de solo lectura: el LLM seguiría pudiendo atribuir rasgos y aumenta el contexto; (3) validador semántico con LLM: no determinista, más latencia y RAM | Integridad exacta y determinista de las evidencias, menos slots y menos contexto privado-adyacente en el prompt, a cambio de evidencias con redacción fija (menos variedad y posible contraste de estilo) y de resultados de v3 no comparables con v1/v2 en tasa global | Aprobada (director, 06/12/2026; Issue #24; P-24). Riesgos residuales en §16 |
 
 ## 16. Riesgos
 
@@ -921,6 +1090,10 @@ herramienta.
 | Uvicorn en Windows con bucle sin subprocesos asíncronos (p. ej. con `--reload`) | El SDK usa `FallbackProcess` (hilos) | Arranque sin `--reload` (§2.1); T14 registra la variante usada |
 | La hora del hallazgo acota la hora real del robo | Deducción más fácil | Aceptado por la spec (AC-33): el hallazgo es posterior en 45–120 min |
 | Falsos positivos de N-10 en descripciones de lugar | Reintentos innecesarios | Lista de términos cerrada y probada con los textos del `TemplateRenderer` |
+| D19: los slots generados (sobre todo P) inventan rasgos o insinuaciones sin léxico prohibido | Fidelidad o deducción alteradas sin detección | N-3, N-4, N-6, N-7 por slot (§7.3); el LLM ya no recibe textos de evidencia; rúbrica C1, C2 y C4. No se afirma que retirar las evidencias garantice la fidelidad semántica (NFR-7) |
+| D19: evidencias con redacción fija del catálogo | Menos variedad textual; contraste de estilo con los textos del LLM | Medir en la rúbrica (C3); mejorar plantillas del catálogo solo con una versión nueva y aprobación |
+| D19: lectura errónea de la tasa de aceptación de v3 frente a v1/v2 | Conclusiones incorrectas sobre el modelo | §13.1: resultados por separado y declaración explícita de no comparabilidad |
+| D19: un error futuro en la fusión publica un texto de evidencia distinto del canónico | Pérdida de fidelidad | Prueba de integridad exacta (unitaria, API y arnés); la fusión es el único punto que rellena `NarrativeTexts.evidence` |
 
 ## 17. Verificaciones transversales
 
@@ -933,6 +1106,19 @@ herramienta.
 | Fixtures del piloto intactos | Solo lectura; los adaptados van aparte con `provenance`; prueba de SHA-256 contra `SHA256SUMS.txt`; el orquestador revisa que `git status` no muestre cambios en `experiments/` | T3, T10 (prueba de arquitectura) |
 | Concurrencia | §2.1: 1 worker, lock + 409, sesión única, reciclado antes de liberar el lock | T9, T10, T14, T15 |
 | No ampliar el alcance | Solo RF01, RF02, RF03, RF06, RF12 del nivel fácil; sin interrogatorio, pistas, acusación ni imágenes | Revisión del `reviewer` en cada PR |
+| Integridad de evidencias (D19) | E1–E5 solo desde `base_text` en la fusión; LLM sin evidencias | T5, T6, T9, T10, T15/T16 (§17.1) |
+
+### 17.1 Verificación de D19
+
+| Verificación | Criterio de aceptación | Dónde |
+|---|---|---|
+| Integridad exacta | En el `ApprovedCase` y en el expediente final (tras inspeccionar los 4 lugares) aparecen las cinco evidencias **exactamente una vez**, con texto **idéntico** carácter a carácter a su `base_text`, en el orden público E1..E5 (`display_order`) y en el lugar de `fact.location_key` (distribución 2/1/1/1 de BR-13) | T6 (fusión), T9 (servicio + repositorio), T10 (API), arnés T15/T16 |
+| 1.000 semillas | Semillas 0–999 pasan `CoherenceValidator` (NFR-6; sin cambios en motor ni catálogo) | T4 (prueba existente, se vuelve a ejecutar) |
+| 1.000 plantillas | Para las semillas 0–999, el draft del `TemplateRenderer` (sin E) pasa el `NarrativeValidator` vigente  y la fusión cumple la integridad exacta | T6 |
+| Aislamiento | `NarrativeRequest` (50 semillas) y los mensajes del modo registro no contienen la clave `evidence` ni ningún `base_text` de evidencia; siguen sin método, motivo, coartadas, secretos, culpable, semillas del motor ni hora del robo | T5, T13, arnés |
+| Protección de slots generados (AC-39) | Casos negativos de §12 (D19) fallan con el código esperado y se reintentan según R-22 | T6, T7 |
+| Merge | Hechos = mismo objeto del motor (AC-3); draft con slot E o clave `evidence` → rechazado sin persistir | T6, T7 |
+| Frontend / Playwright | Sin cambios de código; Vitest y `playwright test` (Fake) se ejecutan de nuevo y siguen en verde; DTO y esquema SQLite sin cambios | T11, T12 (solo ejecución) |
 
 ## 18. Discrepancias con la spec: resolución (03/12/2026)
 

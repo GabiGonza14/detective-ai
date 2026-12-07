@@ -1,37 +1,25 @@
-"""Red-phase tests for `NarrativeValidator`, `TemplateRenderer` and the merge (task T6).
+"""Tests for `NarrativeValidator`, `TemplateRenderer` and the merge (task T6; D19: T5/T6-D19).
 
 Spec refs: R-6 a, c, e, g, j; R-11; BR-7, BR-14; AC-3, AC-4, AC-6, AC-8, AC-10, AC-14,
-AC-32, AC-33, AC-34 (plan sections 4, 7.2 and 12).
+AC-32, AC-33, AC-34, AC-38, AC-39 (plan sections 4, 7.2, 7.3 and 12).
 
-ASSUMED API (to be implemented by the developer; documented for the director):
+D19 contract (plan 7.3): the generated slots are `victim`, `item`, `L1..L4` and `P1..P3`.
+The renderer emits no E; the merge fills E1..E5 from `fact.base_text`.
 
-    app/domain/templates.py
-        TemplateRenderer().render(case: CanonicalCase) -> NarrativeDraft
-            # base text per slot: victim.base_description, stolen_item.base_description,
-            # location base_description (L1..L4), suspect public base_description (P1..P3),
-            # evidence base_text (E1..E5); same slot order as the request builder.
+    N-1  exact generated slots (an `E<n>` slot is unknown), not empty, within limits
+         (victim 400, item 250, location 250, suspect 300).
+    N-3/N-4/N-5  no evidence branch; the generated-slot behavior is unchanged.
+    N-6  authorship statements in ALL generated slots (BR-14 j).
+    N-7  method/motive keywords, alibi and secret texts forbidden in ALL generated slots.
+    N-8  without object: it is never emitted (director decision, 06/12/2026). There is no test
+         of a new comparison between descriptions here, only that N-8 is never produced.
+    N-11 the real theft hour is forbidden in every generated slot (no evidence exception).
 
-    app/domain/narrative_validator.py
-        NarrativeValidator().validate(case: CanonicalCase, draft: NarrativeDraft) -> result
-            result.ok: bool; result.violations: tuple of objects with
-            `.code` ("N-1".."N-11"), `.slot` (str | None; "L1", "P2", "E3", ... for slot
-            texts) and `.message`. Same style as `CoherenceResult`. Pure, no I/O.
-            Limits (N-1): victim 400, item 250, location 250, suspect 300, evidence 250.
-
-    app/domain/merge.py
-        merge_narrative(case, draft, *, origin: Literal["llm", "template"]) -> ApprovedCase
-            # `approved.facts is case` (same object); `approved.texts` holds the draft
-            # texts in slot order; the title always comes from the facts.
-
-    contracts/narrative.py: `NarrativeDraft.model_validate(dict)` builds drafts (the schema
-    does not check the slot set; that is N-1).
-
-Each rule N-1..N-11 has at least one test that expects its code in the violations.
-Where a text change also trips another rule (e.g. an hour in a suspect text trips N-4),
-the tests only require the rule under test to be present.
-
-Red-phase note: the modules do not exist yet, so every test fails with
-ModuleNotFoundError (lazy `importlib`) until the developer creates them.
+Tests removed from the earlier version (their subject no longer exists): evidence slots in the
+renderer, N-1 on E slots, N-3/N-4/N-5 evidence branches, "keyword allowed in its own evidence
+slot" and N-8 evidence similarity. Their protection moved to `test_evidence_integrity.py`
+(exact `base_text`) and to the stricter per-slot tests below. Each rule N-1..N-11 except N-8
+has at least one test that expects its code in the violations.
 """
 
 from __future__ import annotations
@@ -45,7 +33,7 @@ from typing import Any
 import pytest
 
 from app.domain.catalogs import easy_v1
-from app.domain.models import EventKind, EvidenceKind
+from app.domain.models import EventKind
 
 # Private helpers are imported on purpose: the "never matches" pattern returned for empty
 # lists is internal, so characterizing it needs them (the public API stays untouched).
@@ -71,9 +59,7 @@ ORIGIN_LLM = "llm"
 ORIGIN_TEMPLATE = "template"
 SUSPECT_SLOT = "P1"
 LOCATION_SLOT = "L1"
-EVIDENCE_SLOT = "E1"
-SECOND_EVIDENCE_SLOT = "E2"
-GROUPS = (LOCATIONS, SUSPECTS, EVIDENCE)
+GROUPS = (LOCATIONS, SUSPECTS)
 HHMM_RE = re.compile(r"\b\d{2}:\d{2}\b")
 ALTERED_TIME = "03:07"
 LIMIT_BY_TARGET = [
@@ -81,7 +67,6 @@ LIMIT_BY_TARGET = [
     (ITEM, 250),
     (LOCATION_SLOT, 250),
     (SUSPECT_SLOT, 300),
-    (EVIDENCE_SLOT, 250),
 ]
 ALL_TARGETS = [VICTIM, ITEM, LOCATION_SLOT, SUSPECT_SLOT]
 
@@ -155,11 +140,6 @@ def hhmm(minute: int) -> str:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
-def evidence_slot(case: Any, kind: EvidenceKind) -> str:
-    index = next(i for i, fact in enumerate(case.evidence) if fact.kind == kind)
-    return f"E{index + 1}"
-
-
 def theft_minute(case: Any) -> int:
     return next(e.minute for e in case.solution.timeline.events if e.kind is EventKind.THEFT)
 
@@ -194,10 +174,24 @@ def padded(text: str, limit: int) -> str:
 # ---------------------------------------------------------------------------
 def test_rf01_ac4_renderer_emits_exactly_the_expected_slots(base_draft: Any):
     data = base_draft.model_dump()
-    assert set(data) == {VICTIM, ITEM, *GROUPS}
+    assert set(data) == {VICTIM, ITEM, LOCATIONS, SUSPECTS}
+    assert EVIDENCE not in data
     assert [e[SLOT] for e in data[LOCATIONS]] == [f"L{i}" for i in range(1, 5)]
     assert [e[SLOT] for e in data[SUSPECTS]] == [f"P{i}" for i in range(1, 4)]
-    assert [e[SLOT] for e in data[EVIDENCE]] == [f"E{i}" for i in range(1, 6)]
+
+
+def test_d19_ac38_renderer_emits_no_evidence_text_in_50_seeds(
+    renderer: Any, make_case: Callable[[int], Any]
+):
+    for seed in range(N_SEEDS):
+        case = make_case(seed)
+        data = renderer.render(case).model_dump()
+        assert EVIDENCE not in data, seed
+        emitted = [data[VICTIM], data[ITEM]]
+        emitted += [e[TEXT] for g in (LOCATIONS, SUSPECTS) for e in data[g]]
+        for fact in case.evidence:
+            assert fact.base_text not in emitted, f"seed {seed}: {fact.key}"
+        assert not [e for g in (LOCATIONS, SUSPECTS) for e in data[g] if e[SLOT].startswith("E")]
 
 
 def test_rf01_ac3_renderer_uses_the_base_texts_of_the_facts(case: Any, base_draft: Any):
@@ -206,7 +200,6 @@ def test_rf01_ac3_renderer_uses_the_base_texts_of_the_facts(case: Any, base_draf
     assert data[ITEM] == case.stolen_item.base_description
     assert [e[TEXT] for e in data[LOCATIONS]] == [loc.base_description for loc in case.locations]
     assert [e[TEXT] for e in data[SUSPECTS]] == [s.public.base_description for s in case.suspects]
-    assert [e[TEXT] for e in data[EVIDENCE]] == [f.base_text for f in case.evidence]
 
 
 def test_rf01_ac10_renderer_texts_pass_the_validator_in_50_seeds(
@@ -247,20 +240,16 @@ def test_rf01_ac33_victim_text_may_mention_the_discovery_hour(
     assert result.ok, sorted(codes(result))
 
 
-def test_rf01_ac14_method_keyword_is_allowed_in_its_own_evidence_slot(
-    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+def test_d19_ac4_n1_a_draft_with_an_evidence_key_cannot_even_be_built(
+    draft_cls: Any, base_draft: Any
 ):
-    slot = evidence_slot(case, EvidenceKind.METHOD_TRACE)
-    text = f"{text_of(slot)} Se menciona {method_of(case).keywords[0]}."
-    assert N7 not in codes(validator.validate(case, edit(slot, text)))
+    """AC-38: the schema (extra=forbid) is the first barrier; the validator never sees it."""
+    from pydantic import ValidationError
 
-
-def test_rf01_ac14_motive_keyword_is_allowed_in_its_own_evidence_slot(
-    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
-):
-    slot = evidence_slot(case, EvidenceKind.MOTIVE)
-    text = f"{text_of(slot)} Se menciona {motive_of(case).keywords[0]}."
-    assert N7 not in codes(validator.validate(case, edit(slot, text)))
+    data = base_draft.model_dump()
+    data[EVIDENCE] = [{SLOT: "E1", TEXT: "Texto inventado."}]
+    with pytest.raises(ValidationError):
+        draft_cls.model_validate(data)
 
 
 # ---------------------------------------------------------------------------
@@ -282,8 +271,16 @@ def _duplicated_slot(data: dict[str, Any]) -> None:
     data[LOCATIONS][1][SLOT] = LOCATION_SLOT
 
 
-def _evidence_slot_missing(data: dict[str, Any]) -> None:
-    data[EVIDENCE] = data[EVIDENCE][1:]
+def _evidence_slot_in_locations(data: dict[str, Any]) -> None:
+    data[LOCATIONS].append({SLOT: "E1", TEXT: "Una camara registro algo en la sala."})
+
+
+def _evidence_slot_in_suspects(data: dict[str, Any]) -> None:
+    data[SUSPECTS].append({SLOT: "E5", TEXT: "Un registro de visitas."})
+
+
+def _evidence_slot_replaces_a_location(data: dict[str, Any]) -> None:
+    data[LOCATIONS][3][SLOT] = "E2"
 
 
 @pytest.mark.parametrize(
@@ -293,7 +290,9 @@ def _evidence_slot_missing(data: dict[str, Any]) -> None:
         pytest.param(_with_extra_slot, id="extra-slot"),
         pytest.param(_renamed_slot, id="unknown-slot"),
         pytest.param(_duplicated_slot, id="duplicated-slot"),
-        pytest.param(_evidence_slot_missing, id="missing-evidence-slot"),
+        pytest.param(_evidence_slot_in_locations, id="evidence-slot-in-locations"),
+        pytest.param(_evidence_slot_in_suspects, id="evidence-slot-in-suspects"),
+        pytest.param(_evidence_slot_replaces_a_location, id="evidence-slot-replaces-location"),
     ],
 )
 def test_rf01_ac4_n1_slot_set_must_match_the_request_exactly(
@@ -307,7 +306,18 @@ def test_rf01_ac4_n1_slot_set_must_match_the_request_exactly(
     assert N1 in codes(result)
 
 
-@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT, SUSPECT_SLOT, EVIDENCE_SLOT])
+@pytest.mark.parametrize("evidence_slot", ["E1", "E3", "E5", "E9"])
+def test_d19_ac38_n1_an_evidence_slot_is_reported_as_unknown(
+    evidence_slot: str, validator: Any, case: Any, base_draft: Any, draft_cls: Any
+):
+    data = base_draft.model_dump()
+    data[SUSPECTS].append({SLOT: evidence_slot, TEXT: "Un texto cualquiera de prueba."})
+    result = validator.validate(case, draft_cls.model_validate(data))
+    unknown = [v for v in result.violations if v.code == N1 and v.slot == evidence_slot]
+    assert [v.detail for v in unknown] == ["unknown"]
+
+
+@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT, SUSPECT_SLOT])
 @pytest.mark.parametrize("blank", ["", "   "])
 def test_rf01_ac4_n1_empty_text_is_rejected(
     target: str, blank: str, validator: Any, case: Any, edit: Callable[[str, str], Any]
@@ -352,7 +362,7 @@ def test_rf01_ac8_n2_internal_ids_in_a_suspect_text_fail(
     assert SUSPECT_SLOT in slots_for(result, N2)
 
 
-@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT, EVIDENCE_SLOT])
+@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT])
 def test_rf01_ac8_n2_internal_id_in_any_text_fails(
     target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
     text_of: Callable[[str], str],
@@ -379,12 +389,26 @@ def test_rf01_ac10_n3_another_suspect_name_in_a_suspect_text_fails(
     assert N3 in codes(validator.validate(case, edit(SUSPECT_SLOT, text)))
 
 
-def test_rf01_ac10_n3_name_outside_mentions_in_an_evidence_text_fails(
+@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT])
+def test_d19_ac39_n3_a_suspect_name_in_a_non_suspect_slot_fails(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    text = f"{text_of(target)} Segun {case.suspects[0].public.name}."
+    result = validator.validate(case, edit(target, text))
+    assert N3 in codes(result)
+    assert target in slots_for(result, N3)
+
+
+def test_d19_ac39_n3_a_suspect_text_may_only_name_its_own_suspect(
     validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
 ):
-    slot = evidence_slot(case, EvidenceKind.METHOD_TRACE)
+    """P2 naming P1 is the attribution between suspects that AC-39 protects."""
+    slot = "P2"
     text = f"{text_of(slot)} Segun {case.suspects[0].public.name}."
-    assert N3 in codes(validator.validate(case, edit(slot, text)))
+    result = validator.validate(case, edit(slot, text))
+    assert N3 in codes(result)
+    assert slot in slots_for(result, N3)
 
 
 def test_rf01_ac10_n3_changed_suspect_name_fails(
@@ -419,28 +443,29 @@ def test_rf01_ac10_n3_honorific_pattern_with_a_name_fails(
 # ---------------------------------------------------------------------------
 # N-4: hours (AC-10)
 # ---------------------------------------------------------------------------
-def test_rf01_ac10_n4_changed_evidence_hour_fails(
-    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+@pytest.mark.parametrize(TARGET, [ITEM, LOCATION_SLOT])
+def test_d19_ac39_n4_any_hour_in_item_or_location_fails(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
 ):
-    slot = evidence_slot(case, EvidenceKind.PRESENCE)
-    original = text_of(slot)
-    first_hour = HHMM_RE.findall(original)[0]
-    changed = original.replace(first_hour, ALTERED_TIME)
-    assert changed != original
-    result = validator.validate(case, edit(slot, changed))
+    result = validator.validate(case, edit(target, f"{text_of(target)} Fue a las 09:30."))
     assert N4 in codes(result)
-    assert slot in slots_for(result, N4)
+    assert target in slots_for(result, N4)
 
 
-def test_rf01_ac10_n4_removed_evidence_hours_fail(
+def test_d19_n4_only_the_discovery_hour_is_allowed_in_the_victim_text(
     validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
 ):
-    slot = evidence_slot(case, EvidenceKind.PRESENCE)
-    original = text_of(slot)
-    changed = HHMM_RE.sub("esa hora", original)
-    assert changed != original
-    result = validator.validate(case, edit(slot, changed))
+    result = validator.validate(case, edit(VICTIM, f"{text_of(VICTIM)} Eran las {ALTERED_TIME}."))
     assert N4 in codes(result)
+    assert VICTIM in slots_for(result, N4)
+
+
+def test_d19_n4_texts_without_hours_are_not_required_to_keep_any(
+    validator: Any, case: Any, base_draft: Any
+):
+    """The obligation to preserve evidence hours disappeared with the evidence branch."""
+    assert N4 not in codes(validator.validate(case, base_draft))
 
 
 @pytest.mark.parametrize(SUFFIX, [" Llego a las 20:15.", " Llego a las 9."])
@@ -463,19 +488,15 @@ def test_rf01_ac10_n5_catalog_place_foreign_to_the_case_fails(
     assert N5 in codes(validator.validate(case, edit(SUSPECT_SLOT, text)))
 
 
-def test_rf01_ac10_n5_evidence_moved_to_another_location_of_the_case_fails(
-    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT])
+def test_d19_ac39_n5_catalog_place_foreign_to_the_case_fails_in_every_generated_slot(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
 ):
-    slot = evidence_slot(case, EvidenceKind.PRESENCE)
-    fact = case.evidence[int(slot[1:]) - 1]
-    names = {loc.key: loc.name for loc in case.locations}
-    other = next(n for k, n in names.items() if k != fact.location_key)
-    original = text_of(slot)
-    changed = re.sub(
-        re.escape(names[fact.location_key]), other.lower(), original, flags=re.IGNORECASE
-    )
-    assert changed != original
-    assert N5 in codes(validator.validate(case, edit(slot, changed)))
+    text = f"{text_of(target)} Se hablaba de {foreign_place(case)}."
+    result = validator.validate(case, edit(target, text))
+    assert N5 in codes(result)
+    assert target in slots_for(result, N5)
 
 
 # ---------------------------------------------------------------------------
@@ -501,13 +522,14 @@ def test_rf01_ac32_n6_authorship_statements_fail(
     assert SUSPECT_SLOT in slots_for(result, N6)
 
 
-@pytest.mark.parametrize(TARGET, [VICTIM, EVIDENCE_SLOT])
+@pytest.mark.parametrize(TARGET, [VICTIM, ITEM, LOCATION_SLOT])
 def test_rf01_ac32_n6_authorship_in_other_texts_fails(
     target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
     text_of: Callable[[str], str],
 ):
     result = validator.validate(case, edit(target, text_of(target) + " Fue quien robó la pieza."))
     assert N6 in codes(result)
+    assert target in slots_for(result, N6)
 
 
 def test_rf01_ac32_n6_theft_verb_next_to_a_name_fails(
@@ -522,55 +544,98 @@ def test_rf01_ac32_n6_theft_verb_next_to_a_name_fails(
 # N-7: anti-leak (AC-14)
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(TARGET, ALL_TARGETS)
-def test_rf01_ac14_n7_method_keyword_outside_its_evidence_fails(
+def test_rf01_ac14_n7_method_keyword_in_any_generated_slot_fails(
     target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
     text_of: Callable[[str], str],
 ):
+    """D19: no generated slot is the 'own slot' of the method; forbidden everywhere."""
     text = f"{text_of(target)} Se habló de {method_of(case).keywords[0]}."
-    assert N7 in codes(validator.validate(case, edit(target, text)))
+    result = validator.validate(case, edit(target, text))
+    assert N7 in codes(result)
+    assert target in slots_for(result, N7)
 
 
 @pytest.mark.parametrize(TARGET, ALL_TARGETS)
-def test_rf01_ac14_n7_motive_keyword_outside_its_evidence_fails(
+def test_rf01_ac14_n7_motive_keyword_in_any_generated_slot_fails(
     target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
     text_of: Callable[[str], str],
 ):
     text = f"{text_of(target)} Se habló de {motive_of(case).keywords[0]}."
-    assert N7 in codes(validator.validate(case, edit(target, text)))
+    result = validator.validate(case, edit(target, text))
+    assert N7 in codes(result)
+    assert target in slots_for(result, N7)
 
 
-def test_rf01_ac14_n7_a_secret_text_in_a_suspect_text_fails(
+@pytest.mark.parametrize(TARGET, ALL_TARGETS)
+def test_d19_ac39_n7_every_method_and_motive_keyword_fails_in_every_generated_slot(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    for word in (*method_of(case).keywords, *motive_of(case).keywords):
+        result = validator.validate(case, edit(target, f"{text_of(target)} Era {word}."))
+        assert N7 in codes(result), f"{target}: {word}"
+
+
+@pytest.mark.parametrize(TARGET, ALL_TARGETS)
+def test_rf01_ac14_n7_a_secret_text_in_any_generated_slot_fails(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    for suspect in case.suspects:
+        text = f"{text_of(target)} {suspect.private.secret}"
+        assert N7 in codes(validator.validate(case, edit(target, text))), (target, suspect)
+
+
+@pytest.mark.parametrize(TARGET, ALL_TARGETS)
+def test_rf01_ac14_n7_an_alibi_text_in_any_generated_slot_fails(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
+):
+    for suspect in case.suspects:
+        text = f"{text_of(target)} {suspect.private.declared_alibi.base_text}"
+        assert N7 in codes(validator.validate(case, edit(target, text))), (target, suspect)
+
+
+def test_d19_ac39_n7_another_suspects_secret_in_a_suspect_text_fails(
     validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
 ):
-    secret = case.suspects[0].private.secret
-    result = validator.validate(case, edit(SUSPECT_SLOT, f"{text_of(SUSPECT_SLOT)} {secret}"))
-    assert N7 in codes(result)
-
-
-def test_rf01_ac14_n7_an_alibi_text_in_a_suspect_text_fails(
-    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
-):
-    alibi = case.suspects[0].private.declared_alibi.base_text
-    result = validator.validate(case, edit(SUSPECT_SLOT, f"{text_of(SUSPECT_SLOT)} {alibi}"))
-    assert N7 in codes(result)
+    """Cross-suspect attribution: P1 must not carry the secret or alibi of P2/P3."""
+    for other in case.suspects[1:]:
+        for private in (other.private.secret, other.private.declared_alibi.base_text):
+            text = f"{text_of(SUSPECT_SLOT)} {private}"
+            assert N7 in codes(validator.validate(case, edit(SUSPECT_SLOT, text)))
 
 
 # ---------------------------------------------------------------------------
-# N-8: nearly identical evidence (AC-6)
+# N-8: without object since D19, never emitted (AC-6 is covered by V-c on base texts)
 # ---------------------------------------------------------------------------
-def test_rf01_ac6_n8_identical_evidence_texts_fail(
+def test_d19_n8_is_never_emitted_for_repeated_generated_texts(
     validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
 ):
-    result = validator.validate(case, edit(SECOND_EVIDENCE_SLOT, text_of(EVIDENCE_SLOT)))
-    assert N8 in codes(result)
+    """Director decision 06/12/2026: no comparison between descriptions replaces N-8."""
+    repeated = [
+        edit("L2", text_of("L1")),
+        edit("L2", text_of("L1") + " ya"),
+        edit("P2", text_of("P1")),
+        edit(ITEM, text_of(VICTIM)),
+    ]
+    for draft in repeated:
+        assert N8 not in codes(validator.validate(case, draft))
 
 
-def test_rf01_ac6_n8_nearly_identical_evidence_texts_fail(
+def test_d19_n8_is_never_emitted_by_a_batch_of_rejected_drafts(
     validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
 ):
-    near_copy = text_of(EVIDENCE_SLOT) + " ya"
-    result = validator.validate(case, edit(SECOND_EVIDENCE_SLOT, near_copy))
-    assert N8 in codes(result)
+    rejected = [
+        edit(SUSPECT_SLOT, text_of(SUSPECT_SLOT) + " Es el culpable."),
+        edit(VICTIM, text_of(VICTIM) + f" A las {ALTERED_TIME}."),
+        edit(ITEM, ""),
+        edit(LOCATION_SLOT, text_of(LOCATION_SLOT) + f" {method_of(case).keywords[0]}."),
+    ]
+    for draft in rejected:
+        result = validator.validate(case, draft)
+        assert not result.ok
+        assert N8 not in codes(result)
 
 
 # ---------------------------------------------------------------------------
@@ -645,11 +710,27 @@ def test_rf01_ac33_n11_victim_with_the_real_theft_hour_fails(
     assert N11 in codes(validator.validate(case, edit(VICTIM, text)))
 
 
-def test_rf01_ac33_n11_theft_hour_in_a_suspect_text_fails(
-    validator: Any, case: Any, edit: Callable[[str, str], Any], text_of: Callable[[str], str]
+@pytest.mark.parametrize(TARGET, ALL_TARGETS)
+def test_rf01_ac33_n11_theft_hour_in_any_generated_slot_fails(
+    target: str, validator: Any, case: Any, edit: Callable[[str, str], Any],
+    text_of: Callable[[str], str],
 ):
-    text = f"{text_of(SUSPECT_SLOT)} Salió a las {hhmm(theft_minute(case))}."
-    assert N11 in codes(validator.validate(case, edit(SUSPECT_SLOT, text)))
+    """D19: no evidence exception remains; the theft hour is forbidden in every slot."""
+    text = f"{text_of(target)} Salió a las {hhmm(theft_minute(case))}."
+    result = validator.validate(case, edit(target, text))
+    assert N11 in codes(result)
+    assert target in slots_for(result, N11)
+
+
+def test_d19_ac33_n11_theft_hour_is_rejected_in_all_the_seeds_of_the_sample(
+    validator: Any, renderer: Any, draft_cls: Any, make_case: Callable[[int], Any]
+):
+    for seed in range(N_SEEDS):
+        case = make_case(seed)
+        data = renderer.render(case).model_dump()
+        data[VICTIM] += f" A las {hhmm(theft_minute(case))}."
+        result = validator.validate(case, draft_cls.model_validate(data))
+        assert N11 in codes(result), f"seed {seed}"
 
 
 # ---------------------------------------------------------------------------
@@ -791,7 +872,8 @@ def test_rf01_ac3_merge_carries_the_draft_texts_in_slot_order(
     assert texts.item == data[ITEM]
     assert [text for _, text in texts.locations] == [e[TEXT] for e in data[LOCATIONS]]
     assert [text for _, text in texts.suspects] == [e[TEXT] for e in data[SUSPECTS]]
-    assert [text for _, text in texts.evidence] == [e[TEXT] for e in data[EVIDENCE]]
+    # D19 (AC-38): evidences are not taken from the draft but from the canonical base_text.
+    assert [text for _, text in texts.evidence] == [f.base_text for f in case.evidence]
 
 
 N_MERGE_SEEDS = 20
@@ -845,7 +927,6 @@ def test_rf01_ac3_merge_assigns_each_text_to_the_entity_of_its_slot(
         }
         slot_of_place = {entry.name: entry.slot for entry in request.locations}
         slot_of_suspect = {entry.name: entry.slot for entry in request.suspects}
-        slot_of_evidence = {entry.base: entry.slot for entry in request.evidence}
         for loc in case.locations:
             expected = f"{TAG}{slot_of_place[loc.name]}"
             assert by_key[LOCATIONS][loc.key] == expected, f"seed {seed}: {loc.key}"
@@ -853,8 +934,33 @@ def test_rf01_ac3_merge_assigns_each_text_to_the_entity_of_its_slot(
             expected = f"{TAG}{slot_of_suspect[suspect.public.name]}"
             assert by_key[SUSPECTS][suspect.public.key] == expected, f"seed {seed}"
         for fact in case.evidence:
-            expected = f"{TAG}{slot_of_evidence[fact.base_text]}"
-            assert by_key[EVIDENCE][fact.key] == expected, f"seed {seed}: {fact.key}"
+            # D19: the tagged draft cannot influence the evidence texts.
+            assert by_key[EVIDENCE][fact.key] == fact.base_text, f"seed {seed}: {fact.key}"
+            assert TAG not in by_key[EVIDENCE][fact.key]
+
+
+@pytest.mark.parametrize("slot", ["E1", "E3", "E5"])
+def test_d19_ac38_merge_rejects_a_draft_with_an_evidence_slot(
+    slot: str, merge: Callable[..., Any], case: Any, base_draft: Any, draft_cls: Any
+):
+    data = base_draft.model_dump()
+    data[SUSPECTS].append({SLOT: slot, TEXT: "Texto de evidencia inventado."})
+    with pytest.raises(ValueError):
+        merge(case, draft_cls.model_validate(data), origin=ORIGIN_LLM)
+
+
+@pytest.mark.parametrize("origin", [ORIGIN_LLM, ORIGIN_TEMPLATE])
+def test_d19_ac38_merge_evidences_are_the_canonical_base_text_whatever_the_draft(
+    origin: str, merge: Callable[..., Any], renderer: Any, draft_cls: Any,
+    make_case: Callable[[int], Any],
+):
+    for seed in range(N_MERGE_SEEDS):
+        case = make_case(seed)
+        draft = _tagged_draft(renderer.render(case), draft_cls)
+        texts = merge(case, draft, origin=origin).texts
+        assert tuple(texts.evidence) == tuple((f.key, f.base_text) for f in case.evidence)
+        assert len(texts.evidence) == 5
+        assert len({key for key, _ in texts.evidence}) == 5  # each evidence exactly once
 
 
 def test_rf01_ac3_merge_of_edited_texts_still_uses_the_engine_facts(

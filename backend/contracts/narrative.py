@@ -13,12 +13,11 @@ from pydantic import BaseModel, ConfigDict
 
 LOCATION_PREFIX = "L"
 SUSPECT_PREFIX = "P"
-EVIDENCE_PREFIX = "E"
-PROMPT_VERSION = "case_narrate.v2"
+PROMPT_VERSION = "case_narrate.v3"
 
 
 def slot_id(prefix: str, index: int) -> str:
-    """Public slot id of the 0-based `index` item of a group (`L1`, `P2`, `E5`, ...)."""
+    """Public slot id of the 0-based `index` item of a group (`L1`, `P2`, ...)."""
     return f"{prefix}{index + 1}"
 
 
@@ -33,7 +32,6 @@ class NarrativeLimits(_Strict):
     item: int = 250
     location: int = 250
     suspect: int = 300
-    evidence: int = 250
 
 
 class NarrativeItem(_Strict):
@@ -62,14 +60,6 @@ class NarrativeSuspect(_Strict):
     base: str
 
 
-class NarrativeEvidence(_Strict):
-    slot: str
-    location: str
-    times: list[str]
-    mentions: list[str]
-    base: str
-
-
 class NarrativeRequest(_Strict):
     """Input of `case_narrate`: public facts and base texts, no solution."""
 
@@ -81,7 +71,6 @@ class NarrativeRequest(_Strict):
     victim: NarrativeVictim
     locations: list[NarrativeLocation]
     suspects: list[NarrativeSuspect]
-    evidence: list[NarrativeEvidence]
     limits: NarrativeLimits = NarrativeLimits()
     feedback: list[str] | None = None
 
@@ -98,4 +87,3 @@ class NarrativeDraft(_Strict):
     item: str
     locations: list[SlotText]
     suspects: list[SlotText]
-    evidence: list[SlotText]

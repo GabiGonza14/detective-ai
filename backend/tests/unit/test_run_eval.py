@@ -25,6 +25,7 @@ import csv
 import hashlib
 import importlib
 import importlib.util
+import inspect
 import io
 import itertools
 import json
@@ -417,11 +418,243 @@ def test_t15_dry_run_attempts_keep_request_messages_and_raw_response(
     attempts = [json.loads(line) for line in lines]
     assert len(attempts) == 11  # 10 cases + 1 retry
     for item in attempts:
-        assert item["request"]["prompt_version"] == "case_narrate.v2"
+        assert item["request"]["prompt_version"] == "case_narrate.v3"
+        assert "evidence" not in item["request"] and "evidence" not in item["request"]["limits"]
         assert item["raw_response"] is not None and item["latency_s"] >= 0
         assert item["record"] and item["record"][0]["messages"][0]["role"] == "user"
         assert item["record"][0]["response"] == item["raw_response"]
         assert "valid" in item and "validation_codes" in item and "meta" in item
+
+
+# D19 (T15-D19, AC-38). ASSUMED API of the harness, to be implemented by the developer:
+#   evidence_integrity(case, public) -> bool
+#       `public` as in `_public_from_base`; True only if the evidence texts equal
+#       `[fact.base_text for fact in case.evidence]` exactly (same order, once each).
+#   evidence_in_messages(case, messages) -> list[str]
+#       keys of the evidences whose `base_text` appears in any message `content`.
+#   metrics.csv columns `evidence_integrity_ok` and `request_evidence_free` ("true"/"false").
+def test_d19_ac38_dry_run_reports_exact_evidence_integrity_for_every_case(
+    dry_run: SimpleNamespace,
+) -> None:
+    rows = _metrics(dry_run.run_dir)
+    assert [r["evidence_integrity_ok"] for r in rows] == ["true"] * len(TAGS)
+    assert [r["request_evidence_free"] for r in rows] == ["true"] * len(TAGS)
+
+
+def test_d19_ac38_dry_run_recorded_messages_carry_no_evidence_base_text(
+    dry_run: SimpleNamespace,
+) -> None:
+    texts: list[str] = []
+    for entry in dry_run.doc["seeds"]:
+        case = _read(dry_run.run_dir / "cases" / f"{entry['tag']}.canonical.json")["case"]
+        texts += [fact["base_text"] for fact in case["evidence"]]
+    assert texts
+    lines = (dry_run.run_dir / "attempts.jsonl").read_text(encoding="utf-8").splitlines()
+    for line in lines:
+        item = json.loads(line)
+        messages = json.dumps(item["record"], ensure_ascii=False)
+        request = json.dumps(item["request"], ensure_ascii=False)
+        assert not [t for t in texts if t in messages or t in request]
+
+
+def test_d19_ac38_integrity_passes_for_the_canonical_evidence_texts(harness: Any) -> None:
+    case = _engine_case(0)
+    assert harness.evidence_integrity(case, _public_from_base(harness, case)) is True
+
+
+def test_d19_ac38_integrity_fails_when_one_evidence_text_is_altered(harness: Any) -> None:
+    case = _engine_case(0)
+    for index in range(len(case.evidence)):
+        public = _public_from_base(harness, case)
+        public["evidence"][index]["text"] += " ya"
+        assert harness.evidence_integrity(case, public) is False, index
+
+
+def test_d19_ac38_integrity_fails_when_evidences_are_missing_duplicated_or_reordered(
+    harness: Any,
+) -> None:
+    case = _engine_case(0)
+    base = _public_from_base(harness, case)
+    missing = {**base, "evidence": base["evidence"][:-1]}
+    duplicated = {**base, "evidence": [*base["evidence"], base["evidence"][0]]}
+    first, second, *rest = base["evidence"]
+    swapped = {**base, "evidence": [second, first, *rest]}
+    for public in (missing, duplicated, swapped):
+        assert harness.evidence_integrity(case, public) is False
+
+
+def test_d19_ac38_integrity_fails_when_the_same_text_is_published_in_another_place(
+    harness: Any,
+) -> None:
+    """Plan 13.1: the (place, text) pair must match, not only the text."""
+    case = _engine_case(0)
+    names = [loc.name for loc in case.locations]
+    for index, fact in enumerate(case.evidence):
+        public = _public_from_base(harness, case)
+        right = _place_name(case, fact)
+        public["evidence"][index]["location"] = next(n for n in names if n != right)
+        assert harness.evidence_integrity(case, public) is False, index
+
+
+def test_d19_ac38_integrity_fails_with_an_unknown_or_missing_place(harness: Any) -> None:
+    case = _engine_case(0)
+    unknown = _public_from_base(harness, case)
+    unknown["evidence"][0]["location"] = "Lugar inexistente"
+    missing = _public_from_base(harness, case)
+    del missing["evidence"][0]["location"]
+    assert harness.evidence_integrity(case, unknown) is False
+    assert harness.evidence_integrity(case, missing) is False
+
+
+def test_d19_ac38_integrity_fails_when_two_evidences_swap_their_places(harness: Any) -> None:
+    case = _engine_case(0)
+    public = _public_from_base(harness, case)
+    pairs = [(i, e["location"]) for i, e in enumerate(public["evidence"])]
+    (i, place_i), (j, place_j) = next(
+        (a, b) for a in pairs for b in pairs if a[1] != b[1] and a[0] < b[0]
+    )
+    public["evidence"][i]["location"], public["evidence"][j]["location"] = place_j, place_i
+    assert harness.evidence_integrity(case, public) is False
+
+
+# D19 (T16): the two checks must also be additional verifications of the run. ASSUMED ids in
+# `criteria.json["extra"]`: `evidence_integrity` and `request_evidence_free`.
+EVIDENCE_EXTRA_IDS = ("evidence_integrity", "request_evidence_free")
+
+
+def test_d19_ac38_dry_run_criteria_json_lists_both_checks_as_pass(
+    dry_run: SimpleNamespace,
+) -> None:
+    extra = _read(dry_run.run_dir / "criteria.json")["extra"]
+    for identifier in EVIDENCE_EXTRA_IDS:
+        assert identifier in extra, identifier
+        assert extra[identifier]["id"] == identifier
+        assert extra[identifier]["status"] == "PASS", identifier
+        assert extra[identifier]["description"]
+
+
+def test_d19_ac38_dry_run_summary_shows_both_checks_in_the_additional_verifications(
+    dry_run: SimpleNamespace,
+) -> None:
+    extra = _read(dry_run.run_dir / "criteria.json")["extra"]
+    summary = (dry_run.run_dir / "summary.md").read_text(encoding="utf-8")
+    section = summary.split("## Verificaciones adicionales", 1)[1].split("\n## ", 1)[0]
+    for identifier in EVIDENCE_EXTRA_IDS:
+        assert f"| {extra[identifier]['description']} | PASS |" in section, identifier
+
+
+def _rows_for_extra(**overrides: Any) -> list[dict[str, Any]]:
+    rows = [
+        {
+            "ok": True,
+            "within_deadline": True,
+            "persisted_ok": True,
+            "origin": "llm",
+            "evidence_integrity_ok": True,
+            "request_evidence_free": True,
+        }
+        for _ in TAGS
+    ]
+    for position, values in overrides.items():
+        rows[int(position)].update(values)
+    return rows
+
+
+def _extra(harness: Any, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    config = {"dry_run": True, "fallback_enabled": False}
+    return harness._extra_checks(config, {}, rows, {"ok": True})
+
+
+def test_d19_ac38_extra_checks_pass_only_with_integrity_and_clean_requests_in_10_of_10(
+    harness: Any,
+) -> None:
+    extra = _extra(harness, _rows_for_extra())
+    assert [extra[i]["status"] for i in EVIDENCE_EXTRA_IDS] == ["PASS", "PASS"]
+
+
+def test_d19_ac38_extra_checks_fail_when_a_single_case_breaks_the_integrity(
+    harness: Any,
+) -> None:
+    extra = _extra(harness, _rows_for_extra(**{"4": {"evidence_integrity_ok": False}}))
+    assert extra["evidence_integrity"]["status"] == "FAIL"
+    assert extra["request_evidence_free"]["status"] == "PASS"
+
+
+def test_d19_ac38_extra_checks_fail_when_a_single_request_carried_evidence(
+    harness: Any,
+) -> None:
+    extra = _extra(harness, _rows_for_extra(**{"7": {"request_evidence_free": False}}))
+    assert extra["request_evidence_free"]["status"] == "FAIL"
+    assert extra["evidence_integrity"]["status"] == "PASS"
+
+
+# Director criterion "solo completados" (D19): integrity is computed only over the completed
+# cases (`ok`), like `ac3` and `origin`; `request_evidence_free` stays over ALL the cases.
+# The count over completed cases is shown as `n/n` in the description (the director's example;
+# `ac3` and `origin` show no count today, so this format is new and needs his confirmation).
+FAILED_CASE = {
+    "ok": False,
+    "persisted_ok": False,
+    "origin": None,
+    "evidence_integrity_ok": False,
+}
+
+
+def test_d19_ac38_integrity_ignores_failed_cases_when_every_completed_one_complies(
+    harness: Any,
+) -> None:
+    extra = _extra(harness, _rows_for_extra(**{"9": FAILED_CASE}))
+    assert extra["evidence_integrity"]["status"] == "PASS"
+    assert "9/9" in extra["evidence_integrity"]["description"]
+
+
+def test_d19_ac38_integrity_count_over_all_completed_cases_is_10_of_10(harness: Any) -> None:
+    extra = _extra(harness, _rows_for_extra())
+    assert "10/10" in extra["evidence_integrity"]["description"]
+
+
+def test_d19_ac38_integrity_fails_when_a_completed_case_does_not_comply(harness: Any) -> None:
+    rows = _rows_for_extra(**{"9": FAILED_CASE, "2": {"evidence_integrity_ok": False}})
+    extra = _extra(harness, rows)
+    assert extra["evidence_integrity"]["status"] == "FAIL"
+    assert "8/9" in extra["evidence_integrity"]["description"]
+
+
+def test_d19_ac38_request_evidence_free_still_covers_the_failed_cases(harness: Any) -> None:
+    rows = _rows_for_extra(**{"9": {**FAILED_CASE, "request_evidence_free": False}})
+    extra = _extra(harness, rows)
+    assert extra["request_evidence_free"]["status"] == "FAIL"
+    assert extra["evidence_integrity"]["status"] == "PASS"  # failed case ignored here
+
+
+def test_d19_ac38_request_evidence_free_passes_with_clean_failed_cases(harness: Any) -> None:
+    extra = _extra(harness, _rows_for_extra(**{"9": FAILED_CASE}))
+    assert extra["request_evidence_free"]["status"] == "PASS"
+
+
+def test_d19_ac38_without_completed_cases_integrity_behaves_like_ac3_and_origin(
+    harness: Any,
+) -> None:
+    """Today `ac3` and `origin` are `bool(done) and ...`: with no completed case they FAIL."""
+    rows = [{**_rows_for_extra()[0], **FAILED_CASE} for _ in TAGS]
+    extra = _extra(harness, rows)
+    assert extra["ac3"]["status"] == extra["origin"]["status"] == "FAIL"
+    assert extra["evidence_integrity"]["status"] == "FAIL"
+    assert extra["request_evidence_free"]["status"] == "PASS"  # all requests were clean
+
+
+def test_d19_ac38_build_row_requires_request_evidence_free_explicitly(harness: Any) -> None:
+    """No default: a caller that forgets the check must fail, not silently report 'free'."""
+    parameter = inspect.signature(harness.build_row).parameters["request_evidence_free"]
+    assert parameter.default is inspect.Parameter.empty
+
+
+def test_d19_ac38_a_request_message_with_an_evidence_text_is_detected(harness: Any) -> None:
+    case = _engine_case(0)
+    clean = [{"role": "user", "content": "Texto sin evidencias del caso."}]
+    dirty = [{"role": "user", "content": f"Datos: {case.evidence[2].base_text}"}]
+    assert harness.evidence_in_messages(case, clean) == []
+    assert harness.evidence_in_messages(case, dirty) == [case.evidence[2].key]
 
 
 def test_ac3_persisted_facts_match_the_engine(dry_run: SimpleNamespace) -> None:
@@ -541,8 +774,8 @@ def test_t15_config_records_disabled_fallback_parameters_and_record_mode(
     assert config["options"]["keep_alive"] == "2m"
     assert config["model"]["name"] == "qwen2.5:3b"
     assert config["git"] == _fake_git()
-    assert config["versions"]["prompt"] == "case_narrate.v2"
-    prompt = EVAL_DIR.parents[1] / "backend" / "gateway" / "prompts" / "case_narrate.v2.md"
+    assert config["versions"]["prompt"] == "case_narrate.v3"
+    prompt = EVAL_DIR.parents[1] / "backend" / "gateway" / "prompts" / "case_narrate.v3.md"
     assert config["versions"]["prompt_sha256"] == hashlib.sha256(prompt.read_bytes()).hexdigest()
     assert config["versions"]["engine"] and config["versions"]["catalog"]
     assert config["record_mode"]["only_this_run"] is True
@@ -869,8 +1102,20 @@ def _public_from_base(harness: Any, case: Any) -> dict[str, Any]:
         "item": {"text": texts["item"]},
         "locations": [{"text": texts[f"L{i + 1}"]} for i in range(len(case.locations))],
         "suspects": [{"text": texts[f"P{i + 1}"]} for i in range(len(case.suspects))],
-        "evidence": [{"text": texts[f"E{i + 1}"]} for i in range(len(case.evidence))],
+        # D19 (plan 13.1): evidences are (place, text) pairs, as the harness reads them.
+        "evidence": [
+            {
+                "slot": f"E{i + 1}",
+                "location": _place_name(case, fact),
+                "text": texts[f"E{i + 1}"],
+            }
+            for i, fact in enumerate(case.evidence)
+        ],
     }
+
+
+def _place_name(case: Any, fact: Any) -> str:
+    return next(loc.name for loc in case.locations if loc.key == fact.location_key)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])

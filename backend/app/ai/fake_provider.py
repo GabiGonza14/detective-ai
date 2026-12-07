@@ -55,7 +55,6 @@ def _base_draft_json(request: NarrativeRequest) -> str:
         item=request.item.base,
         locations=[SlotText(slot=e.slot, text=e.base) for e in request.locations],
         suspects=[SlotText(slot=e.slot, text=e.base) for e in request.suspects],
-        evidence=[SlotText(slot=e.slot, text=e.base) for e in request.evidence],
     )
     return draft.model_dump_json()
 

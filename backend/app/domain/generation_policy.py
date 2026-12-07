@@ -14,6 +14,7 @@ solution, texts, seeds or the text of an exception.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -49,8 +50,17 @@ class _Reason(StrEnum):
 _INVALID = _Reason.INVALID
 _TIMEOUT = _Reason.TIMEOUT
 _UNAVAILABLE = _Reason.UNAVAILABLE
-_SCHEMA_FEEDBACK = ("output: N-1",)  # invalid JSON or schema: rule N-1 (R-5, a)
+# Invalid JSON or schema: rule N-1 (R-5, a).
+_SCHEMA_FEEDBACK = (
+    "salida: JSON inválido o fuera del esquema (N-1). "
+    "Devuelve únicamente el objeto JSON con todos los slots recibidos.",
+)
+_REMINDER = "Los demás slots también deben cumplir su límite de caracteres y las reglas."
+_UNKNOWN_SLOTS_FEEDBACK = (
+    "Hay slots no solicitados. Usa solo los identificadores de slot recibidos."
+)
 MAX_FEEDBACK_ENTRIES = 12
+TARGET_RATIO = 0.8  # same ratio as the gateway prompt; the target is `limit * 8 // 10`
 
 
 class GenerationFailed(Exception):
@@ -78,10 +88,44 @@ class _Failure:
     feedback: tuple[str, ...] = ()
 
 
+def _feedback_sentence(v: NarrativeViolation) -> str:
+    slot = v.slot
+    if slot is None:
+        return v.code
+    if slot not in ("victim", "item") and not re.fullmatch(r"[LPE][1-9][0-9]?", slot):
+        return _UNKNOWN_SLOTS_FEEDBACK  # model-written text never returns to the prompt
+    if v.code == "N-1":
+        if v.detail == "too_long" and v.length is not None and v.limit is not None:
+            target = v.limit * 8 // 10
+            return (
+                f"{slot}: longitud excesiva ({v.length} caracteres; máximo {v.limit}). "
+                f"Reformula el texto de manera más breve, con un objetivo aproximado de "
+                f"{target} caracteres, conservando los hechos originales."
+            )
+        if v.detail == "empty":
+            return (
+                f"{slot}: texto vacío. Escribe un texto breve para este slot conservando "
+                "los hechos del texto base."
+            )
+        if v.detail == "missing":
+            return f"{slot}: falta el slot. Incluye un texto para {slot}."
+        if v.detail == "duplicate":
+            return f"{slot}: slot repetido. Escribe un solo texto para {slot}."
+        if v.detail == "unknown":
+            return f"{slot}: slot no solicitado. Elimina {slot} y usa solo los slots recibidos."
+    return f"{slot}: {v.code}"
+
+
 def _feedback_of(violations: Iterable[NarrativeViolation]) -> tuple[str, ...]:
-    """Entries "slot: code" (short, no private data) for the next attempt."""
-    entries = dict.fromkeys(f"{v.slot}: {v.code}" if v.slot else v.code for v in violations)
-    return tuple(entries)[:MAX_FEEDBACK_ENTRIES]
+    """Fixed Spanish sentences (slot, numbers and fixed text only; no private data).
+
+    In the order of the violations, without duplicates, closed by a reminder; at most
+    `MAX_FEEDBACK_ENTRIES` entries including the reminder.
+    """
+    entries = tuple(dict.fromkeys(_feedback_sentence(v) for v in violations))
+    if not entries:
+        return ()
+    return (*entries[: MAX_FEEDBACK_ENTRIES - 1], _REMINDER)
 
 
 class GenerationPolicy:

@@ -166,7 +166,7 @@ def sample_data(build_request: Callable[..., Any], sample_case: Any) -> dict[str
 def test_rf01_ac14_request_top_level_contract(sample_case: Any, sample_data: dict[str, Any]):
     scenario = next(s for s in easy_v1.SCENARIOS if s.id == sample_case.setting_id)
     assert set(sample_data) - {FEEDBACK} == TOP_LEVEL_KEYS
-    assert sample_data["prompt_version"] == "case_narrate.v1"
+    assert sample_data["prompt_version"] == "case_narrate.v2"
     assert sample_data["language"] == "es"
     assert sample_data["setting"] == scenario.name
     assert sample_data[TITLE] == sample_case.title

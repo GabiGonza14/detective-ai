@@ -35,7 +35,7 @@ from _mcp_helpers import (
     RESPONSE_CONTENT,
     RESPONSE_MARK,
     TITLE_MARK,
-    all_terminated,
+    TrackedProcess,
     assert_tree_gone,
     capture_tree,
     closed_port_url,
@@ -51,7 +51,7 @@ from _mcp_helpers import (
     tree_of,
 )
 
-PROMPT_PATH = Path(__file__).resolve().parents[2] / "gateway" / "prompts" / "case_narrate.v1.md"
+PROMPT_PATH = Path(__file__).resolve().parents[2] / "gateway" / "prompts" / "case_narrate.v2.md"
 STARTUP_S = 10.0
 QUIESCE_S = 5.0
 TIMEOUT_S = 4.0  # the gateway cuts Ollama at TIMEOUT_S - 2
@@ -79,8 +79,9 @@ async def narrate(
     )
 
 
-def old_tree() -> set[int]:
-    return {p.pid for p in tree_of(gateway_roots())}
+def old_tree() -> list[TrackedProcess]:
+    """Gateway tree with the names captured while the processes are alive."""
+    return capture_tree(tree_of(gateway_roots()))
 
 
 # ---------------------------------------------------------------------------
@@ -95,7 +96,7 @@ async def test_t14_ac15_success_returns_the_content_of_ollama(
         result = await narrate(make_provider(manager), public_request(case))
     assert isinstance(result, ports.NarrativeResult)
     assert result.content == RESPONSE_CONTENT
-    assert result.meta["prompt_version"] == "case_narrate.v1"
+    assert result.meta["prompt_version"] == "case_narrate.v2"
     assert fake_ollama.count == 1
 
 
@@ -225,7 +226,7 @@ async def test_t14_r15_killed_gateway_is_recreated_on_a_later_call(
         new_roots = gateway_pids()
         assert len(new_roots) == 1
         assert new_roots.isdisjoint(old_roots)
-        assert all_terminated(old_all)
+        assert_tree_gone(old_all, "killed gateway tree still alive")
 
 
 @pytest.mark.anyio
@@ -263,7 +264,7 @@ async def test_t14_d16_client_timeout_recycles_and_old_process_is_gone_on_return
         await narrate(provider, public_request(case))  # warm-up
         old_roots = gateway_pids()
         procs = tree_of(gateway_roots())
-        old_all = {p.pid for p in procs}
+        old_all = capture_tree(procs)  # names while alive
         suspend_tree(procs)  # the gateway cannot answer: the client read timeout expires
         try:
             started = time.perf_counter()
@@ -273,7 +274,7 @@ async def test_t14_d16_client_timeout_recycles_and_old_process_is_gone_on_return
         finally:
             resume_tree(procs)
         assert elapsed <= TIMEOUT_S + QUIESCE_S + MARGIN_S
-        assert all_terminated(old_all), "old gateway still alive when the call returned"
+        assert_tree_gone(old_all, "old gateway still alive when the call returned")
         result = await narrate(provider, public_request(case), timeout_s=20.0)
         assert result.content == RESPONSE_CONTENT
         new_roots = gateway_pids()

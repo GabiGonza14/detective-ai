@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 LOCATION_PREFIX = "L"
 SUSPECT_PREFIX = "P"
 EVIDENCE_PREFIX = "E"
-PROMPT_VERSION = "case_narrate.v1"
+PROMPT_VERSION = "case_narrate.v2"
 
 
 def slot_id(prefix: str, index: int) -> str:

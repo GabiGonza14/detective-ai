@@ -417,7 +417,7 @@ def test_t15_dry_run_attempts_keep_request_messages_and_raw_response(
     attempts = [json.loads(line) for line in lines]
     assert len(attempts) == 11  # 10 cases + 1 retry
     for item in attempts:
-        assert item["request"]["prompt_version"] == "case_narrate.v1"
+        assert item["request"]["prompt_version"] == "case_narrate.v2"
         assert item["raw_response"] is not None and item["latency_s"] >= 0
         assert item["record"] and item["record"][0]["messages"][0]["role"] == "user"
         assert item["record"][0]["response"] == item["raw_response"]
@@ -541,8 +541,8 @@ def test_t15_config_records_disabled_fallback_parameters_and_record_mode(
     assert config["options"]["keep_alive"] == "2m"
     assert config["model"]["name"] == "qwen2.5:3b"
     assert config["git"] == _fake_git()
-    assert config["versions"]["prompt"] == "case_narrate.v1"
-    prompt = EVAL_DIR.parents[1] / "backend" / "gateway" / "prompts" / "case_narrate.v1.md"
+    assert config["versions"]["prompt"] == "case_narrate.v2"
+    prompt = EVAL_DIR.parents[1] / "backend" / "gateway" / "prompts" / "case_narrate.v2.md"
     assert config["versions"]["prompt_sha256"] == hashlib.sha256(prompt.read_bytes()).hexdigest()
     assert config["versions"]["engine"] and config["versions"]["catalog"]
     assert config["record_mode"]["only_this_run"] is True

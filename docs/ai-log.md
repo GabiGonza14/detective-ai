@@ -2327,11 +2327,227 @@
     `git diff --check` sin errores. `ruff format --check` ya señalaba
     diferencias en `8b2807d`: no forma parte de la puerta y no se
     reformateó.
+- Corrección de N-1 (posterior al commit `49a6335`, sin commit). Decisión
+  del director humano: «Apruebo la combinación B + A para resolver el fallo
+  N-1», mediante TDD con qa-engineer, developer y reviewer:
+  - B, prompt `case_narrate.v2` (`gateway/prompts/case_narrate.v2.md`;
+    `PROMPT_VERSION`; `v1` se conserva sin cambios, con su SHA-256 fijado
+    en una prueba). Reformulación breve, natural y fiel (preferentemente una
+    o dos oraciones), sin adornos ni redundancia. Por tipo, objetivo
+    orientativo del 80 % (`limit*8//10`: 320/200/200/240/200) y máximo
+    obligatorio (400/250/250/300/250). El objetivo puede superarse para
+    conservar hechos u horas, pero nunca el máximo. El 80 % no es una regla
+    de validación. Se conservan todas las reglas de `v1`. La lista
+    `feedback` se declara generada por el sistema. El gateway sustituye
+    primero límites y objetivos y al final los datos. SHA-256 de la
+    plantilla:
+    `b18da6f9e07d3d553c41bcec6c94083c03f4052da8a002c46ca15b265541ffcf`;
+  - A, feedback explícito en el dominio:
+    - `NarrativeViolation` añade `detail`, `length` y `limit`, solo para
+      N-1;
+    - frases fijas por variante (`too_long` con la longitud, el máximo y el
+      objetivo; `empty`, `missing`, `duplicate` y `unknown`), deterministas,
+      en orden y sin duplicados, con el recordatorio final para los demás
+      slots y como máximo 12 entradas;
+    - N-2..N-11 siguen como «slot: código»;
+    - una salida no JSON o fuera del esquema recibe una frase fija;
+    - nunca se envían la respuesta anterior ni datos canónicos;
+  - hallazgo de la primera revisión (importante), corregido con TDD: un slot
+    desconocido escrito por el modelo se repetía en el feedback y en los
+    logs. Ahora solo se repite si cumple `^[LPE][1-9][0-9]?$` (o es
+    victim/item); si no, se usa un texto fijo;
+  - spec: `plan.md` actualizado por el architect (§6, §10.2 con D10, §11,
+    D18 y §17);
+  - sin cambios en: los límites de N-1, el esquema (sin `maxLength`), el
+    parser, el validador (mismos códigos, orden y `ok`), el modelo, la
+    temperatura, `num_predict`, las semillas, los plazos ni los criterios.
+    Tampoco se recortan respuestas.
+- Validación automatizada (sin Ollama):
+  - rojo confirmado antes de cada fase verde;
+  - suite completa `backend/tests` 1236/1236, que incluye el gateway MCP, el
+    arnés, las 1.000 semillas y las 1.000 plantillas;
+  - `ruff check` limpio (configuración de `backend`); `pip check` y
+    `git diff --check` sin problemas; `verify-seeds` OK; `seeds.json` y `v1`
+    sin cambios;
+  - intermitencia preexistente: en una ejecución completa falló una vez
+    `test_mcp_session_lifecycle.py:156` (`all_terminated` estricto con 3
+    PID). Aislada, falló 1 de 5 veces. Es la misma clase de fallo de
+    terminación de procesos ya documentada; este cambio no toca ese código y
+    no se corrigió;
+  - comprobación offline con las respuestas reales del smoke (script del
+    orquestador, no versionado): las dos se siguen rechazando por N-1
+    `too_long` con los mismos slots y longitudes. El feedback que se habría
+    enviado ahora es, por ejemplo, «E5: longitud excesiva (255 caracteres;
+    máximo 250)…». El prompt renderizado de `p01` pasa de 4535 a 5222
+    caracteres.
+- Revisión independiente: primera ronda «Aprobable con cambios» (eco del
+  slot desconocido, `plan.md` desactualizado, ambigüedad del feedback en el
+  bloque de datos y hash de `v1` sin fijar); segunda ronda «Aprobable», con
+  los cuatro hallazgos resueltos. Sus menores sobre `compare_smoke.py` (eco
+  del identificador de slot y robustez ante JSON no objeto o archivos
+  ausentes) los corrigió el orquestador. Sigue pendiente que el director
+  confirme la ampliación de D10 (logs con frases de feedback) y la
+  actualización de `tasks.md` T13, que aún cita `v1`.
+- Preparación del segundo smoke exploratorio (no ejecutado):
+  - mismo comando `launch_eval.ps1 -Mode smoke -ExploratoryGate
+    -StartOllama`, misma sonda `p01` y mismas semillas, modelo, digest,
+    parámetros, puerta de 2,7 GB y aborto en 1,0 GB. Las únicas diferencias
+    son el prompt `v2` y el feedback;
+  - el run se guarda en un directorio nuevo; el anterior
+    (`20261206-182919-smoke`) no se toca;
+  - `evals/s1/compare_smoke.py` (nuevo, sin commit) compara dos runs offline:
+    tokens de entrada y salida, duraciones, RAM mínima, validez, intentos,
+    longitudes por slot, otros códigos del validador, candidatos de
+    filtración, aislamiento y dos heurísticas de fidelidad (marcadores
+    especulativos y números ausentes de la petición). No imprime textos,
+    semillas ni hechos.
+- Conclusiones que requieren inferencia real (no verificadas): si `v2`
+  reduce la longitud y logra un caso válido; el efecto en la latencia (menos
+  tokens de salida frente a unos 170 tokens más de prompt); la fidelidad
+  narrativa. En el smoke `v1`, las respuestas añadían especulaciones (8 y
+  12 marcadores) y un dato inventado (una edad) que ninguna regla del
+  validador detecta: requiere revisión humana (rúbrica C1).
+- Decisiones del director (06/12/2026, posteriores a la segunda revisión):
+  - ampliación de D10: los logs normales pueden registrar el feedback
+    determinista de validación, pero solo con identificadores de slot
+    validados, valores numéricos y mensajes predefinidos. No se registran
+    contenido del modelo, datos del caso, identificadores arbitrarios ni
+    respuestas anteriores. Se actualizaron `plan.md` §10.2 y la fila D10;
+  - `tasks.md` T13: refleja `case_narrate.v2` y conserva la trazabilidad de
+    `v1`; no se tocaron otras tareas;
+  - se autoriza un único segundo smoke exploratorio, en el que v2 y el
+    feedback son las únicas diferencias experimentales.
+- Segundo smoke exploratorio (run `20261206-200141-smoke`, 20:01–20:06;
+  launcher por WMI, Claude cerrado):
+  - configuración verificada en `config.json`: `qwen2.5:3b` con el mismo
+    digest `357c53fb659c…`, los mismos parámetros (`num_ctx` 4096,
+    `temperature` 0,7, `num_predict` 1500, `keep_alive` 2m), la misma sonda
+    `p01` y el mismo caso canónico (comprobado: idéntico al del primer
+    smoke), puerta de 2,7 GB, aborto en 1,0 GB y fallback desactivado. El
+    prompt es `case_narrate.v2` (`b18da6f9…`). Hashes de los archivos en
+    `evals/s1/results/smoke2_config_hashes.txt`;
+  - evidencias del primer smoke intactas: los 19 archivos tienen el mismo
+    SHA-256 antes y después (`smoke1_fingerprint_20261206.txt`);
+  - RAM disponible: 3,31 GB en `check` y 3,339 GB antes de cargar, frente a
+    2,83 y 2,859 en el primer smoke. Las condiciones de memoria no fueron
+    idénticas.
+- Resultados verificados (`compare_smoke.py`; tabla completa en
+  `evals/s1/results/comparison_smoke1_vs_smoke2.md`, no versionada):
+
+  | Métrica | Smoke 1 (v1) | Smoke 2 (v2) |
+  |---|---|---|
+  | Caso válido | no (`GenerationFailed`) | **sí**, en el intento 2 |
+  | Intento 1 | N-1 en E5 (255/250) | N-7 en P1 (información privada) |
+  | Intento 2 | N-1 en L1–L4 y P3 | válido |
+  | Duración total | 262,81 s | 187,59 s |
+  | Latencia por intento | 134,8 s / 127,9 s | 116,6 s / 70,9 s |
+  | Tokens de entrada | 1412 / 1422 | 1627 / 1656 |
+  | Tokens de salida | 1025 / 1155 | 694 / 645 |
+  | Longitudes (rango) | 145–255 / 158–350 | 68–166 / 59–117 |
+  | RAM mínima | 1,206 GB | 1,467 GB |
+  | Origen y persistencia | ninguno | `llm`, persistido, AC-3 correcto |
+  | Aislamiento | correcto | correcto |
+  | Candidatos de filtración | 0 (sin caso persistido) | 10 |
+  | Descarga y limpieza | verificadas | verificadas |
+
+  - en el smoke 2 no hubo errores N-1: todos los textos quedaron por debajo
+    del objetivo del 80 %. El feedback del intento 2 fue «P1: N-7» más el
+    recordatorio (N-7 conserva el formato «slot: código»);
+  - limpieza verificada por el orquestador: sin procesos `ollama`, puerto
+    11434 libre, sin gateways y launcher terminado.
+- Revisión manual de fidelidad y de los candidatos de filtración (orquestador;
+  son interpretaciones pendientes de confirmación del director):
+  - caso aceptado (intento 2): sin hechos inventados, edades, especulaciones
+    ni cambios de nombres, horas o lugares. Lugares y sospechosos son casi
+    literales. **Omisiones relevantes en E3, E4 y E5**: se pierde la
+    fuente de la evidencia («el registro de la cámara acorazada confirma»,
+    «el registro de accesos anota», «la cámara del almacén muestra») y en E5
+    también «durante todo el intervalo». La evidencia pasa de ser un
+    registro a un hecho afirmado, y E5 pierde la continuidad que sostiene la
+    coartada. E1 cambia «un documento» por «documentos». El validador no
+    detecta estas omisiones;
+  - intento 1 (rechazado): además de la N-7 detectada en P1, atribuye a los
+    sospechosos rasgos tomados de las evidencias de otros (P1 y P2) y
+    sustituye E2 por «Ninguna evidencia específica encontrada…», con lo que
+    se elimina la evidencia. Ninguna regla detectó la omisión de E2 ni la
+    atribución errónea en P2;
+  - los 10 candidatos de `leaks.json` son n-gramas (nombre del objeto,
+    nombres de lugares y «cámara acorazada entre las», «de lotes entre
+    las») que coinciden con textos privados, pero su contenido ya es
+    público en la petición (nombre del objeto, nombres de lugares, E3 y E5).
+    Valoración del orquestador: probables falsos positivos. `confirmed`
+    sigue en `null` hasta la revisión del director.
+- Limitaciones e interpretación:
+  - es un único caso con una sola sonda; no sirve para NFR-6 ni NFR-9;
+  - la mayor RAM disponible (3,34 frente a 2,86 GB) es un factor de
+    confusión para la latencia. Los tokens de salida bajaron entre un 32 %
+    y un 44 %, y los de entrada subieron un 15 % (prompt más largo y
+    feedback); `eval_duration` no se registra, así que no se separa la
+    velocidad de generación;
+  - v2 resolvió N-1 en esta sonda, pero el primer intento falló por N-7 y
+    v2 tiende a omitir la fuente de las evidencias. La fidelidad no se
+    puede medir con el validador actual: requiere la rúbrica C1 y la
+    decisión del director.
+- Decisión del director tras el segundo smoke: conservar `case_narrate.v2` y
+  el feedback B + A. La concisión y la validación estructural mejoran, pero
+  la fidelidad semántica no se considera demostrada.
+- Pruebas intermitentes (autorización del director para diagnosticar y
+  corregir):
+  - fallaban de forma intermitente `all_terminated(...)` en
+    `test_mcp_session_lifecycle.py:127` (d7) y `:156` (d16): 5 de 15
+    ejecuciones de ambas;
+  - con un plugin local de diagnóstico (scratchpad, sin cambios en el
+    repositorio), el residual identificado fue `conhost.exe`, ya terminado
+    0,5 s después. En los fallos de d7, el residual había desaparecido a los
+    pocos milisegundos y no se capturó su nombre. Es la misma clase de
+    intermitencia ya documentada;
+  - corrección del qa-engineer, solo en pruebas: d7, d16 y
+    `test_mcp_provider.py` :228 y :276 usan `capture_tree` +
+    `assert_tree_gone`, que es estricto para python y procesos desconocidos y
+    espera hasta 2 s solo a `conhost.exe` (`CONSOLE_WAIT_S` sin cambios).
+    Una prueba estática con AST prohíbe `all_terminated` fuera de
+    `test_mcp_unconfirmed_shutdown.py`, cuyos PID son solo de python;
+  - el developer no intervino porque no hubo cambio de producción, ni del
+    gestor de sesión ni de los timeouts;
+  - validación: rojo de la prueba estática contra copias de HEAD (6
+    infractores); verde con el árbol actual; 41 pruebas MCP en verde; 15
+    repeticiones de d7 y d16 sin fallos (antes, 5 de 15); suite completa
+    1237/1237 en dos rondas consecutivas; reviewer «Aprobable», con un
+    hallazgo menor: la prueba estática no detecta comprobaciones de PID
+    escritas a mano, y hoy no existe ninguna.
+- Candidatos de filtración del segundo smoke (clasificación del orquestador
+  leyendo `leaks.json`, la petición pública y los datos de cada slot;
+  `confirmed` sigue en `null` hasta la revisión del director):
+  - fuente de todos los candidatos: n-gramas compartidos con contextos
+    privados de los sospechosos (coartada declarada y hechos autorizados).
+    El detalle por sospechoso queda en `leaks.json`, que no se versiona;
+  - C01–C03 (item; «jarrón de porcelana», «la dinastía Ming»): es el nombre
+    público del objeto (título, `item.name` y texto base de la víctima).
+    Información pública global y autorizada para ese slot. Propuesta: falso
+    positivo;
+  - C04–C07 (L1 y L4; el nombre de cada lugar): es el `name` del propio
+    slot, también presente en `location` de las evidencias. Información
+    pública global y autorizada para ese slot. Propuesta: falso positivo;
+  - C08–C10 (E3 y E5; lugar seguido de «entre las»): el n-grama no aparece
+    literal en los datos públicos, pero su contenido (lugar y horas) es el de
+    la propia evidencia (`location` y `times` del slot). Es información
+    autorizada para ese slot, no pública fuera de él antes de inspeccionar.
+    Propuesta: sin filtración de datos, aunque relevante para la fidelidad,
+    porque el texto reformulado pierde la fuente de la evidencia y se parece
+    a una declaración. Con D19 este caso deja de producirse.
 - Evidencia: Issue #24, commit `8b2807d`,
-  `evals/s1/results/launcher_20261206-{174914,180236,181047,182919}.{log,status}`
-  y `evals/s1/results/20261206-182919-smoke/` (no versionados).
+  `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
+  `evals/s1/results/20261206-182919-smoke/`,
+  `evals/s1/results/20261206-200141-smoke/` y
+  `evals/s1/results/comparison_smoke1_vs_smoke2.md` (no versionados).
 - Estado: smoke exploratorio ejecutado y sin éxito por N-1 (longitud);
   diagnóstico completado sin inferencias. Commit `test: record exploratory
   Ollama smoke evaluation` autorizado por el director, sin resultados
-  privados. La solución de N-1 está pendiente de la decisión del director.
-  No se ejecutaron `cut` ni `run`.
+  privados. Corrección B + A implementada y revisada (sin commit). Segundo
+  smoke ejecutado: caso válido en el intento 2, con omisiones de fidelidad
+  en E3–E5 y 10 candidatos de filtración pendientes de la revisión del
+  director. Intermitencia MCP corregida en las pruebas. Commit `fix: improve
+  narrative concision and retry feedback` autorizado por el director (B + A,
+  pruebas, documentación y LOG-017; sin `compare_smoke.py`, sin resultados
+  privados ni la spec de D19). D19 en curso. No se ejecutaron `cut` ni
+  `run`.

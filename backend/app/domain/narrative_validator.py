@@ -82,6 +82,9 @@ class NarrativeViolation:
     code: str
     slot: str | None
     message: str
+    detail: str | None = None  # N-1 only: too_long, empty, missing, duplicate, unknown
+    length: int | None = None  # N-1 too_long only
+    limit: int | None = None  # N-1 too_long only
 
 
 @dataclass(frozen=True)
@@ -205,11 +208,15 @@ def _name_index(case: CanonicalCase) -> tuple[dict[str, str], re.Pattern[str]]:
     return lookup, _phrases_re(list(lookup))
 
 
-def _slot_set_issues(expected: list[str], actual: list[str]) -> list[str]:
-    """Slots that are unknown, duplicated or missing."""
+def _slot_set_issues(expected: list[str], actual: list[str]) -> list[tuple[str, str]]:
+    """(slot, detail) of the slots that are unknown, duplicated or missing."""
     counts = Counter(actual)
-    bad = [slot for slot, n in counts.items() if slot not in expected or n > 1]
-    bad.extend(slot for slot in expected if slot not in counts)
+    bad = [
+        (slot, "unknown" if slot not in expected else "duplicate")
+        for slot, n in counts.items()
+        if slot not in expected or n > 1
+    ]
+    bad.extend((slot, "missing") for slot in expected if slot not in counts)
     return bad
 
 
@@ -226,16 +233,25 @@ def _structure(
     )
     for kind, entries in groups:
         expected = [s.slot for s in specs if s.kind == kind]
-        for slot in _slot_set_issues(expected, [e.slot for e in entries]):
-            issues.append(_violation(N1, slot))
+        for slot, detail in _slot_set_issues(expected, [e.slot for e in entries]):
+            issues.append(_violation(N1, slot, detail=detail))
         for entry in entries:
             if entry.slot in expected:
                 texts.setdefault(entry.slot, entry.text)
     return texts, issues
 
 
-def _violation(code: str, slot: str | None) -> NarrativeViolation:
-    return NarrativeViolation(code=code, slot=slot, message=_MESSAGES[code])
+def _violation(
+    code: str,
+    slot: str | None,
+    *,
+    detail: str | None = None,
+    length: int | None = None,
+    limit: int | None = None,
+) -> NarrativeViolation:
+    return NarrativeViolation(
+        code=code, slot=slot, message=_MESSAGES[code], detail=detail, length=length, limit=limit
+    )
 
 
 def _similar_evidence_slots(texts: dict[str, str], specs: list[_Spec]) -> list[str]:
@@ -382,8 +398,11 @@ class NarrativeValidator:
     @staticmethod
     def _check_text(checks: _Checks, spec: _Spec, text: str) -> list[NarrativeViolation]:
         if not text.strip():
-            return [_violation(N1, spec.slot)]
-        codes = checks.violated(spec, text)
+            return [_violation(N1, spec.slot, detail="empty")]
+        found = [_violation(code, spec.slot) for code in checks.violated(spec, text)]
         if len(text) > spec.limit:
-            codes.insert(0, N1)
-        return [_violation(code, spec.slot) for code in codes]
+            too_long = _violation(
+                N1, spec.slot, detail="too_long", length=len(text), limit=spec.limit
+            )
+            found.insert(0, too_long)
+        return found

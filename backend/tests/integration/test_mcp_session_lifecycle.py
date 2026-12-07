@@ -32,7 +32,6 @@ from _mcp_helpers import (
     NARRATIVE_SEED,
     RESPONSE_CONTENT,
     ChildSampler,
-    all_terminated,
     assert_tree_gone,
     broken_params,
     capture_tree,
@@ -120,11 +119,11 @@ async def test_t14_d7_lifespan_shutdown_with_ready_session_is_clean(
         assert fake_ollama.count >= 1
         roots = gateway_pids()
         assert len(roots) == 1
-        everything = {p.pid for p in tree_of(gateway_roots())}
+        everything = capture_tree(tree_of(gateway_roots()))  # names while alive
         leaving = time.perf_counter()
     # Leaving the lifespan must not raise (no "different task" RuntimeError of the cancel scope).
     assert time.perf_counter() - leaving < SHUTDOWN_MAX_S
-    assert all_terminated(everything)
+    assert_tree_gone(everything, "gateway tree alive after the lifespan shutdown")
     assert gateway_pids() == set()
 
 
@@ -146,14 +145,14 @@ async def test_t14_d16_simultaneous_request_during_generation_is_409_and_one_oll
 
                 tg.start_soon(first)
                 assert await wait_until(lambda: fake_ollama.count >= 1, IN_FLIGHT_WAIT_S)
-                everything = {p.pid for p in tree_of(gateway_roots())}
+                everything = capture_tree(tree_of(gateway_roots()))  # names while alive
                 second = await client.post("/api/games", json={"level": "easy"})
                 assert second.status_code == 409
                 assert error_code(second) == "GENERATION_IN_PROGRESS"
                 assert fake_ollama.count == 1
                 tg.cancel_scope.cancel()  # hard stop of the first generation
             # The cancellation recycled the session before the task finished.
-            assert all_terminated(everything)
+            assert_tree_gone(everything, "gateway tree alive after the cancellation")
     assert fake_ollama.count == 1
 
 

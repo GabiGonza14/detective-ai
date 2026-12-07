@@ -89,7 +89,8 @@ KIND_FACTS = "facts"
 KIND_NARRATIVE = "narrative"
 ORIGIN_LLM = "llm"
 ORIGIN_TEMPLATE = "template"
-MAX_FEEDBACK_ENTRY_CHARS = 60
+# Raised from 60: the fixed reminder entry added by case_narrate.v2 feedback is ~75 chars.
+MAX_FEEDBACK_ENTRY_CHARS = 90
 HHMM_RE = re.compile(r"\b\d{2}:\d{2}\b")
 GROUPS = ("locations", "suspects", "evidence")
 ProviderFactory = Callable[..., Any]

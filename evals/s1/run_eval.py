@@ -76,7 +76,7 @@ from gateway.ollama_client import KEEP_ALIVE, NUM_CTX, NUM_PREDICT, TEMPERATURE 
 
 RESULTS_ROOT = EVAL_DIR / "results"
 SEEDS_PATH = EVAL_DIR / "seeds.json"
-PROMPT_PATH = BACKEND_DIR / "gateway" / "prompts" / "case_narrate.v1.md"
+PROMPT_PATH = BACKEND_DIR / "gateway" / "prompts" / "case_narrate.v2.md"
 
 DEFAULT_MODEL = "qwen2.5:3b"
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"

@@ -331,7 +331,7 @@ coartadas, secretos, `stance` ni `subject_key`. Los slots `P1..P3` siguen el
 orden alfabético; `L1..L4` y `E1..E5`, el orden público.
 
 ```json
-{"prompt_version":"case_narrate.v1","language":"es",
+{"prompt_version":"case_narrate.v2","language":"es",
  "setting":"Museo municipal","title":"Robo del broche de esmeraldas",
  "item":{"name":"broche de esmeraldas","base":"…"},
  "victim":{"name":"Elena Robles","relation":"coleccionista","base":"…",
@@ -341,7 +341,8 @@ orden alfabético; `L1..L4` y `E1..E5`, el orden público.
  "evidence":[{"slot":"E1","location":"Sala de joyería","times":["21:40"],
               "mentions":["Lucía Ferrer"],"base":"<base_text>"}],
  "limits":{"victim":400,"item":250,"location":250,"suspect":300,"evidence":250},
- "feedback":["E3: hora no permitida"]}
+ "feedback":["E5: longitud excesiva (255 caracteres; máximo 250). Reformula el texto de manera más breve, con un objetivo aproximado de 200 caracteres, conservando los hechos originales.",
+             "Los demás slots también deben cumplir su límite de caracteres y las reglas."]}
 ```
 
 **Salida (solo textos por slot; ningún hecho):**
@@ -353,9 +354,22 @@ orden alfabético; `L1..L4` y `E1..E5`, el orden público.
  "evidence":[{"slot":"E1","text":"…"}]}
 ```
 
-`feedback` solo existe en reintentos: códigos de regla y slot, sin hechos
-privados. El conjunto de slots de la salida debe ser exactamente el de la
-entrada.
+`feedback` solo existe en reintentos (decisión del director, 06/12/2026; D18):
+frases fijas en español, deterministas, sin hechos privados ni la respuesta
+anterior, en el orden de las violaciones y sin duplicados; como máximo 12
+entradas, incluido el recordatorio final «Los demás slots también deben
+cumplir su límite de caracteres y las reglas.».
+
+- N-1 tiene variantes con frase fija: `too_long` (slot, longitud, máximo y
+  objetivo orientativo, como en el ejemplo), `empty`, `missing`, `duplicate`
+  y `unknown`. Un slot desconocido solo se repite si cumple
+  `^[LPE][1-9][0-9]?$`; si no, se usa un texto fijo sin eco.
+- N-2..N-11 siguen como «slot: código».
+- Un JSON o esquema inválido genera «salida: JSON inválido o fuera del
+  esquema (N-1)…».
+- `NarrativeViolation` añade `detail`, `length` y `limit` (solo N-1).
+
+El conjunto de slots de la salida debe ser exactamente el de la entrada.
 
 - `title` y `victim.times` (hora del hallazgo) son de solo lectura: la salida
   no tiene campo de título y la hora del hallazgo solo puede aparecer en el
@@ -690,8 +704,17 @@ técnica importante para descartarla.
   herramienta en S1, `case_narrate(request, timeout_s, seed)`, donde `seed`
   es la **semilla narrativa** (§5.1), nunca la semilla privada del motor. Valida
   `request` con `contracts.NarrativeRequest` y tamaño ≤ 16 KB; renderiza el
-  prompt versionado `gateway/prompts/case_narrate.v1.md` (los datos van como
-  JSON delimitado y se declaran "datos, no instrucciones"); `httpx.AsyncClient`
+  prompt versionado `gateway/prompts/case_narrate.v2.md` (`PROMPT_VERSION =
+  "case_narrate.v2"`, D18; `case_narrate.v1.md` se conserva por trazabilidad;
+  los datos van como JSON delimitado y se declaran "datos, no instrucciones").
+  El v2 pide reformular de forma breve, natural y fiel (preferentemente una o
+  dos oraciones por slot), sin adornos ni redundancia, conservando nombres,
+  horas, lugares, referencias, el orden de los hechos y su significado; por
+  tipo indica un objetivo orientativo del 80 % (`limit*8//10`: victim 320,
+  item 200, location 200, suspect 240, evidence 200) y el máximo obligatorio.
+  El 80 % **no** es una regla de validación: los límites de N-1 no cambian.
+  El gateway sustituye primero los placeholders de límites y objetivos y al
+  final los datos (`{request_json}`); `httpx.AsyncClient`
   → `POST {OLLAMA_BASE_URL}/api/chat` con `stream=false`,
   `format=NarrativeDraft.model_json_schema()`,
   `options={num_ctx:4096, temperature:0.7, seed, num_predict:1500}`,
@@ -708,9 +731,15 @@ técnica importante para descartarla.
   `evals/s1/results/<run_id>/`; el backend normal no lo define y el arranque
   documentado (T17) no lo incluye.
 - **Logs normales (D10):** backend y gateway registran solo `game_id`,
-  intento, códigos de regla o de error, duraciones y estado de la sesión.
-  Nunca hechos canónicos, solución, textos de evidencias, prompts, respuestas
-  del modelo ni `str(exc)` de errores del proveedor. El gateway usa nivel de
+  intento, códigos de regla o de error, duraciones y estado de la sesión. En
+  un intento fallido registran además el `feedback` determinista de
+  validación (§6; ampliación de D10 aprobada por el director el 06/12/2026),
+  que solo puede contener identificadores de slot validados
+  (`^[LPE][1-9][0-9]?$`, `victim`, `item`), valores numéricos y mensajes
+  predefinidos. Nunca hechos canónicos, datos del caso, semillas, solución,
+  textos de evidencias, prompts, contenido o respuestas del modelo
+  (actuales o anteriores), identificadores arbitrarios ni `str(exc)` de
+  errores del proveedor. El gateway usa nivel de
   log `WARNING` en stderr (el SDK redirige stderr del subproceso al del
   backend).
 
@@ -726,8 +755,8 @@ el p90 de un intento medido en T16), `num_predict=1500`, `temperature=0.7`.
 | Situación | Clase (BR-14) | Acción | HTTP |
 |---|---|---|---|
 | `CoherenceValidator` falla (hechos canónicos o textos base: b, c, d, e, f, h, i, j, k, V-ded, V-loc) | Hechos canónicos | **Se detiene** la generación antes de llamar al LLM; sin reintento narrativo ni nueva semilla (R-21, AC-35) | 500 `GENERATION_FAILED` |
-| JSON/esquema inválido (R-5, a) | Narrativa | Reintento con los mismos hechos si `restante − RESERVE_S − QUIESCE_S ≥ MIN_ATTEMPT_S`; `narrative_seed+attempt` (§5.1; R-22, AC-36) | 502 si se agotan |
-| `NarrativeValidator` falla (a, c, e, g, j, N-7, N-9..N-11) | Narrativa | Reintento con los mismos hechos y `feedback` (códigos) (R-22, AC-36) | 502 si se agotan |
+| JSON/esquema inválido (R-5, a) | Narrativa | Reintento con los mismos hechos si `restante − RESERVE_S − QUIESCE_S ≥ MIN_ATTEMPT_S`; `narrative_seed+attempt` (§5.1; R-22, AC-36); `feedback` con frase fija de salida inválida (§6) | 502 si se agotan |
+| `NarrativeValidator` falla (a, c, e, g, j, N-7, N-9..N-11) | Narrativa | Reintento con los mismos hechos y `feedback` (frases fijas, §6) (R-22, AC-36) | 502 si se agotan |
 | `AiUnavailable` (MCP u Ollama caídos; sesión no recreable) | Infraestructura | Sin reintento | 503 |
 | Timeout de un intento | Infraestructura | Reintento solo si queda plazo suficiente; reciclado de sesión si el timeout fue del cliente | 504 si se agota el plazo |
 | Plazo total | Infraestructura | Límite duro `DEADLINE_S − QUIESCE_S` corta todo; reciclado acotado; nada se persiste (R-15, AC-20) | 504 |
@@ -865,7 +894,7 @@ herramienta.
 | D7 | Sesión MCP persistente en una tarea propietaria del lifespan, con recreación en la siguiente generación, reciclado tras cancelación y cierre controlado (§10.1) | Gateway lanzado por llamada | ~120 líneas y pruebas de ciclo de vida frente a ~1–2 s por intento (sin medir) y base para S2 | Preferencia del director adoptada; compatibilidad verificada por lectura del SDK 1.28.0; pendiente de verificación experimental en T14 |
 | D8 | Plazo total 300 s, máximo 3 intentos; `RESERVE_S=5`, `MIN_ATTEMPT_S=60`, `num_predict=1500`, `temperature=0.7` | Otros valores | Calibrar con T16 | Aprobada como configuración experimental inicial (director, 03/12/2026); recalibraciones, a aprobación |
 | D9 | Prompt versionado en el gateway; `contracts/` compartido; dominio desacoplado | Prompt en el agente | Herramienta autocontenida; contratos sin duplicar | Aprobada (director, 03/12/2026) |
-| D10 | Registro literal (`GATEWAY_RECORD_DIR`) solo en evals autorizadas; logs normales sin información privada | No registrar | Evidencia literal de prompts frente a archivos sensibles | Aprobada (director, 03/12/2026) |
+| D10 | Registro literal (`GATEWAY_RECORD_DIR`) solo en evals autorizadas; logs normales sin información privada | No registrar | Evidencia literal de prompts frente a archivos sensibles | Aprobada (director, 03/12/2026); ampliada (director, 06/12/2026; Issue #24): los logs normales pueden registrar el `feedback` determinista de validación (solo slots validados, números y mensajes predefinidos; §10.2) |
 | D11 | Dependencias de T0 (ver `tasks.md`) | — | Mínimas | Selección aprobada (director, 03/12/2026); **instalación no autorizada todavía** |
 | D12 | Enrutado propio en el frontend con recarga y acceso directo a `/games/{id}` (§9) | `react-router-dom` | Una dependencia menos | Aprobada (director, 03/12/2026) |
 | D13 | Uvicorn 1 worker en `127.0.0.1` | — | Lock por proceso válido; sin exposición en red | Aprobada (director, 03/12/2026) |
@@ -873,6 +902,7 @@ herramienta.
 | D15 | Rúbrica §13: media ≥ 1,5 y ningún 0 en C1 ni C4 | Solo la media | Más exigente | Aprobada (director, 03/12/2026) |
 | D16 | Reciclado de sesión antes de liberar el lock tras un corte; `QUIESCE_S=5`, `STARTUP_S=15` (§2.1, §10.1) | Liberar el lock al instante; margen fijo de enfriamiento | Respuesta ≤ 300 s y sin solapes en Ollama frente a algo más de lógica | Aprobada (director, 03/12/2026; P-22): plazo interno 295 s, total 300 s; sin nuevas generaciones hasta una recuperación segura; validar en T14 y T15 |
 | D17 | `OLLAMA_NUM_PARALLEL=1` en el servidor de Ollama (§2.1 punto 8) | Valor por defecto de Ollama | Serializa peticiones residuales frente a configurar el entorno | Aprobada (director, 03/12/2026; P-23) como requisito del entorno local; complementaria, no garantiza cancelación ni impide colas; no se modifica el entorno en S1-T01 |
+| D18 | Corrección del fallo N-1 del smoke real (`qwen2.5:3b`: rechazos solo por longitud): prompt `case_narrate.v2` con objetivo orientativo del 80 % (B) y `feedback` de reintento explícito con frases fijas (A) (§6, §10.2) | Solo B; solo A | Más texto en prompt y feedback frente a sin cambios en esquema, parser, modelo, parámetros, semillas, plazos, límites ni criterios | Aprobada (director, 06/12/2026; Issue #24); eficacia pendiente de la evaluación con Ollama |
 
 ## 16. Riesgos
 
@@ -897,7 +927,7 @@ herramienta.
 | Verificación | Cómo se garantiza | Dónde se prueba |
 |---|---|---|
 | Deducir sin declarar | Motor + V-ded (estructural) + V-j/N-6 (léxica) + rúbrica C2 (humana); §3.1 | T3, T4, T6, T16 |
-| No exponer evidencias no descubiertas ni información privada | DTO `extra="forbid"` construidos desde lecturas públicas; repositorio sin métodos de lectura privados; errores con mensajes fijos de spec §9 sin `str(exc)`; logs solo con códigos (D10) | T8, T10 (respuestas y errores), T7/T9 (`caplog`), T12 (DOM y red), T13 (stderr del gateway) |
+| No exponer evidencias no descubiertas ni información privada | DTO `extra="forbid"` construidos desde lecturas públicas; repositorio sin métodos de lectura privados; errores con mensajes fijos de spec §9 sin `str(exc)`; logs solo con códigos y frases fijas de `feedback` (D10, §6) | T8, T10 (respuestas y errores), T7/T9 (`caplog`), T12 (DOM y red), T13 (stderr del gateway) |
 | La validación léxica no garantiza coherencia semántica | Declarado en §7.2 y NFR-7; C1 humana | T16 (informe sin afirmaciones semánticas) |
 | Hechos canónicos separados de la narrativa | Tipos distintos; `case_narrate` no devuelve hechos; fusión por identidad (§4) | T5, T6, T9 (AC-3) |
 | Fixtures del piloto intactos | Solo lectura; los adaptados van aparte con `provenance`; prueba de SHA-256 contra `SHA256SUMS.txt`; el orquestador revisa que `git status` no muestre cambios en `experiments/` | T3, T10 (prueba de arquitectura) |

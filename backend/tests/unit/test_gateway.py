@@ -38,7 +38,7 @@ from contracts.narrative import (
 )
 
 BACKEND = Path(__file__).resolve().parents[2]
-PROMPT_PATH = BACKEND / "gateway" / "prompts" / "case_narrate.v1.md"
+PROMPT_PATH = BACKEND / "gateway" / "prompts" / "case_narrate.v2.md"
 BASE_URL = "http://ollama.test"
 MODEL = "test-model:1b"
 SEED = 123456
@@ -202,7 +202,7 @@ async def test_t13_success_returns_content_verbatim_and_meta():
     assert result["content"] == CONTENT
     meta = result["meta"]
     assert meta["model"] == MODEL
-    assert meta["prompt_version"] == "case_narrate.v1"
+    assert meta["prompt_version"] == "case_narrate.v2"
     assert meta["prompt_sha256"] == hashlib.sha256(PROMPT_PATH.read_bytes()).hexdigest()
     assert meta["total_duration"] == 5_000
     assert meta["load_duration"] == 3_000
@@ -228,7 +228,7 @@ async def test_t13_meta_omits_durations_missing_from_the_reply():
     result = await run_narrate(handler)
     assert result["content"] == CONTENT
     meta = result["meta"]
-    assert meta["prompt_version"] == "case_narrate.v1"
+    assert meta["prompt_version"] == "case_narrate.v2"
     assert "total_duration" not in meta
     assert "eval_count" not in meta
 

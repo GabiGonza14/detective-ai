@@ -2111,6 +2111,43 @@ def test_sonar_path_invalid_run_id_is_rejected_without_creating_folders(
     assert not (home / "escape").exists()
 
 
+def _sibling_prefix_dir(base: str) -> Path:
+    """Sibling of `base` sharing its name as prefix (`<base>-evil`): not inside `base`."""
+    real = Path(os.path.realpath(base))
+    return real.parent / (real.name + "-evil")
+
+
+@pytest.mark.parametrize("base_kind", ["eval_dir", "temp_dir"])
+def test_sonar_path_sibling_prefix_directory_is_rejected(
+    harness: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    outside_paths: list[Path],
+    base_kind: str,
+) -> None:
+    # Safeguard against partial traversal with `startswith(base + os.sep)`-style checks: a sibling
+    # folder whose name merely starts with an allowed base must not be accepted. Passes with the
+    # old and the new implementation.
+    allowed = [os.path.realpath(EVAL_DIR), os.path.realpath(tempfile.gettempdir())]
+    sibling = _sibling_prefix_dir(allowed[0 if base_kind == "eval_dir" else 1])
+    target = sibling / "seeds.json"
+    real = os.path.realpath(target)
+    if any(real == a or real.startswith(a + os.sep) for a in allowed):
+        pytest.skip("the sibling folder falls inside another allowed base")
+    if sibling.exists():
+        pytest.skip("the sibling folder already exists; not touching or deleting it")
+    outside_paths.append(sibling)  # only registered for cleanup because it did not exist
+    touched = _spy_io(monkeypatch)
+
+    argv_make = ["make-seeds", "--out", str(target)]
+    _assert_rejected(harness, capsys, touched, argv_make, target)
+    assert not sibling.exists()
+
+    argv_verify = ["verify-seeds", "--seeds-file", str(target)]
+    _assert_rejected(harness, capsys, touched, argv_verify, target)
+    assert not sibling.exists()
+
+
 @pytest.mark.parametrize("run_id", ["20261207-005139-cut", "x", "w", "A1.b_c-d"])
 def test_sonar_path_valid_run_ids_keep_working(
     harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_id: str

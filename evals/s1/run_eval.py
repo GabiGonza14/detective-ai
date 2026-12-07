@@ -184,13 +184,18 @@ def confine_cli_path(raw: str) -> Path:
     The message never repeats the rejected path.
     """
     resolved = os.path.realpath(raw)
-    for root in (os.path.realpath(EVAL_DIR), os.path.realpath(tempfile.gettempdir())):
-        try:
-            if os.path.commonpath([resolved, root]) == root:
-                return Path(resolved)
-        except ValueError:  # different drives
-            continue
-    raise HarnessError("Ruta fuera de las carpetas permitidas (evals/s1 o la carpeta temporal).")
+    eval_root = os.path.realpath(EVAL_DIR)
+    temp_root = os.path.realpath(tempfile.gettempdir())
+    if (
+        resolved != eval_root
+        and not resolved.startswith(eval_root + os.sep)
+        and resolved != temp_root
+        and not resolved.startswith(temp_root + os.sep)
+    ):
+        raise HarnessError(
+            "Ruta fuera de las carpetas permitidas (evals/s1 o la carpeta temporal)."
+        )
+    return Path(resolved)
 
 
 def is_valid_run_id(run_id: str) -> bool:

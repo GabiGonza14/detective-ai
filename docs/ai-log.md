@@ -2850,8 +2850,21 @@
     cancelación);
   - sin inferencias ni Ollama, y sin cambios en semillas, criterios ni
     resultados experimentales. Commit y push al PR #25 autorizados por el
-    director si las comprobaciones pasaban. El nuevo Quality Gate se
-    consulta tras el análisis.
+    director si las comprobaciones pasaban. Commit `8a669da`;
+  - nuevo análisis de SonarCloud sobre `8a669da`: se cerraron 110 de las
+    117 incidencias, y Fiabilidad, Mantenibilidad, duplicación y hotspots
+    quedan en A/OK. Siguen abiertas las 7 de S8707: el análisis de taint no
+    reconoció el saneador basado en `commonpath`. Security sigue en C;
+  - ajuste: `confine_cli_path` sigue el patrón documentado por la regla
+    (`os.path.realpath` y comprobación negativa con
+    `startswith(base + os.sep)`) sobre las dos bases, sin bucle ni `try`.
+    Prueba nueva `test_sonar_path_sibling_prefix_directory_is_rejected`
+    (salvaguarda contra la traversía parcial): pasa con ambas
+    implementaciones. Al quitar `+ os.sep`, los dos casos fallan (mutación
+    verificada y revertida con hash idéntico). Pytest completo 1489/1489;
+    Ruff, `pip check` y `git diff --check`, limpios. Reviewer: «Aprobable»
+    (un hallazgo menor: si la carpeta temporal fuera la raíz de una unidad,
+    se rechazarían rutas, un fallo seguro).
 - Evidencia: Issue #24, commit `8b2807d`,
   `evals/s1/results/launcher_20261206-{174914,180236,181047,182919,200141}.{log,status}`,
   `evals/s1/results/20261206-182919-smoke/`,

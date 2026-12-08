@@ -168,3 +168,98 @@ def test_nfr3_gateway_does_not_import_the_app_when_it_exists():
         pytest.skip("the gateway does not exist yet (later task)")
     for root in roots:
         assert violations(root, GATEWAY_BANNED) == []
+
+
+# ---------------------------------------------------------------------------
+# slice 2 (task S2-T9; plan section 1): the API sees the interrogation only through the service
+# ---------------------------------------------------------------------------
+# Domain modules the API may not import, except the exception types listed for each one.
+# `app.domain.interrogation_service` (the service and its exceptions) is not restricted.
+API_RESTRICTED = {
+    "app.domain.interrogation": frozenset({"InvalidMessage"}),
+    "app.domain.reply_policy": frozenset({"ReplyFailed", "ReplyTimeout"}),
+    "app.domain.reply_validator": frozenset(),
+    "app.domain.lexicon": frozenset(),
+}
+S2_MODULES = [
+    "contracts/suspect.py",
+    "app/domain/interrogation.py",
+    "app/domain/interrogation_service.py",
+    "app/domain/reply_policy.py",
+    "app/domain/reply_validator.py",
+    "app/agents/suspect_agent.py",
+]
+
+
+def restricted_imports(source: str, package: str) -> list[str]:
+    """Names imported from `API_RESTRICTED` modules that are not on their allow list."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names if alias.name in API_RESTRICTED]
+        elif isinstance(node, ast.ImportFrom):
+            base = resolve_from(node, package)
+            if base in API_RESTRICTED:
+                allowed = API_RESTRICTED[base]
+                found += [f"{base}.{a.name}" for a in node.names if a.name not in allowed]
+            elif base == "app.domain":
+                found += [
+                    f"app.domain.{a.name}"
+                    for a in node.names
+                    if f"app.domain.{a.name}" in API_RESTRICTED
+                ]
+    return sorted(found)
+
+
+def test_s2_nfr3_restricted_import_checker_flags_everything_but_the_allowed_names():
+    source = (
+        "from app.domain.interrogation import InvalidMessage, Turn\n"
+        "from app.domain.interrogation_service import InterrogationService, SuspectNotFound\n"
+        "from app.domain.reply_policy import ReplyFailed, ReplyPolicy\n"
+        "from app.domain import reply_validator, game_service\n"
+        "import app.domain.lexicon\n"
+        "from ..domain.interrogation import SuspectContext\n"
+    )
+    assert restricted_imports(source, "app.api") == [
+        "app.domain.interrogation.SuspectContext",
+        "app.domain.interrogation.Turn",
+        "app.domain.lexicon",
+        "app.domain.reply_policy.ReplyPolicy",
+        "app.domain.reply_validator",
+    ]
+    clean = (
+        "from app.domain.interrogation import InvalidMessage\n"
+        "from app.domain.interrogation_service import InterrogationService\n"
+        "from app.domain.reply_policy import ReplyFailed, ReplyTimeout\n"
+    )
+    assert restricted_imports(clean, "app.api") == []
+
+
+@pytest.mark.parametrize("relative", S2_MODULES)
+def test_s2_nfr3_slice2_modules_exist(relative: str):
+    assert (BACKEND / relative).is_file(), relative
+
+
+def test_s2_nfr3_the_suspect_contract_does_not_import_the_app():
+    path = BACKEND / "contracts" / "suspect.py"
+    assert path.is_file()
+    source = path.read_text(encoding="utf-8")
+    assert banned_in_source(source, "contracts", CONTRACTS_BANNED) == []
+    assert banned_in_source(source, "contracts", frozenset({"gateway", "app.gateway"})) == []
+
+
+def test_s2_nfr3_api_imports_only_the_service_and_exception_types_of_the_interrogation():
+    paths = sorted((APP / "api").rglob("*.py"))
+    assert paths
+    found: list[str] = []
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        for name in restricted_imports(source, module_package(path)):
+            found.append(f"{path.relative_to(BACKEND).as_posix()} imports {name}")
+    assert found == []
+
+
+def test_s2_nfr3_api_routes_use_the_interrogation_service_and_never_the_infra():
+    routes = (APP / "api" / "routes.py").read_text(encoding="utf-8")
+    assert "app.domain.interrogation_service" in imported_modules(routes, "app.api")
+    assert violations(APP / "api", API_BANNED) == []

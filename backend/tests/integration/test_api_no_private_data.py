@@ -18,13 +18,16 @@ fixtures), so each test fails on its own while they do not exist.
 from __future__ import annotations
 
 import copy
+import functools
 import importlib
 import json
 import logging
 import re
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any, NamedTuple
 
+import _interrogation_api_helpers as iapi
 import pytest
 
 from app.domain.models import normalize_text
@@ -450,3 +453,263 @@ async def test_rf01_ac14_ac15_failure_bodies_and_logs_have_no_private_data(
     messages = "\n".join(record.getMessage() for record in caplog.records)
     assert theft_time(case) not in messages
     assert_no_keys(messages, private_keys(case), "messages")
+
+
+# ===========================================================================
+# Slice 2: interrogation routes (task S2-T9; S2-AC-15, S2-AC-35)
+#
+# Four Fake games are interrogated through the real app. Every response and error of the two
+# new routes, and the logs, are scanned for the private data of the case: method, motive,
+# theft time, seeds, secrets, alibis, authorized facts, canonical keys and the culprit key.
+# The declared alibi of the asking suspect is the only private datum that may appear (it is
+# the Fake's valid reply and the suspect is authorized to say it). The Fake also answers with
+# replies that leak data on purpose: they must end in a fixed 502 that contains none of it.
+# ===========================================================================
+INTERROGATED_GAMES = 4
+SUSPECTS = 3
+PLAYER_TAG = "PREGUNTA-ZQ"
+MISSING_ID = "00000000-0000-4000-8000-000000000000"
+S2_NEVER_PRESENT_KEYS = NEVER_PRESENT_KEYS | {
+    "context",
+    "prompt",
+    "feedback",
+    "attempts",
+    "history",
+    "rejected",
+    "rules",
+    "codes",
+    "raw",
+    "draft",
+    "num_ctx",
+    "trace",
+}
+LEAK_VARIANTS = ("solution", "others", "time-and-culprit")
+EXPECTED_S2_CODES = {
+    "INVALID_MESSAGE",
+    "INVALID_REQUEST",
+    "SUSPECT_NOT_FOUND",
+    "SUSPECT_UNAVAILABLE",
+    "REPLY_TIMEOUT",
+    "REPLY_FAILED",
+}
+
+
+class TurnExchange(NamedTuple):
+    label: str
+    game: int
+    suspect: int | None  # asked suspect; None where no suspect is authorized to speak
+    status: int
+    text: str
+    payload: Any
+
+
+class InterrogationWorld(NamedTuple):
+    references: list[Any]
+    engine_seeds: list[int]
+    narrative_seeds: list[int]
+    exchanges: list[TurnExchange]
+    sent: list[str]
+    leaks: list[str]
+
+
+@pytest.fixture
+def open_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    return functools.partial(iapi.open_api, tmp_path, monkeypatch)
+
+
+def leak_text(case: Any, index: int, variant: str) -> str:
+    """A reply a compromised model could give: solution, other suspects' data, theft time."""
+    solution = case.solution
+    others = [s for position, s in enumerate(case.suspects) if position != index]
+    culprit = next(s for s in case.suspects if s.public.key == solution.culprit_key)
+    if variant == "solution":
+        return f"{solution.method_text} {solution.motive_text}"
+    if variant == "others":
+        return f"{others[0].private.secret} {others[1].private.declared_alibi.base_text}"
+    return f"El robo ocurrió a las {theft_time(case)}. {culprit.public.name} lo hizo."
+
+
+async def play_interrogation(env: Any) -> tuple[list[TurnExchange], list[str], list[str]]:
+    """Interrogate `INTERROGATED_GAMES` games through every success and error path."""
+    ports = importlib.import_module("app.domain.ports")
+    exchanges: list[TurnExchange] = []
+    sent: list[str] = []
+    leaks: list[str] = []
+    games: list[Any] = []
+
+    def record(label: str, g: int, s: int | None, response: Any, status: int) -> None:
+        assert response.status_code == status, (label, response.status_code, response.text)
+        exchanges.append(
+            TurnExchange(label, g, s, response.status_code, response.text, response.json())
+        )
+
+    for g in range(INTERROGATED_GAMES):
+        game = await iapi.make_game(env)
+        games.append(game)
+        for s in range(SUSPECTS):
+            record("conv_empty", g, s, await iapi.get_conversation(env, game, s), 200)
+            for n in range(2):
+                message = f"{PLAYER_TAG}-{g}-{s}-{n} ¿qué puedes contarme?"
+                sent.append(message)
+                record("turn", g, s, await iapi.post_message(env, game, s, message), 201)
+            record("conv_full", g, s, await iapi.get_conversation(env, game, s), 200)
+
+        path = iapi.messages_path(game.id, game.suspect_ids[0])
+        headers = {"content-type": "application/json"}
+        body = f"{{broken {MARKER}".encode()
+        broken = await env.client.post(path, content=body, headers=headers)
+        bad_uuid = await env.client.get(iapi.conversation_path(f"{MARKER}-x", MISSING_ID))
+        no_suspect = await env.client.get(iapi.conversation_path(game.id, MISSING_ID))
+        no_game = await env.client.post(
+            iapi.messages_path(MISSING_ID, MISSING_ID), json={"message": "hola"}
+        )
+        record("error", g, None, await iapi.post_message(env, game, 0, ""), 422)
+        record("error", g, None, broken, 422)
+        record("error", g, None, bad_uuid, 422)
+        record("error", g, None, no_suspect, 404)
+        record("error", g, None, no_game, 404)
+        if g > 0:
+            foreign = iapi.conversation_path(game.id, games[g - 1].suspect_ids[0])
+            record("error", g, None, await env.client.get(foreign), 404)
+
+        env.fake.push_reply(ports.AiUnavailable(MARKER))
+        record("error", g, None, await iapi.post_message(env, game, 1, "hola"), 503)
+        for _ in range(3):
+            env.fake.push_reply(ports.AiTimeout())
+        record("error", g, None, await iapi.post_message(env, game, 1, "hola"), 504)
+        for position, variant in enumerate(LEAK_VARIANTS):
+            index = position % SUSPECTS
+            text = leak_text(game.case, index, variant)
+            leaks.append(text)
+            for _ in range(3):
+                env.fake.push_reply(iapi.reply_json(text))
+            record("leak", g, None, await iapi.post_message(env, game, index, "hola"), 502)
+    return exchanges, sent, leaks
+
+
+async def play_s2(open_api: Any) -> InterrogationWorld:
+    async with open_api(games=INTERROGATED_GAMES) as env:
+        exchanges, sent, leaks = await play_interrogation(env)
+        engine_seeds, narrative_seeds = env.engine_seeds, env.narrative_seeds
+    references = [iapi.reference_case(seed) for seed in engine_seeds]
+    return InterrogationWorld(references, engine_seeds, narrative_seeds, exchanges, sent, leaks)
+
+
+def payload_strings(node: Any) -> list[str]:
+    if isinstance(node, dict):
+        return [text for value in node.values() for text in payload_strings(value)]
+    if isinstance(node, list):
+        return [text for value in node for text in payload_strings(value)]
+    return [node] if isinstance(node, str) else []
+
+
+def scrub(payload: Any, allowed: str) -> str:
+    """Normalized strings of `payload`, without the alibi the suspect may say."""
+    cleaned = []
+    for text in payload_strings(payload):
+        normalized = normalize_text(text)
+        cleaned.append(normalized.replace(normalize_text(allowed), "") if allowed else normalized)
+    return "\n".join(cleaned)
+
+
+def foreign_facts(case: Any, own: Any | None) -> list[str]:
+    """Authorized facts of the other suspects (all of them where nobody speaks)."""
+    mine = set(own.private.authorized_facts) if own is not None else set()
+    return [
+        fact
+        for suspect in case.suspects
+        for fact in suspect.private.authorized_facts
+        if fact not in mine
+    ]
+
+
+@pytest.mark.anyio
+async def test_s2_ac15_the_interrogation_exercise_covers_every_path(open_api: Any):
+    world = await play_s2(open_api)
+    labels = [ex.label for ex in world.exchanges]
+    assert labels.count("turn") == INTERROGATED_GAMES * SUSPECTS * 2
+    assert labels.count("conv_empty") == labels.count("conv_full") == INTERROGATED_GAMES * 3
+    assert labels.count("leak") == INTERROGATED_GAMES * len(LEAK_VARIANTS)
+    codes = {ex.payload["error"]["code"] for ex in world.exchanges if ex.status >= 400}
+    assert EXPECTED_S2_CODES <= codes
+
+
+@pytest.mark.anyio
+async def test_s2_ac15_no_new_response_has_a_private_key(open_api: Any):
+    world = await play_s2(open_api)
+    for ex in world.exchanges:
+        leaked = S2_NEVER_PRESENT_KEYS.intersection(json_keys(ex.payload))
+        assert not leaked, f"{ex.label} (game {ex.game}): private keys {sorted(leaked)}"
+
+
+@pytest.mark.anyio
+async def test_s2_ac15_no_new_response_has_a_private_value_or_canonical_key(open_api: Any):
+    world = await play_s2(open_api)
+    values = all_private_values(world) + [MARKER]
+    keys = [key for case in world.references for key in private_keys(case)]
+    for ex in world.exchanges:
+        case = world.references[ex.game]
+        own = case.suspects[ex.suspect] if ex.suspect is not None else None
+        allowed = own.private.declared_alibi.base_text if own is not None else ""
+        haystack = scrub(ex.payload, allowed)
+        where = f"{ex.label} (game {ex.game}, suspect {ex.suspect})"
+        forbidden = values + foreign_facts(case, own)
+        found = [value for value in forbidden if normalize_text(value) in haystack]
+        assert not found, f"{where}: private values found: {found}"
+        assert_no_keys(haystack, keys, where)
+        assert theft_time(case) not in haystack, where
+
+
+@pytest.mark.anyio
+async def test_s2_ac15_replies_that_leak_end_in_a_fixed_502_that_contains_none_of_it(
+    open_api: Any,
+):
+    world = await play_s2(open_api)
+    leaking = [ex for ex in world.exchanges if ex.label == "leak"]
+    assert len(leaking) == INTERROGATED_GAMES * len(LEAK_VARIANTS)
+    for ex in leaking:
+        assert ex.status == 502
+        assert ex.payload == iapi.error_body(iapi.MSG_REPLY_FAILED)
+        assert ex.text.count("{") == 2  # {"error": {"code", "message"}} and nothing more
+    for text in world.leaks:
+        for ex in leaking:
+            assert normalize_text(text) not in normalize_text(ex.text)
+
+
+@pytest.mark.anyio
+async def test_s2_ac15_every_new_error_is_one_of_the_fixed_messages(open_api: Any):
+    world = await play_s2(open_api)
+    for ex in world.exchanges:
+        if ex.status < 400:
+            continue
+        where = f"{ex.label} (game {ex.game})"
+        assert set(ex.payload) == {"error"}, where
+        assert set(ex.payload["error"]) == {"code", "message"}, where
+        found = (ex.status, ex.payload["error"]["code"], ex.payload["error"]["message"])
+        assert found in iapi.NEW_ROUTE_ERRORS, f"{where}: {found}"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("log_level", [logging.INFO, logging.DEBUG], ids=["info", "debug"])
+async def test_s2_ac35_logs_of_the_interrogation_have_no_private_or_conversation_data(
+    log_level: int, caplog: pytest.LogCaptureFixture, open_api: Any
+):
+    caplog.set_level(log_level)
+    world = await play_s2(open_api)
+    forbidden = all_private_values(world) + world.sent + world.leaks + [MARKER]
+    keys = [key for case in world.references for key in private_keys(case)]
+    # The httpx logger belongs to the test CLIENT (it logs the URL the test itself
+    # sends), not to the server. Every other logger is still checked, including
+    # the formatted exception text of each record.
+    server_records = [
+        record
+        for record in caplog.records
+        if record.name != "httpx" and not record.name.startswith("httpx.")
+    ]
+    server_text = "\n".join(caplog.handler.format(record) for record in server_records)
+    messages = "\n".join(record.getMessage() for record in server_records)
+    assert_absent(server_text, forbidden, "caplog.text (server loggers)")
+    assert_absent(messages, forbidden, "messages")
+    assert_no_keys(messages, keys, "messages")
+    for case in world.references:
+        assert theft_time(case) not in messages

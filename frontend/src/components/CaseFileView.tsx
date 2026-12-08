@@ -1,5 +1,6 @@
 import type { CaseFile, Evidence } from "../api";
 import EvidenceList from "./EvidenceList";
+import InterrogationPanel from "./InterrogationPanel";
 import LocationsPanel from "./LocationsPanel";
 
 interface Props {
@@ -62,6 +63,11 @@ export default function CaseFileView({
           ))}
         </ul>
       </section>
+
+      <InterrogationPanel
+        gameId={caseFile.game_id}
+        suspects={caseFile.suspects}
+      />
 
       <section>
         <h3>Lugares</h3>

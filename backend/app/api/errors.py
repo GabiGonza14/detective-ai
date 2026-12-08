@@ -12,6 +12,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.domain.game_service import GameNotFound, GenerationInProgress, LocationNotFound
 from app.domain.generation_policy import FailureKind, GenerationFailed, GenerationTimeout
+from app.domain.interrogation import InvalidMessage
+from app.domain.interrogation_service import (
+    InferenceInProgress,
+    ReplyFailed,
+    ReplyTimeout,
+    SuspectNotFound,
+    SuspectUnavailable,
+    TurnLimitReached,
+)
 from app.domain.ports import AiUnavailable
 
 HTTP_NOT_FOUND = 404
@@ -33,6 +42,22 @@ _TIMEOUT = ("GENERATION_TIMEOUT", "La generación tardó demasiado.")
 _FAILED = ("GENERATION_FAILED", "No se pudo generar el caso. Inténtalo de nuevo.")
 _NO_GAME = ("GAME_NOT_FOUND", "No se encontró la investigación.")
 _NO_LOCATION = ("LOCATION_NOT_FOUND", "No se encontró el lugar.")
+_INVALID_MESSAGE = (
+    "INVALID_MESSAGE",
+    "Escribe un mensaje de 1 a 500 caracteres, sin caracteres especiales de control.",
+)
+_NO_SUSPECT = ("SUSPECT_NOT_FOUND", "No se encontró la investigación o el sospechoso.")
+_TURN_LIMIT = (
+    "TURN_LIMIT_REACHED",
+    "Has alcanzado el máximo de 20 preguntas a este sospechoso. Su conversación sigue disponible.",
+)
+_INFERENCE = ("INFERENCE_IN_PROGRESS", "Hay una operación en curso. Espera a que termine.")
+_SUSPECT_UNAVAILABLE = (
+    "SUSPECT_UNAVAILABLE",
+    "El sospechoso no está disponible ahora. Inténtalo de nuevo.",
+)
+_REPLY_TIMEOUT = ("REPLY_TIMEOUT", "La respuesta tardó demasiado.")
+_REPLY_FAILED = ("REPLY_FAILED", "El sospechoso no pudo responder. Inténtalo de nuevo.")
 INTERNAL_ERROR = ("INTERNAL_ERROR", "Se produjo un error interno. Inténtalo de nuevo.")
 
 _LOGGER = logging.getLogger(__name__)
@@ -91,6 +116,34 @@ def _no_location(_request: Request, _exc: Exception) -> JSONResponse:
     return error_response(HTTP_NOT_FOUND, _NO_LOCATION)
 
 
+def _invalid_message(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNPROCESSABLE, _INVALID_MESSAGE)
+
+
+def _no_suspect(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_NOT_FOUND, _NO_SUSPECT)
+
+
+def _turn_limit(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _TURN_LIMIT)
+
+
+def _inference(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _INFERENCE)
+
+
+def _suspect_unavailable(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNAVAILABLE, _SUSPECT_UNAVAILABLE)
+
+
+def _reply_timeout(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_TIMEOUT, _REPLY_TIMEOUT)
+
+
+def _reply_failed(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_BAD_GATEWAY, _REPLY_FAILED)
+
+
 def _http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     unknown = exc.status_code in (HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED)
@@ -123,4 +176,11 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(GenerationFailed, _failed)
     app.add_exception_handler(GameNotFound, _no_game)
     app.add_exception_handler(LocationNotFound, _no_location)
+    app.add_exception_handler(InvalidMessage, _invalid_message)
+    app.add_exception_handler(SuspectNotFound, _no_suspect)
+    app.add_exception_handler(TurnLimitReached, _turn_limit)
+    app.add_exception_handler(InferenceInProgress, _inference)
+    app.add_exception_handler(SuspectUnavailable, _suspect_unavailable)
+    app.add_exception_handler(ReplyTimeout, _reply_timeout)
+    app.add_exception_handler(ReplyFailed, _reply_failed)
     app.add_exception_handler(StarletteHTTPException, _http_error)

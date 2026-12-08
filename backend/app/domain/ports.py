@@ -9,8 +9,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.domain.interrogation import InterrogationDossier, SuspectContext, Turn
 from app.domain.models import ApprovedCase, CanonicalCase, Level
 from contracts.narrative import NarrativeDraft, NarrativeRequest
+from contracts.suspect import SuspectReplyDraft, SuspectReplyRequest
 
 
 class AiError(Exception):
@@ -52,6 +54,10 @@ class AiProvider(Protocol):
         self, request: NarrativeRequest, *, timeout_s: float, attempt: int, seed: int
     ) -> NarrativeResult: ...
 
+    async def suspect_reply(
+        self, request: SuspectReplyRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult: ...
+
 
 class FactsEngine(Protocol):
     """Port to the deterministic facts engine (seed -> canonical case)."""
@@ -73,6 +79,28 @@ class CaseRepository(Protocol):
     def list_discovered_evidence(self, game_id: str) -> list[dict[str, Any]]: ...
 
 
+class TurnConflict(Exception):
+    """The (game, suspect, turn index) slot of an interrogation turn is already taken."""
+
+
+class InterrogationRepository(Protocol):
+    """Synchronous persistence port of the interrogation; called from a worker thread."""
+
+    def load_interrogation_dossier(self, game_id: str) -> InterrogationDossier | None: ...
+
+    def list_turns(self, game_id: str, suspect_id: str) -> tuple[Turn, ...]: ...
+
+    def append_turn(
+        self,
+        game_id: str,
+        suspect_id: str,
+        expected_index: int,
+        player_message: str,
+        suspect_reply: str,
+        created_at: str,
+    ) -> None: ...
+
+
 class NarrativeWriter(Protocol):
     """Port to the case writer agent: one attempt that returns a parsed draft."""
 
@@ -85,3 +113,19 @@ class NarrativeWriter(Protocol):
         timeout_s: float,
         feedback: Sequence[str] = (),
     ) -> NarrativeDraft: ...
+
+
+class SuspectResponder(Protocol):
+    """Port to the suspect agent: one attempt that returns a parsed (unvalidated) reply."""
+
+    async def reply(
+        self,
+        context: SuspectContext,
+        history: Sequence[Turn],
+        message: str,
+        *,
+        attempt: int,
+        timeout_s: float,
+        seed: int,
+        feedback: Sequence[str] = (),
+    ) -> SuspectReplyDraft: ...

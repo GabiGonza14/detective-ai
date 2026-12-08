@@ -1,4 +1,5 @@
 export const REQUEST_TIMEOUT_MS = 320_000;
+export const TURN_TIMEOUT_MS = 75_000;
 
 export const GENERIC_ERROR_MESSAGE =
   "No se pudo completar la operación. Inténtalo de nuevo.";
@@ -58,6 +59,23 @@ export interface Inspection {
   evidence: Evidence[];
 }
 
+export interface ConversationTurn {
+  index: number;
+  player_message: string;
+  suspect_reply: string;
+}
+
+export interface Conversation {
+  suspect_id: string;
+  turns: ConversationTurn[];
+  turn_limit: number;
+  turns_remaining: number;
+}
+
+export interface SentTurn extends ConversationTurn {
+  turns_remaining: number;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -89,11 +107,15 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError("UNKNOWN_ERROR", GENERIC_ERROR_MESSAGE, response.status);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
   try {
     let response: Response;
     try {
@@ -140,6 +162,33 @@ export function inspectLocation(
   return request<Inspection>(
     `/api/games/${encodeURIComponent(gameId)}/locations/${encodeURIComponent(locationId)}/inspection`,
     { method: "POST" },
+  );
+}
+
+function suspectPath(gameId: string, suspectId: string): string {
+  return `/api/games/${encodeURIComponent(gameId)}/suspects/${encodeURIComponent(suspectId)}`;
+}
+
+export function getConversation(
+  gameId: string,
+  suspectId: string,
+): Promise<Conversation> {
+  return request<Conversation>(`${suspectPath(gameId, suspectId)}/conversation`);
+}
+
+export function sendMessage(
+  gameId: string,
+  suspectId: string,
+  message: string,
+): Promise<SentTurn> {
+  return request<SentTurn>(
+    `${suspectPath(gameId, suspectId)}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    },
+    TURN_TIMEOUT_MS,
   );
 }
 

@@ -747,9 +747,10 @@ async def test_s2_ac33_the_hard_limit_cuts_a_responder_that_never_answers(
 ):
     responder = NeverAnswersResponder()
     service = make_service(responder=responder, hard_limit_s=SMALL_HARD_LIMIT_S)
+    turn = service.send_message(game.id, game.first.id, NEUTRAL)
     started = time.perf_counter()
     with pytest.raises(service_mod.ReplyTimeout):
-        await asyncio.wait_for(service.send_message(game.id, game.first.id, NEUTRAL), timeout=5)
+        await asyncio.wait_for(turn, timeout=5)
     assert time.perf_counter() - started < 2
     assert responder.calls == 1  # the cut ends the turn: no retry
     assert repo.appended == []
@@ -1039,11 +1040,10 @@ async def test_s2_ac34_a_busy_gate_rejects_the_turn_at_once_and_stays_held(
     gate: GenerationGate, db_path: Path, game: Game,
 ):
     async with gate.hold():
+        turn = service.send_message(game.id, game.first.id, NEUTRAL)
         started = time.perf_counter()
         with pytest.raises(service_mod.InferenceInProgress):
-            await asyncio.wait_for(
-                service.send_message(game.id, game.first.id, NEUTRAL), timeout=5
-            )
+            await asyncio.wait_for(turn, timeout=5)
         assert time.perf_counter() - started < 1
         assert gate.locked() is True
     assert fake.reply_calls == []
@@ -1062,11 +1062,10 @@ async def test_s2_ac34_two_turns_at_once_second_is_rejected_without_a_queue(
     await asyncio.wait_for(blocking.entered.wait(), timeout=2)
     assert gate.locked() is True
     for suspect in (game.first, game.second):  # same suspect and another one
+        rejected = service.send_message(game.id, suspect.id, NEUTRAL)
         started = time.perf_counter()
         with pytest.raises(service_mod.InferenceInProgress):
-            await asyncio.wait_for(
-                service.send_message(game.id, suspect.id, NEUTRAL), timeout=5
-            )
+            await asyncio.wait_for(rejected, timeout=5)
         assert time.perf_counter() - started < 1
     blocking.release.set()
     turn, _ = await asyncio.wait_for(first, timeout=5)
@@ -1087,9 +1086,10 @@ async def test_s2_ac34_a_generation_during_a_slow_turn_is_rejected_at_once_by_th
     games = make_games(narration)
     turn_task = asyncio.create_task(service.send_message(game.id, game.first.id, NEUTRAL))
     await asyncio.wait_for(blocking.entered.wait(), timeout=2)
+    generation = games.create_game(Level.EASY)
     started = time.perf_counter()
     with pytest.raises(GenerationInProgress):
-        await asyncio.wait_for(games.create_game(Level.EASY), timeout=5)
+        await asyncio.wait_for(generation, timeout=5)
     assert time.perf_counter() - started < 1
     assert narration.calls == []
     assert count_rows(db_path, "games") == 1
@@ -1111,9 +1111,10 @@ async def test_s2_ac34_a_turn_during_a_generation_is_rejected_at_once_but_reads_
     generation = asyncio.create_task(games.create_game(Level.EASY))
     await asyncio.wait_for(narrator.entered.wait(), timeout=2)
     assert gate.locked() is True
+    rejected = service.send_message(game.id, game.first.id, NEUTRAL)
     started = time.perf_counter()
     with pytest.raises(service_mod.InferenceInProgress):
-        await asyncio.wait_for(service.send_message(game.id, game.first.id, NEUTRAL), timeout=5)
+        await asyncio.wait_for(rejected, timeout=5)
     assert time.perf_counter() - started < 1
     assert fake.reply_calls == []
     assert count_turns(db_path) == 0

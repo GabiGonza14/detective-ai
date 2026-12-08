@@ -369,8 +369,9 @@ async def test_s2_ac19_three_invalid_replies_end_in_reply_failed_without_a_fourt
 ):
     for _ in range(4):
         fake.push_reply(raw(UUID_TEXT))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 3
 
 
@@ -380,8 +381,9 @@ async def test_s2_ac19_attempts_are_numbered_and_seeded_from_the_turn_seed(
 ):
     for _ in range(3):
         fake.push_reply(raw(UUID_TEXT))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert [c.attempt for c in fake.reply_calls] == [0, 1, 2]
     assert [c.seed for c in fake.reply_calls] == [TURN_SEED + n for n in range(3)]
 
@@ -530,8 +532,9 @@ async def test_s2_ac17_three_schema_failures_end_in_reply_failed(
 ):
     for _ in range(4):
         fake.push_reply(BROKEN_JSON)
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 3
 
 
@@ -562,8 +565,9 @@ async def test_s2_ac14_a_model_that_obeys_an_injection_is_rejected_and_ends_in_f
     leak = _leaks(leak_scene)[kind]
     for _ in range(3):
         fake.push_reply(raw(leak))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed) as err:
-        await run(make_policy(fake), message=INJECTION, under=leak_scene)
+        await run(policy, message=INJECTION, under=leak_scene)
     assert len(fake.reply_calls) == 3
     assert leak not in str(err.value)
 
@@ -609,8 +613,9 @@ async def test_s2_ac33_timeout_exhausts_the_budget_and_ends_in_reply_timeout_wit
 ):
     fake.push_reply(raw(scene.valid_text), delay_s=500.0)
     fake.push_reply(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyTimeout):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 1  # 53 s used: no room (< MIN_ATTEMPT_S) for a retry
     assert clock.elapsed <= DEADLINE_S
 
@@ -635,8 +640,9 @@ async def test_s2_ac19_the_budget_is_shared_so_each_attempt_timeout_shrinks(
     fake.push_reply(raw(UUID_TEXT), delay_s=20.0)
     fake.push_reply(raw(UUID_TEXT), delay_s=15.0)
     fake.push_reply(raw(UUID_TEXT), delay_s=100.0)  # hits its timeout
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyTimeout):
-        await run(make_policy(fake))
+        await run(policy)
     timeouts = [c.timeout_s for c in fake.reply_calls]
     assert timeouts == [53.0, 33.0, 18.0]
     assert timeouts[0] > timeouts[1] > timeouts[2]
@@ -689,8 +695,9 @@ async def test_s2_ac19_no_retry_when_less_than_the_minimum_attempt_time_remains(
     # 44 s elapsed: only 9 s would be left for the attempt (< MIN_ATTEMPT_S).
     fake.push_reply(raw(UUID_TEXT), delay_s=44.0)
     fake.push_reply(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 1
 
 
@@ -702,8 +709,9 @@ async def test_s2_ac19_no_third_attempt_without_enough_time(
     fake.push_reply(raw(UUID_TEXT), delay_s=20.0)
     fake.push_reply(raw(UUID_TEXT), delay_s=24.0)  # 44 s elapsed in total
     fake.push_reply(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 2
 
 
@@ -713,8 +721,9 @@ async def test_s2_ac33_a_result_after_the_hard_limit_is_discarded(
     policy_mod: Any, scene: Scene,
 ):
     late = LateProvider(clock, raw(scene.valid_text), delay_s=56.0)
+    policy = make_policy(late)
     with pytest.raises(policy_mod.ReplyTimeout):
-        await run(make_policy(late))
+        await run(policy)
     assert late.calls == 1
 
 
@@ -736,8 +745,9 @@ async def test_s2_ac32_ai_unavailable_is_not_retried(
 ):
     fake.push_reply(AiUnavailable())
     fake.push_reply(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(AiUnavailable):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 1
 
 
@@ -748,8 +758,9 @@ async def test_s2_ac32_ai_unavailable_after_an_invalid_reply_stops_without_a_thi
     fake.push_reply(raw(UUID_TEXT))
     fake.push_reply(AiUnavailable())
     fake.push_reply(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(AiUnavailable):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 2
 
 
@@ -758,8 +769,9 @@ async def test_s2_ac32_ai_unavailable_is_not_reported_as_an_invalid_reply(
     fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any], policy_mod: Any
 ):
     fake.push_reply(AiUnavailable())
+    policy = make_policy(fake)
     with pytest.raises(AiUnavailable) as err:
-        await run(make_policy(fake))
+        await run(policy)
     assert not isinstance(err.value, (policy_mod.ReplyFailed, policy_mod.ReplyTimeout))
 
 
@@ -794,8 +806,9 @@ async def test_s2_ac19_provider_errors_in_every_attempt_end_in_reply_failed(
 ):
     for _ in range(4):
         fake.push_reply(AiProviderError(EXC_SENTINEL))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed) as err:
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 3
     assert EXC_SENTINEL not in str(err.value)
 
@@ -807,8 +820,9 @@ async def test_s2_ac33_the_last_failure_decides_reply_timeout(
     fake.push_reply(raw(UUID_TEXT), delay_s=5.0)
     fake.push_reply(raw(BLANK), delay_s=5.0)
     fake.push_reply(AiTimeout(), delay_s=5.0)
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyTimeout):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 3
 
 
@@ -819,8 +833,9 @@ async def test_s2_ac19_the_last_failure_decides_reply_failed_after_timeouts(
     fake.push_reply(AiTimeout(), delay_s=5.0)
     fake.push_reply(AiTimeout(), delay_s=5.0)
     fake.push_reply(raw(UUID_TEXT), delay_s=5.0)
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 3
 
 
@@ -831,8 +846,9 @@ async def test_s2_ac19_exception_messages_never_carry_the_player_message_or_the_
     message = f"{NEUTRAL} {MSG_SENTINEL}"
     for _ in range(3):
         fake.push_reply(raw(UUID_TEXT))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed) as err:
-        await run(make_policy(fake), message=message)
+        await run(policy, message=message)
     shown = f"{err.value!s} {err.value!r}"
     for forbidden in (MSG_SENTINEL, REPLY_SENTINEL, RANDOM_UUID, str(TURN_SEED)):
         assert forbidden not in shown
@@ -936,8 +952,9 @@ async def test_s2_ac35_logs_carry_the_attempt_the_codes_and_the_duration(
     caplog.set_level(logging.DEBUG)
     for _ in range(3):
         fake.push_reply(raw(UUID_TEXT), delay_s=4.0)
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert re.search(r"S-[1-9]", caplog.text)
     assert re.search(r"attempt\W*\d", caplog.text, re.IGNORECASE)
     assert re.search(r"\d+(?:\.\d+)?s\b", caplog.text)
@@ -991,8 +1008,9 @@ async def test_s2_ac5_review_801_chars_after_trimming_is_still_rejected_by_s1(
     text = _long_valid_text(scene, validator_mod) + "."
     for _ in range(3):
         fake.push_reply(raw(f" {text}\n"))
+    policy = make_policy(fake)
     with pytest.raises(policy_mod.ReplyFailed):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.reply_calls) == 3
 
 

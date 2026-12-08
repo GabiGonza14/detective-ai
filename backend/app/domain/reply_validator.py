@@ -142,7 +142,7 @@ class _Checks:
 
     def _has_bad_hours(self, norm: str) -> bool:
         mentioned = lexicon.clock_mentions(norm)
-        return lexicon.has_bare_hour(norm) or not mentioned <= self.allowed_hours
+        return lexicon.has_bare_hour(norm) or not mentioned.issubset(self.allowed_hours)
 
     def _changes_alibi(self, text: str) -> bool:
         for sentence in _SENTENCE_RE.split(text):

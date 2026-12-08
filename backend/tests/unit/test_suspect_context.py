@@ -373,7 +373,8 @@ def test_rf04_ac13_innocent_contexts_have_whereabouts_matching_their_alibi(domai
         suspect = next(s for s in case.suspects if s.public.key == key)
         alibi = suspect.private.declared_alibi
         stays = context.me.whereabouts
-        assert stays is not None and len(stays) == len(suspect.private.whereabouts), seed
+        assert stays is not None, seed
+        assert len(stays) == len(suspect.private.whereabouts), seed
         assert (stays[0].place, stays[0].start, stays[0].end) == (
             context.me.declared_alibi.place,
             context.me.declared_alibi.start,
@@ -586,8 +587,9 @@ BIDI_POSITIONS = {
 def test_rf04_ac30_bidirectional_controls_are_rejected_in_any_position(
     domain: Any, char: str, position: str
 ):
+    message = BIDI_POSITIONS[position].format(c=char)
     with pytest.raises(domain.InvalidMessage):
-        domain.validate_player_message(BIDI_POSITIONS[position].format(c=char))
+        domain.validate_player_message(message)
 
 
 @pytest.mark.parametrize("char", BIDI_CONTROLS)

@@ -3099,6 +3099,34 @@
     patrón «Trojan Source»; escaneo de `app`, `contracts`, `tests` y
     `frontend` sin restos) y se precisó la redacción del riesgo de
     `TurnConflict`.
+- SonarCloud del PR #29 (primer análisis, 08/12/2026): Quality Gate
+  **ERROR** por Security E. Había 41 incidencias abiertas, de las cuales 1
+  era bloqueante: `pythonsecurity:S3649`, «SQL Injection via file
+  content». `_run_script` pasaba a `executescript` el contenido leído de los
+  `.sql` del paquete; no había vía de explotación real, pero el gate no se
+  puede eludir. El resto de condiciones: Reliability A, Maintainability A,
+  duplicación 0,5 % y hotspots 0. El director autorizó corregir todas las
+  incidencias:
+  - S3649 con TDD (5 pruebas en rojo, después en verde): el SQL de las
+    migraciones pasa a las constantes `SCHEMA_V1_SQL` y `SCHEMA_V2_SQL`
+    (`app/infra/schema_sql.py`). El repositorio ya no lee archivos en tiempo
+    de ejecución. `schema.sql` y `schema_v2.sql` se conservan como
+    referencia versionada, y una prueba exige la igualdad byte a byte (con
+    saltos de línea normalizados), además de una comprobación AST de que el
+    repositorio no lee archivos. La migración y su atomicidad no cambian;
+  - S6819 (×3): `<p role="status">` → `<output>`, cuyo rol implícito es
+    `status`;
+  - S1940: `not a <= b` → `not a.issubset(b)`. Se evitó `>`, que en
+    conjuntos significa superconjunto estricto y cambiaría el
+    comportamiento;
+  - S5778 (×36) y S9073 (×1) en pruebas: una sola invocación dentro de cada
+    `pytest.raises` y la aserción compuesta separada, con las mismas
+    comprobaciones (589/589 en verde antes del cambio de producción);
+  - revisión focalizada del reviewer: aprobado. Su nit de formato
+    (`timeouts =[`) quedó corregido;
+  - regresión: backend 2212 passed, 0 failed (262 s); `ruff` sin
+    hallazgos; Vitest 100/100; `tsc` y build OK; Playwright 16/16. El nuevo
+    Quality Gate se consulta tras el push.
 - Pendientes (no bloqueantes):
   - serializar el request sin campos nulos (`whereabouts` del culpable) y
     comprobarlo en el cuerpo enviado al gateway: S2-T13;

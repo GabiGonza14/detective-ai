@@ -103,6 +103,11 @@ ol {
   color: var(--ink-soft);
 }
 
+output.muted {
+  display: block;
+  margin: 0 0 0.6rem;
+}
+
 .badge {
   display: inline-block;
   border: 1px solid var(--sepia);

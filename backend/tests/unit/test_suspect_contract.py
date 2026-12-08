@@ -237,8 +237,9 @@ EXTRA_PATHS = [
 
 @pytest.mark.parametrize("path", EXTRA_PATHS)
 def test_rf04_ac12_extra_keys_are_rejected_at_every_level(contract: Any, path: tuple[Any, ...]):
+    payload = with_extra(valid_request(), path)
     with pytest.raises(ValidationError):
-        contract.SuspectReplyRequest.model_validate(with_extra(valid_request(), path))
+        contract.SuspectReplyRequest.model_validate(payload)
 
 
 @pytest.mark.parametrize(
@@ -280,8 +281,9 @@ REQUIRED_PATHS = [
 
 @pytest.mark.parametrize("path", REQUIRED_PATHS)
 def test_rf04_ac12_required_fields_are_enforced(contract: Any, path: tuple[Any, ...]):
+    payload = without(valid_request(), path)
     with pytest.raises(ValidationError):
-        contract.SuspectReplyRequest.model_validate(without(valid_request(), path))
+        contract.SuspectReplyRequest.model_validate(payload)
 
 
 @pytest.mark.parametrize(
@@ -299,8 +301,9 @@ def test_rf04_ac12_required_fields_are_enforced(contract: Any, path: tuple[Any, 
     ],
 )
 def test_rf04_ac12_wrong_types_are_rejected(contract: Any, path: tuple[Any, ...], value: Any):
+    payload = with_value(valid_request(), path, value)
     with pytest.raises(ValidationError):
-        contract.SuspectReplyRequest.model_validate(with_value(valid_request(), path, value))
+        contract.SuspectReplyRequest.model_validate(payload)
 
 
 # ---------------------------------------------------------------------------
@@ -315,10 +318,12 @@ def test_rf04_ac12_history_allows_up_to_six_turns(contract: Any):
     for count in (0, 1, 5, 6):
         request = model.model_validate({**valid_request(), "history": history_of(count)})
         assert len(request.history) == count
+    seven_turns = {**valid_request(), "history": history_of(7)}
+    twenty_turns = {**valid_request(), "history": history_of(20)}
     with pytest.raises(ValidationError):
-        model.model_validate({**valid_request(), "history": history_of(7)})
+        model.model_validate(seven_turns)
     with pytest.raises(ValidationError):
-        model.model_validate({**valid_request(), "history": history_of(20)})
+        model.model_validate(twenty_turns)
 
 
 def test_rf04_ac12_others_allows_at_most_two_suspects(contract: Any):
@@ -348,8 +353,9 @@ def test_rf04_ac12_history_turn_lengths_are_500_and_800(contract: Any):
     with pytest.raises(ValidationError):
         turn(player="a", suspect="b" * 801)
     too_long = {"player": "a" * 501, "suspect": "ok"}
+    payload = {**valid_request(), "history": [too_long]}
     with pytest.raises(ValidationError):
-        contract.SuspectReplyRequest.model_validate({**valid_request(), "history": [too_long]})
+        contract.SuspectReplyRequest.model_validate(payload)
 
 
 def test_rf04_ac12_feedback_allows_at_most_four_entries(contract: Any):

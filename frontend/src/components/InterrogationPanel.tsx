@@ -168,9 +168,7 @@ export default function InterrogationPanel({
       {selected !== null && (
         <div className="interrogation-conversation">
           {isLoading && (
-            <p role="status" className="muted">
-              Cargando la conversación…
-            </p>
+            <output className="muted">Cargando la conversación…</output>
           )}
 
           {history !== undefined && (
@@ -236,15 +234,13 @@ export default function InterrogationPanel({
           )}
 
           {isSending && (
-            <p role="status" className="muted">
-              Esperando la respuesta…
-            </p>
+            <output className="muted">Esperando la respuesta…</output>
           )}
 
           {otherBusy !== undefined && (
-            <p role="status" className="muted">
+            <output className="muted">
               {`Hay un interrogatorio en curso con ${otherBusy.name}. Espera su respuesta para enviar otra pregunta.`}
-            </p>
+            </output>
           )}
 
           {error !== null && (

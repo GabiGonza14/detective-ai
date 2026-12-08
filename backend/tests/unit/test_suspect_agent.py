@@ -342,25 +342,28 @@ async def test_s2_ac3_parses_a_valid_reply_into_a_draft() -> None:
 async def test_s2_ac3_schema_violation_raises_validation_error(content: str) -> None:
     provider = FakeAiProvider()
     provider.push_reply(content)
+    context = _context(SEEDS[0], _suspect_keys(SEEDS[0])[0])
 
     with pytest.raises(ValidationError):
-        await _reply(provider, _context(SEEDS[0], _suspect_keys(SEEDS[0])[0]))
+        await _reply(provider, context)
 
 
 @pytest.mark.anyio
 async def test_s2_ac3_provider_errors_propagate_untouched() -> None:
     provider = FakeAiProvider()
     provider.push_reply(AiUnavailable())
+    context = _context(SEEDS[0], _suspect_keys(SEEDS[0])[0])
     with pytest.raises(AiUnavailable):
-        await _reply(provider, _context(SEEDS[0], _suspect_keys(SEEDS[0])[0]))
+        await _reply(provider, context)
 
 
 @pytest.mark.anyio
 async def test_s2_ac3_slow_reply_times_out_without_waiting() -> None:
     provider = FakeAiProvider()
     provider.push_reply(json.dumps({"reply": "tarde"}), delay_s=60.0)
+    context = _context(SEEDS[0], _suspect_keys(SEEDS[0])[0])
     with pytest.raises(AiTimeout):
-        await _reply(provider, _context(SEEDS[0], _suspect_keys(SEEDS[0])[0]), timeout_s=5.0)
+        await _reply(provider, context, timeout_s=5.0)
 
 
 @pytest.mark.anyio
@@ -399,8 +402,9 @@ async def test_s2_ac3_default_reply_is_the_declared_alibi_statement(key_index: i
 @pytest.mark.anyio
 async def test_s2_ac3_empty_queue_unavailable_raises_ai_unavailable() -> None:
     provider = FakeAiProvider(when_empty="unavailable")
+    context = _context(SEEDS[0], _suspect_keys(SEEDS[0])[0])
     with pytest.raises(AiUnavailable):
-        await _reply(provider, _context(SEEDS[0], _suspect_keys(SEEDS[0])[0]))
+        await _reply(provider, context)
     assert len(provider.reply_calls) == 1
 
 

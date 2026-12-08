@@ -820,8 +820,9 @@ def test_s2_ac17_feedback_is_limited_to_four_entries() -> None:
 
 @pytest.mark.parametrize("code", ["S-0", "S-10", "N-1", "", "s-4"])
 def test_s2_ac17_feedback_rejects_unknown_codes(code: str) -> None:
+    validator = _rv()
     with pytest.raises(ValueError):
-        _rv().feedback_for((code,))
+        validator.feedback_for((code,))
 
 
 @pytest.mark.parametrize(("seed", "index"), SCENE_PARAMS[:6])

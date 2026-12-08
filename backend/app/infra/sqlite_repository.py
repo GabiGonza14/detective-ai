@@ -15,7 +15,6 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from app.domain.interrogation import (
@@ -28,9 +27,8 @@ from app.domain.interrogation import (
 )
 from app.domain.models import ApprovedCase
 from app.domain.ports import TurnConflict
+from app.infra.schema_sql import SCHEMA_V1_SQL, SCHEMA_V2_SQL
 
-_SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-_SCHEMA_V2_PATH = Path(__file__).with_name("schema_v2.sql")
 _CURRENT_VERSION = 2
 
 
@@ -96,9 +94,9 @@ class SqliteCaseRepository:
                     f"database schema version {version} is newer than {_CURRENT_VERSION}"
                 )
             if version == 0:
-                _run_script(conn, _SCHEMA_PATH)
+                _run_script(conn, SCHEMA_V1_SQL)
             if version < _CURRENT_VERSION:
-                _run_script(conn, _SCHEMA_V2_PATH)
+                _run_script(conn, SCHEMA_V2_SQL)
 
     # ------------------------------------------------------------------ writes
     def save_new_case(
@@ -269,10 +267,10 @@ class SqliteCaseRepository:
         return [_evidence_dict(row) for row in rows]
 
 
-def _run_script(conn: sqlite3.Connection, path: Path) -> None:
+def _run_script(conn: sqlite3.Connection, script: str) -> None:
     """Run a migration script (it holds its own BEGIN/COMMIT); roll back if it fails midway."""
     try:
-        conn.executescript(path.read_text(encoding="utf-8"))
+        conn.executescript(script)
     except BaseException:
         if conn.in_transaction:
             conn.execute("ROLLBACK")

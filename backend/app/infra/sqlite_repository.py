@@ -18,9 +18,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.domain.interrogation import (
+    DossierAlibi,
+    DossierLocation,
+    DossierStay,
+    DossierSuspect,
+    InterrogationDossier,
+    Turn,
+)
 from app.domain.models import ApprovedCase
+from app.domain.ports import TurnConflict
 
 _SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+_SCHEMA_V2_PATH = Path(__file__).with_name("schema_v2.sql")
+_CURRENT_VERSION = 2
+
+
+class UnsupportedSchemaVersion(RuntimeError):
+    """The database was written by a newer version of the application."""
+
+
+class InconsistentCaseData(RuntimeError):
+    """Stored case data cannot be resolved into an interrogation dossier."""
+
 
 _ID = "id"
 _NAME = "name"
@@ -70,8 +90,15 @@ class SqliteCaseRepository:
 
     def _migrate(self) -> None:
         with self._connect() as conn:
-            if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
-                conn.executescript(_SCHEMA_PATH.read_text(encoding="utf-8"))
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > _CURRENT_VERSION:
+                raise UnsupportedSchemaVersion(
+                    f"database schema version {version} is newer than {_CURRENT_VERSION}"
+                )
+            if version == 0:
+                _run_script(conn, _SCHEMA_PATH)
+            if version < _CURRENT_VERSION:
+                _run_script(conn, _SCHEMA_V2_PATH)
 
     # ------------------------------------------------------------------ writes
     def save_new_case(
@@ -127,7 +154,84 @@ class SqliteCaseRepository:
             ).fetchall()
         return [_evidence_dict(row) for row in rows]
 
+    def append_turn(
+        self,
+        game_id: str,
+        suspect_id: str,
+        expected_index: int,
+        player_message: str,
+        suspect_reply: str,
+        created_at: str,
+    ) -> None:
+        """Insert one turn (one row). A taken slot raises `TurnConflict`, nothing is overwritten.
+
+        Any other violation (CHECK, foreign key) propagates as `sqlite3.IntegrityError`.
+        """
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    "INSERT INTO interrogation_turns (game_id, suspect_id, turn_index, "
+                    "player_message, suspect_reply, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        game_id,
+                        suspect_id,
+                        expected_index,
+                        player_message,
+                        suspect_reply,
+                        created_at,
+                    ),
+                )
+                conn.execute("COMMIT")
+            except BaseException as exc:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                if _is_slot_clash(exc):
+                    raise TurnConflict("turn slot already taken") from exc
+                raise
+
     # ------------------------------------------------------------------- reads
+    def list_turns(self, game_id: str, suspect_id: str) -> tuple[Turn, ...]:
+        """Turns of one suspect in one game, ordered by index."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT turn_index, player_message, suspect_reply FROM interrogation_turns "
+                "WHERE game_id = ? AND suspect_id = ? ORDER BY turn_index",
+                (game_id, suspect_id),
+            ).fetchall()
+        return tuple(Turn(index=r[0], player_message=r[1], suspect_reply=r[2]) for r in rows)
+
+    def load_interrogation_dossier(self, game_id: str) -> InterrogationDossier | None:
+        """Minimal private read for the interrogation (plan 2.1); None for an unknown game.
+
+        Reads of the solution: only the culprit id. Of `evidence_private`: only the location key.
+        """
+        with self._connect() as conn:
+            head = conn.execute(
+                "SELECT title, discovery_minute, victim_name, victim_relation, item_name "
+                "FROM case_public WHERE game_id = ?",
+                (game_id,),
+            ).fetchone()
+            if head is None:
+                return None
+            culprit = conn.execute(
+                "SELECT culprit_suspect_id FROM case_solution WHERE game_id = ?", (game_id,)
+            ).fetchone()
+            locations = _read_dossier_locations(conn, game_id)
+            suspects = _read_dossier_suspects(conn, game_id, {loc.key for loc in locations})
+        if culprit is None:
+            raise InconsistentCaseData("case has no culprit")
+        return InterrogationDossier(
+            title=head[0],
+            discovery_minute=head[1],
+            victim_name=head[2],
+            victim_relation=head[3],
+            item_name=head[4],
+            locations=locations,
+            suspects=suspects,
+            culprit_id=culprit[0],
+        )
+
     def get_public_case(self, game_id: str) -> dict[str, Any] | None:
         """Return the public projection of a case, or None if the game is unknown."""
         with self._connect() as conn:
@@ -163,6 +267,83 @@ class SqliteCaseRepository:
                 (game_id,),
             ).fetchall()
         return [_evidence_dict(row) for row in rows]
+
+
+def _run_script(conn: sqlite3.Connection, path: Path) -> None:
+    """Run a migration script (it holds its own BEGIN/COMMIT); roll back if it fails midway."""
+    try:
+        conn.executescript(path.read_text(encoding="utf-8"))
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def _is_slot_clash(exc: BaseException) -> bool:
+    return isinstance(exc, sqlite3.IntegrityError) and exc.sqlite_errorname in (
+        "SQLITE_CONSTRAINT_PRIMARYKEY",
+        "SQLITE_CONSTRAINT_UNIQUE",
+    )
+
+
+def _read_dossier_locations(conn: sqlite3.Connection, game_id: str) -> tuple[DossierLocation, ...]:
+    """Public locations with their canonical key (taken from the evidence that sits there)."""
+    keys = dict(
+        conn.execute(
+            "SELECT DISTINCT e.location_id, json_extract(p.fact_json, '$.location_key') "
+            "FROM evidence_private p JOIN evidence_public e "
+            "ON e.game_id = p.game_id AND e.id = p.evidence_id WHERE p.game_id = ?",
+            (game_id,),
+        ).fetchall()
+    )
+    rows = conn.execute(
+        "SELECT id, name, text FROM locations WHERE game_id = ? ORDER BY display_order",
+        (game_id,),
+    ).fetchall()
+    if any(row[0] not in keys for row in rows):
+        raise InconsistentCaseData("location without a resolvable key")
+    return tuple(DossierLocation(key=keys[r[0]], name=r[1], description=r[2]) for r in rows)
+
+
+def _read_dossier_suspects(
+    conn: sqlite3.Connection, game_id: str, location_keys: set[str]
+) -> tuple[DossierSuspect, ...]:
+    rows = conn.execute(
+        "SELECT s.id, s.name, s.role, s.text, p.cooperative, p.declared_alibi_json, "
+        "p.whereabouts_json, p.secret, p.authorized_facts_json "
+        "FROM suspects_public s JOIN suspect_private p "
+        "ON p.game_id = s.game_id AND p.suspect_id = s.id "
+        "WHERE s.game_id = ? ORDER BY s.display_order",
+        (game_id,),
+    ).fetchall()
+    suspects = []
+    for row in rows:
+        alibi = json.loads(row[5])
+        stays = tuple(
+            DossierStay(location_key=key, start=span["start"], end=span["end"])
+            for key, span in json.loads(row[6])
+        )
+        if {alibi["location_key"], *(stay.location_key for stay in stays)} - location_keys:
+            raise InconsistentCaseData("suspect refers to an unresolved location")
+        suspects.append(
+            DossierSuspect(
+                id=row[0],
+                name=row[1],
+                role=row[2],
+                description=row[3],
+                cooperative=bool(row[4]),
+                declared_alibi=DossierAlibi(
+                    location_key=alibi["location_key"],
+                    start=alibi["interval"]["start"],
+                    end=alibi["interval"]["end"],
+                    statement=alibi["base_text"],
+                ),
+                whereabouts=stays,
+                secret=row[7],
+                authorized_facts=tuple(json.loads(row[8])),
+            )
+        )
+    return tuple(suspects)
 
 
 def _read_suspects(conn: sqlite3.Connection, game_id: str) -> list[dict[str, Any]]:

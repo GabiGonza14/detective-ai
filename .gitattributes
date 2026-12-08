@@ -1,0 +1,5 @@
+# Versioned prompts are hashed (SHA-256) and sent byte for byte to the model:
+# pin their line endings on every checkout, whatever core.autocrlf says.
+# v1 was hashed and used with CRLF in its smoke; v2 and later with LF.
+backend/gateway/prompts/*.md text eol=lf
+backend/gateway/prompts/case_narrate.v1.md text eol=crlf

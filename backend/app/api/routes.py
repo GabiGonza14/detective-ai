@@ -12,16 +12,21 @@ from fastapi import APIRouter, Request
 
 from app.api.dto import (
     CaseFileDto,
+    ConversationDto,
     CreateGameRequest,
     EvidenceListDto,
     GameCreatedDto,
     InspectionDto,
     LevelDto,
+    SendMessageRequest,
+    TurnCreatedDto,
+    TurnDto,
     case_file_dto,
     evidence_dto,
 )
 from app.api.errors import HTTP_UNPROCESSABLE, INVALID_LEVEL, LEVEL_NOT_AVAILABLE, ApiError
 from app.domain.game_service import GameService
+from app.domain.interrogation_service import InterrogationService
 from app.domain.models import Level
 
 HTTP_CREATED = 201
@@ -38,6 +43,10 @@ router = APIRouter(prefix="/api")
 
 def _service(request: Request) -> GameService:
     return cast(GameService, request.app.state.service)
+
+
+def _interrogation(request: Request) -> InterrogationService:
+    return cast(InterrogationService, request.app.state.interrogation)
 
 
 @router.get("/levels")
@@ -74,3 +83,36 @@ async def inspect_location(game_id: UUID, location_id: UUID, request: Request) -
 async def list_evidence(game_id: UUID, request: Request) -> EvidenceListDto:
     rows = await _service(request).list_evidence(str(game_id))
     return EvidenceListDto(evidence=[evidence_dto(row) for row in rows])
+
+
+@router.get("/games/{game_id}/suspects/{suspect_id}/conversation")
+async def get_conversation(game_id: UUID, suspect_id: UUID, request: Request) -> ConversationDto:
+    conversation = await _interrogation(request).get_conversation(str(game_id), str(suspect_id))
+    return ConversationDto(
+        suspect_id=str(suspect_id),
+        turns=[
+            TurnDto(
+                index=turn.index,
+                player_message=turn.player_message,
+                suspect_reply=turn.suspect_reply,
+            )
+            for turn in conversation.turns
+        ],
+        turn_limit=conversation.turn_limit,
+        turns_remaining=conversation.turns_remaining,
+    )
+
+
+@router.post("/games/{game_id}/suspects/{suspect_id}/messages", status_code=HTTP_CREATED)
+async def send_message(
+    game_id: UUID, suspect_id: UUID, body: SendMessageRequest, request: Request
+) -> TurnCreatedDto:
+    turn, remaining = await _interrogation(request).send_message(
+        str(game_id), str(suspect_id), body.message
+    )
+    return TurnCreatedDto(
+        index=turn.index,
+        player_message=turn.player_message,
+        suspect_reply=turn.suspect_reply,
+        turns_remaining=remaining,
+    )

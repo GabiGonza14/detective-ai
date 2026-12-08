@@ -235,6 +235,64 @@ ol {
   margin-top: 1rem;
 }
 
+.interrogation-suspects {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  margin-bottom: 0.75rem;
+}
+
+.interrogation-suspect {
+  width: 100%;
+  text-align: left;
+}
+
+.interrogation-suspect[aria-pressed="true"] {
+  background: var(--sepia);
+  color: #fffdf5;
+}
+
+.interrogation-suspect[aria-pressed="true"] .muted {
+  color: #fffdf5;
+}
+
+.conversation {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.conversation-turn {
+  background: #fffdf5;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--sepia);
+  border-radius: 4px;
+  padding: 0.6rem 0.75rem;
+  white-space: pre-wrap;
+}
+
+.conversation-turn p:last-child {
+  margin-bottom: 0;
+}
+
+.interrogation-form label {
+  display: block;
+  font-weight: bold;
+  margin-bottom: 0.25rem;
+}
+
+.interrogation-form textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: #fffdf5;
+  border: 2px solid var(--sepia);
+  border-radius: 4px;
+  padding: 0.5rem;
+  resize: vertical;
+}
+
 :focus-visible {
   outline: 3px solid #1a4f8a;
   outline-offset: 2px;

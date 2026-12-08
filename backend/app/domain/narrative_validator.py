@@ -10,12 +10,10 @@ include the checked text or any private fact.
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
-from app.domain import coherence
+from app.domain import coherence, lexicon
 from app.domain.catalogs import easy_v1
 from app.domain.models import CanonicalCase, EventKind, normalize_text
 from app.domain.templates import format_clock
@@ -51,24 +49,10 @@ _ITEM = "item"
 _LOCATION = "location"
 _SUSPECT = "suspect"
 
-MIN_STOPWORD_RATIO = 0.05
+# Names kept for the existing tests, which import the old private helpers from here.
+_phrases_re = lexicon.phrases_re
+_keywords_re = lexicon.keywords_re
 
-# N-9: normalized (lowercase, no accents) Spanish function words.
-SPANISH_STOPWORDS = frozenset(
-    {
-        "a", "al", "como", "con", "cuando", "de", "del", "desde", "donde", "durante", "e",
-        "el", "en", "entre", "era", "es", "esa", "ese", "esta", "este", "fue", "hacia",
-        "hasta", "hay", "la", "las", "le", "lo", "los", "mas", "muy", "no", "o", "para",
-        "pero", "por", "que", "se", "si", "sin", "sobre", "su", "sus", "tambien", "todo",
-        "u", "un", "una", "unas", "unos", "y", "ya",
-    }
-)  # fmt: skip
-TODO_RE = re.compile(r"\bTODO\b")  # case sensitive: "todo" is a Spanish word
-
-# N-3: honorific followed by a capitalized name, on accent-free text ("senor", "dona").
-HONORIFIC_RE = re.compile(r"\b(?:[Ss]enora?|[Ss]ra?\.|[Dd]ona?)\s+([A-Z][a-z]+)")
-
-_NEVER = re.compile(r"\b\B")  # never matches: a position cannot be both a word boundary and not one
 _METHODS = {m.id: m for m in easy_v1.METHODS}
 _MOTIVES = {m.id: m for m in easy_v1.MOTIVES}
 
@@ -101,57 +85,6 @@ class _Spec:
     places: frozenset[str] = frozenset()
 
 
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
-def _strip_accents(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text)
-    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
-
-
-def _phrases_re(phrases: list[str]) -> re.Pattern[str]:
-    """Whole-word alternation of normalized phrases (longest first)."""
-    if not phrases:
-        return _NEVER
-    ordered = sorted(phrases, key=len, reverse=True)
-    return re.compile(r"\b(?:" + "|".join(re.escape(p) for p in ordered) + r")\b")
-
-
-def _keywords_re(keywords: tuple[str, ...]) -> re.Pattern[str]:
-    """Keywords matched at a word start, so that inflections are caught too."""
-    if not keywords:
-        return _NEVER
-    return re.compile("|".join(rf"\b{re.escape(normalize_text(k))}" for k in keywords))
-
-
-def _pad_clock(value: str) -> str:
-    hour, minute = value.split(":")
-    return f"{int(hour):02d}:{minute}"
-
-
-def _clock_mentions(normalized: str) -> set[str]:
-    return {_pad_clock(m) for m in coherence.HOUR_RES[0].findall(normalized)}
-
-
-def _has_bare_hour(normalized: str) -> bool:
-    """An hour written without minutes ("las 9", "9 h"); "las 20:15" is not bare."""
-    return any(
-        not normalized.startswith(":", m.end())
-        for pattern in coherence.HOUR_RES[1:]
-        for m in pattern.finditer(normalized)
-    )
-
-
-def _not_spanish(text: str, normalized: str) -> bool:
-    if "{" in text or "<" in text or TODO_RE.search(text):
-        return True
-    tokens = coherence.words(normalized)
-    if not tokens:
-        return True
-    stopwords = sum(token in SPANISH_STOPWORDS for token in tokens)
-    return stopwords / len(tokens) < MIN_STOPWORD_RATIO
-
-
 def _build_specs(case: CanonicalCase) -> list[_Spec]:
     limits = NarrativeLimits()
     victim = frozenset({normalize_text(case.victim.name)})
@@ -179,20 +112,6 @@ def _build_specs(case: CanonicalCase) -> list[_Spec]:
         for i, s in enumerate(case.suspects)
     ]
     return specs
-
-
-def _name_index(case: CanonicalCase) -> tuple[dict[str, str], re.Pattern[str]]:
-    """Map every full name and first name of the pool and the case to its full name."""
-    full_names = {normalize_text(n) for n in easy_v1.PERSON_NAMES}
-    full_names.add(normalize_text(case.victim.name))
-    full_names.update(normalize_text(s.public.name) for s in case.suspects)
-    lookup: dict[str, str] = {}
-    for full in full_names:
-        lookup[full] = full
-        first = full.split()[0]
-        if len(first) >= coherence.MIN_NAME_TOKEN_CHARS:
-            lookup.setdefault(first, full)
-    return lookup, _phrases_re(list(lookup))
 
 
 def _slot_set_issues(expected: list[str], actual: list[str]) -> list[tuple[str, str]]:
@@ -255,13 +174,13 @@ class _Checks:
         events = solution.timeline.events
         theft = next((e.minute for e in events if e.kind == EventKind.THEFT), None)
         own_places = [normalize_text(loc.name) for loc in case.locations]
-        catalog_places = {normalize_text(p.name) for sc in easy_v1.SCENARIOS for p in sc.places}
+        catalog_places = lexicon.catalog_places()
 
         self.specs = _build_specs(case)
         self.theft = None if theft is None else format_clock(theft)
-        self.method_re = _keywords_re(method_keywords)
-        self.motive_re = _keywords_re(motive_keywords)
-        self.evidence_words_re = _keywords_re(method_keywords + motive_keywords)
+        self.method_re = lexicon.keywords_re(method_keywords)
+        self.motive_re = lexicon.keywords_re(motive_keywords)
+        self.evidence_words_re = lexicon.keywords_re(method_keywords + motive_keywords)
         self.private_texts = tuple(
             normalize_text(text)
             for s in case.suspects
@@ -271,9 +190,9 @@ class _Checks:
         self.person_tokens = coherence.name_tokens(
             [case.victim.name, *(s.public.name for s in case.suspects)]
         )
-        self.name_lookup, self.name_re = _name_index(case)
-        self.foreign_places_re = _phrases_re(sorted(catalog_places - set(own_places)))
-        self.own_places_re = _phrases_re(own_places)
+        self.name_lookup, self.name_re = lexicon.name_index(case)
+        self.foreign_places_re = lexicon.phrases_re(sorted(catalog_places - set(own_places)))
+        self.own_places_re = lexicon.phrases_re(own_places)
 
     def violated(self, spec: _Spec, text: str) -> list[str]:
         """Codes of the rules N-2..N-7 and N-9..N-11 broken by one non-empty text.
@@ -288,7 +207,7 @@ class _Checks:
             (N5, self._has_bad_place(spec, norm)),
             (N6, self._has_authorship(norm)),
             (N7, self._leaks_private(norm)),
-            (N9, _not_spanish(text, norm)),
+            (N9, lexicon.not_spanish(text, norm)),
             (N10, spec.kind == _LOCATION and self._bad_location_text(norm)),
             (N11, self._has_bad_theft_or_victim_hour(spec, norm)),
         )
@@ -296,21 +215,18 @@ class _Checks:
 
     @staticmethod
     def _has_internal_id(norm: str) -> bool:
-        return any(p.search(norm) for p in coherence.INTERNAL_ID_PATTERNS)
+        return lexicon.has_internal_id(norm)
 
     def _has_foreign_name(self, spec: _Spec, text: str, norm: str) -> bool:
         present = {self.name_lookup[m.group(0)] for m in self.name_re.finditer(norm)}
         if not present <= spec.names:
             return True
         allowed = {token for name in spec.names for token in name.split()}
-        return any(
-            m.group(1).lower() not in allowed
-            for m in HONORIFIC_RE.finditer(_strip_accents(text))
-        )
+        return any(name not in allowed for name in lexicon.honorific_names(text))
 
     @staticmethod
     def _has_bad_hours(spec: _Spec, norm: str) -> bool:
-        return _has_bare_hour(norm) or not _clock_mentions(norm) <= spec.times
+        return lexicon.has_bare_hour(norm) or not lexicon.clock_mentions(norm) <= spec.times
 
     def _has_bad_place(self, spec: _Spec, norm: str) -> bool:
         """Catalog places foreign to the case fail anywhere; case places only in their own slot."""
@@ -339,7 +255,7 @@ class _Checks:
         )
 
     def _has_bad_theft_or_victim_hour(self, spec: _Spec, norm: str) -> bool:
-        mentioned = _clock_mentions(norm)
+        mentioned = lexicon.clock_mentions(norm)
         if spec.kind == _VICTIM and not mentioned <= spec.times:
             return True
         return self.theft is not None and self.theft in mentioned

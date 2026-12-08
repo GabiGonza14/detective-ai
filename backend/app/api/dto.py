@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 MINUTES_PER_HOUR = 60
 MAX_LEVEL_LENGTH = 32
+MAX_BODY_MESSAGE = 4000
 
 
 class _Dto(BaseModel):
@@ -77,6 +78,27 @@ class InspectionDto(_Dto):
 
 class EvidenceListDto(_Dto):
     evidence: list[EvidenceDto]
+
+
+class SendMessageRequest(_Dto):
+    message: str = Field(max_length=MAX_BODY_MESSAGE)
+
+
+class TurnDto(_Dto):
+    index: int
+    player_message: str
+    suspect_reply: str
+
+
+class TurnCreatedDto(TurnDto):
+    turns_remaining: int
+
+
+class ConversationDto(_Dto):
+    suspect_id: str
+    turns: list[TurnDto]
+    turn_limit: int
+    turns_remaining: int
 
 
 def format_hhmm(minute: int) -> str:

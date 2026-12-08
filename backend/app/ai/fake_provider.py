@@ -12,6 +12,7 @@ from typing import Literal
 
 from app.domain.ports import AiProviderError, AiTimeout, AiUnavailable, Clock, NarrativeResult
 from contracts.narrative import NarrativeDraft, NarrativeRequest, SlotText
+from contracts.suspect import SuspectReplyDraft, SuspectReplyRequest
 
 BROKEN_JSON = '{"victim": "texto cortado", '
 
@@ -21,6 +22,16 @@ class FakeCall:
     """One recorded call to `narrate_case`."""
 
     request: NarrativeRequest
+    timeout_s: float
+    attempt: int
+    seed: int
+
+
+@dataclass(frozen=True)
+class FakeReplyCall:
+    """One recorded call to `suspect_reply`."""
+
+    request: SuspectReplyRequest
     timeout_s: float
     attempt: int
     seed: int
@@ -59,6 +70,11 @@ def _base_draft_json(request: NarrativeRequest) -> str:
     return draft.model_dump_json()
 
 
+def _alibi_reply_json(request: SuspectReplyRequest) -> str:
+    """JSON of the reply that repeats the declared alibi statement of the suspect."""
+    return SuspectReplyDraft(reply=request.me.declared_alibi.statement).model_dump_json()
+
+
 class FakeAiProvider:
     """Implements `AiProvider` with a queue of scripted results."""
 
@@ -72,6 +88,8 @@ class FakeAiProvider:
         self._when_empty = when_empty
         self._queue: deque[_Scripted] = deque()
         self.calls: list[FakeCall] = []
+        self._replies: deque[_Scripted] = deque()
+        self.reply_calls: list[FakeReplyCall] = []
 
     def push_valid(self, *, delay_s: float = 0.0) -> None:
         """Queue a valid draft made of the base texts of the request."""
@@ -107,4 +125,31 @@ class FakeAiProvider:
         if scripted.error is not None:
             raise scripted.error
         content = scripted.content if scripted.content is not None else _base_draft_json(request)
+        return NarrativeResult(content=content, meta={})
+
+    def push_reply(self, content_or_error: str | Exception, *, delay_s: float = 0.0) -> None:
+        """Queue a raw `suspect_reply` content, or an exception to raise."""
+        if isinstance(content_or_error, Exception):
+            self._replies.append(_Scripted(None, content_or_error, delay_s))
+        else:
+            self._replies.append(_Scripted(content_or_error, None, delay_s))
+
+    async def suspect_reply(
+        self, request: SuspectReplyRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult:
+        self.reply_calls.append(FakeReplyCall(request, timeout_s, attempt, seed))
+        if not self._replies:
+            if self._when_empty == "unavailable":
+                raise AiUnavailable
+            if self._when_empty == "error":
+                raise AiProviderError("fake provider has no scripted reply")
+            return NarrativeResult(content=_alibi_reply_json(request), meta={})
+        scripted = self._replies.popleft()
+        if scripted.delay_s > timeout_s:
+            await self._clock.sleep(timeout_s)
+            raise AiTimeout
+        await self._clock.sleep(scripted.delay_s)
+        if scripted.error is not None:
+            raise scripted.error
+        content = scripted.content if scripted.content is not None else ""
         return NarrativeResult(content=content, meta={})

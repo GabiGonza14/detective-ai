@@ -2989,6 +2989,142 @@
     independiente, sin nuevas fases de planificación salvo ambigüedad
     crítica.
 - Evidencia: Issue #26, rama `docs/slice-2-spec`, `docs/specs/slice-2/`.
-- Estado: spec, plan y tareas aprobados. Gate B autorizado: commit, push y
-  PR hacia `main` con `Closes #26`, pendiente de revisión y merge por el
-  director.
+- Estado: completado. Spec, plan y tareas aprobados; el director integró el
+  PR #27 (merge `98d4d2c`, 08/12/2026) y el Issue #26 quedó cerrado.
+
+### LOG-019 - Implementación del Slice 2 con proveedor Fake (S2-T0 a S2-T11)
+
+- Fecha: 07/12/2026 – 08/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 2 (Implement y Verify).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer y
+  developer).
+- Modo: TDD (Red → Green) con ejecución centralizada en el orquestador y
+  revisión independiente. Solo `FakeAiProvider`: sin Ollama, sin inferencias
+  y sin dependencias nuevas.
+- Agente / Rol:
+  - orquestador: verificación del merge del PR #27 y del cierre del Issue
+    #26, sincronización de `main`, rama `feat/slice-2-interrogation`,
+    ejecución de todas las pruebas, verificación de cada rojo, decisiones de
+    implementación dentro del plan e integración;
+  - qa-engineer: pruebas en rojo de S2-T1, T3, T4, T5, T6, T7, T8, T9, T10 y
+    T11, y pruebas que reproducen los hallazgos de la revisión;
+  - developer: S2-T2 (refactor) y fase verde de S2-T1 y T3 a T10, y
+    correcciones de la revisión;
+  - reviewer: revisión independiente y re-revisión de las correcciones.
+- Tarea: primera entrega del Slice 2 (RF04 y RF05, nivel fácil): vertical
+  slice de interrogatorio con memoria por sospechoso usando el proveedor
+  Fake.
+- Resultado:
+  - S2-T0: línea base y `evals/s2/README.md`. Defecto previo detectado: con
+    `core.autocrlf=true` git reescribió los prompts con CRLF y 2 pruebas de
+    hash (SHA-256) fallaban. Se añadió `.gitattributes` que fija el final de
+    línea de los prompts versionados (LF; `case_narrate.v1.md` en CRLF,
+    porque su hash registrado en el smoke se calculó así). Los bytes del
+    índice no cambian;
+  - S2-T1: contrato `contracts/suspect.py`, estricto y acotado;
+  - S2-T2: helpers léxicos extraídos a `domain/lexicon.py` sin cambio de
+    comportamiento del `NarrativeValidator` (suite de S1 en verde sin editar
+    pruebas);
+  - S2-T3: `domain/interrogation.py`: dossier, contexto autorizado (el
+    culpable sin `whereabouts`), validación del mensaje y ventana de 6 turnos;
+  - S2-T4: `SuspectReplyValidator` S-1 a S-9, uniforme (no usa la identidad
+    del culpable), y feedback fijo sin eco. Sin falsos positivos en 1.000
+    semillas (coartada, hechos autorizados y secreto propios);
+  - S2-T5: `schema_v2.sql` (tabla `interrogation_turns` append-only,
+    triggers, CHECK, FK compuesta), migración v0/v1 → 2, lectura privada
+    mínima del dossier (de la solución solo `culprit_suspect_id`, comprobado
+    con `set_authorizer`) y turnos aislados por partida y sospechoso;
+  - S2-T6: puerto `suspect_reply`, `FakeAiProvider.push_reply` y
+    `SuspectAgent`;
+  - S2-T7: `ReplyPolicy`: 3 intentos que comparten el presupuesto total de
+    60 s (un reintento no reinicia el plazo), `MIN_ATTEMPT_S` 10, límite duro
+    de 55 s, feedback sin eco y logs sin textos;
+  - S2-T8: `InterrogationService`: gate de inferencia compartido con la
+    generación (rechazo inmediato sin cola), una fila por turno y 0 filas en
+    cualquier fallo;
+  - S2-T9: `GET .../conversation` y `POST .../messages`, 7 códigos con
+    mensajes fijos y composición con un único `GenerationGate`;
+  - S2-T10: `InterrogationPanel` en el expediente y cliente con timeout de
+    turno de 75 s;
+  - S2-T11: E2E Playwright con el Fake: interrogar a los 3, recarga, URL
+    directa, alternancia, errores 503/504 simulados y ausencia de claves
+    privadas en el DOM y en las respuestas de la API.
+- Problemas detectados:
+  - línea base con 2 fallos por finales de línea (corregido con
+    `.gitattributes`, ver S2-T0);
+  - pruebas de S1 de `CaseFileView` que buscaban nombres de sospechosos en
+    toda la pantalla: se acotaron con `within()` a la sección «Sospechosos»
+    (mismas aserciones), porque el panel repite los nombres en sus botones;
+  - `test_repository.py`: `user_version != 0` → `== 2`, cambio aprobado en
+    el plan §5;
+  - defectos de pruebas nuevas corregidos por el qa-engineer: el logger
+    `httpx` del cliente de pruebas registraba la URL con el marcador; una
+    prueba prohibía en los logs el nombre del tipo de excepción que el
+    manejador de S1 registra por diseño (sigue prohibido en el cuerpo); el
+    E2E esperaba «visible» una lista vacía (altura 0);
+  - decisión del orquestador dentro del plan §1: `TurnConflict` y el puerto
+    `InterrogationRepository` viven en `domain/ports.py`;
+  - el reviewer agotó su límite de turnos antes de escribir el informe; se
+    reanudó pidiéndole el informe directamente.
+- Revisión independiente (reviewer): **aprobado con observaciones**, sin
+  bloqueantes, con las prioridades del director verificadas en el código
+  (aislamiento, protección de la solución, coartadas, persistencia atómica,
+  plazos y gate). Hallazgos corregidos con prueba en rojo previa y
+  re-revisados como resueltos:
+  1. respuesta de 800 caracteres más espacios finales: S-1 medía el texto
+     recortado pero se guardaba el original (500 por el CHECK). Ahora se
+     valida y guarda el texto recortado;
+  2. la interfaz permitía enviar a otro sospechoso mientras había un envío
+     en curso (409). Ahora el envío está bloqueado para todos;
+  3. un error al construir el request se trataba como fallo de esquema del
+     modelo y se reintentaba. Ahora se propaga como error interno (500 fijo).
+- Aprobación y ajustes (director, 08/12/2026): aprobó S2-T0 a S2-T11 y
+  decidió:
+  - mantener el contrato de `TurnConflict` (sin código de API propio) y
+    documentar su riesgo residual: plan §13, fila «Riesgo residual de
+    `TurnConflict`» (500 fijo sin sobrescribir; inalcanzable dentro del gate
+    con 1 worker; la PK es la defensa en profundidad);
+  - rechazar los controles bidireccionales en el mensaje del jugador (TDD:
+    61 pruebas en rojo, después en verde): U+202A–202E, U+2066–2069, U+200E,
+    U+200F y U+061C → 422 `INVALID_MESSAGE` sin IA y sin guardar. Otros
+    caracteres de formato (U+00AD, U+200D) siguen aceptados (pruebas de
+    guarda);
+  - avisar cuando hay un interrogatorio en curso (TDD: 2 pruebas en rojo):
+    «Hay un interrogatorio en curso con {nombre}. Espera su respuesta para
+    enviar otra pregunta.» al seleccionar otro sospechoso;
+  - revisión focalizada del reviewer: **aprobado**. Se aplicaron sus 2
+    nits: los controles bidireccionales del código y de las pruebas se
+    escriben como escapes `\uXXXX` (sin caracteres literales invisibles,
+    patrón «Trojan Source»; escaneo de `app`, `contracts`, `tests` y
+    `frontend` sin restos) y se precisó la redacción del riesgo de
+    `TurnConflict`.
+- Pendientes (no bloqueantes):
+  - serializar el request sin campos nulos (`whereabouts` del culpable) y
+    comprobarlo en el cuerpo enviado al gateway: S2-T13;
+  - S2-DEF-1 sigue pendiente, sin modificar el motor del Slice 1;
+  - S2-T12 a S2-T16 sin comenzar (MCP real, evaluaciones y documentación
+    viva).
+- Intervención humana: el director autorizó el Gate A y la implementación
+  de S2-T0 a S2-T11 con `FakeAiProvider`, fijó las prioridades y pidió
+  resolver los defectos dentro del alcance sin autorizaciones innecesarias.
+  Las pruebas en rojo las validó el orquestador contra la spec por esa
+  instrucción; quedan a disposición del director para su revisión.
+- Validación (ejecutada por el orquestador, 08/12/2026):
+  - tras la primera revisión: backend 2132 passed; Vitest 97/97;
+    Playwright 16/16;
+  - regresión final tras los ajustes del director: backend `pytest`
+    completo 2197 passed, 0 failed (274 s); `ruff check . ..\evals\s1` sin
+    hallazgos; frontend Vitest 100/100, `tsc --noEmit` OK, `vite build` OK,
+    Playwright 16/16 (11 de S1 y 5 de S2, proveedor Fake);
+  - cada prueba nueva se vio fallar antes de pasar (rojo por módulo o
+    comportamiento ausente);
+  - sin Ollama, sin inferencias, sin dependencias nuevas;
+    `pyproject.toml`, `package.json` y lockfiles sin cambios.
+- Evidencia: Issue #28, rama `feat/slice-2-interrogation`, PR hacia `main`
+  con `Closes #28`.
+- Estado: S2-T0 a S2-T11 aprobados por el director e implementados con el
+  Fake. Commit, push y PR autorizados (Gate B); revisión y merge pendientes
+  del director. Servidor de aceptación en modo Fake con una base SQLite
+  aislada (fuera del repositorio) para la prueba personal del director.
+  S2-T12 sin comenzar.

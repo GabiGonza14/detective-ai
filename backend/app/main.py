@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mcp import StdioServerParameters
 
 from app.agents.case_writer import CaseWriter
+from app.agents.suspect_agent import SuspectAgent
 from app.ai.fake_provider import FakeAiProvider
 from app.ai.mcp_provider import McpAiProvider
 from app.ai.mcp_session import GatewaySessionManager
@@ -22,7 +23,8 @@ from app.api.routes import router
 from app.config import Settings
 from app.domain.catalogs import easy_v1
 from app.domain.facts_engine import CaseFactsEngine
-from app.domain.game_service import GameService
+from app.domain.game_service import GameService, GenerationGate
+from app.domain.interrogation_service import InterrogationService
 from app.domain.ports import AiProvider
 from app.infra.sqlite_repository import SqliteCaseRepository
 from app.infra.system_clock import SystemClock
@@ -44,20 +46,31 @@ def build_server_parameters(settings: Settings) -> StdioServerParameters:
     )
 
 
-def _build_service(settings: Settings, provider: AiProvider | None = None) -> GameService:
+def _compose(application: FastAPI, settings: Settings, provider: AiProvider | None = None) -> None:
+    """Build both services over one repository, one provider and one shared gate."""
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     clock = SystemClock()
     if provider is None:
         provider = FakeAiProvider(clock=clock, when_empty=settings.fake_mode)
     is_fake = settings.ai_provider == FAKE_PROVIDER
-    return GameService(
+    repository = SqliteCaseRepository(str(settings.db_path))
+    gate = GenerationGate()
+    application.state.gate = gate
+    application.state.service = GameService(
         engine=CaseFactsEngine(catalog=easy_v1),
         writer=CaseWriter(provider=provider),
-        repository=SqliteCaseRepository(str(settings.db_path)),
+        repository=repository,
         clock=clock,
         fallback_enabled=settings.narrative_fallback,
         narrative_origin="template" if is_fake else "llm",
         model_id=FAKE_PROVIDER if is_fake else settings.ollama_model,
+        gate=gate,
+    )
+    application.state.interrogation = InterrogationService(
+        repository=repository,
+        responder=SuspectAgent(provider=provider),
+        gate=gate,
+        clock=clock,
     )
 
 
@@ -76,18 +89,23 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
         return FileResponse(index)
 
 
-def create_app(settings: Settings | None = None, *, service: GameService | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    service: GameService | None = None,
+    interrogation: InterrogationService | None = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         if service is not None or settings.ai_provider == FAKE_PROVIDER:
             if service is None:
-                application.state.service = _build_service(settings)
+                _compose(application, settings)
             yield
             return
         manager = GatewaySessionManager(build_server_parameters(settings))
-        application.state.service = _build_service(settings, McpAiProvider(manager))
+        _compose(application, settings, McpAiProvider(manager))
         async with anyio.create_task_group() as tg:
             tg.start_soon(manager.run)  # the app starts even if the gateway is broken
             try:
@@ -99,6 +117,8 @@ def create_app(settings: Settings | None = None, *, service: GameService | None 
     app = FastAPI(title="Detective AI", lifespan=lifespan)
     if service is not None:
         app.state.service = service
+    if interrogation is not None:
+        app.state.interrogation = interrogation
     register_error_handlers(app)
     app.include_router(router)
     _mount_frontend(app, settings)

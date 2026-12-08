@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,12 +74,17 @@ describe("case file content (T11, AC-13, AC-33)", () => {
 
   it("test_t11_ac13_shows_suspects_with_name_role_and_description", async () => {
     await openCaseFile();
-    expect(screen.getByText(/Lucía Ferrer/)).toBeTruthy();
-    expect(screen.getByText(/conservadora/)).toBeTruthy();
-    expect(screen.getByText(/Cuida la colección desde hace una década\./)).toBeTruthy();
-    expect(screen.getByText(/Martín Ibarra/)).toBeTruthy();
-    expect(screen.getByText(/vigilante/)).toBeTruthy();
-    expect(screen.getByText(/Hace la ronda nocturna de la galería\./)).toBeTruthy();
+    const suspectsSection = screen
+      .getByRole("heading", { level: 3, name: "Sospechosos" })
+      .closest("section");
+    expect(suspectsSection).not.toBeNull();
+    const suspects = within(suspectsSection as HTMLElement);
+    expect(suspects.getByText(/Lucía Ferrer/)).toBeTruthy();
+    expect(suspects.getByText(/conservadora/)).toBeTruthy();
+    expect(suspects.getByText(/Cuida la colección desde hace una década\./)).toBeTruthy();
+    expect(suspects.getByText(/Martín Ibarra/)).toBeTruthy();
+    expect(suspects.getByText(/vigilante/)).toBeTruthy();
+    expect(suspects.getByText(/Hace la ronda nocturna de la galería\./)).toBeTruthy();
   });
 
   it("test_t11_ac13_case_file_has_no_alibi", async () => {
@@ -113,6 +119,28 @@ describe("origin label (T11, AC-23, Q-3)", () => {
   it("test_t11_origin_llm_does_not_show_caso_por_plantillas", async () => {
     await openCaseFile({ origin: "llm" });
     expect(screen.queryByText(/Caso por plantillas/)).toBeNull();
+  });
+});
+
+describe("interrogation panel in the case file (S2-T10, S2-AC-1, S2-AC-36)", () => {
+  it("test_s2t10_ac36_case_file_embeds_interrogation_panel_with_its_suspects", async () => {
+    const { calls } = await openCaseFile();
+    const region = screen.getByRole("region", { name: "Interrogatorio" });
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Interrogatorio" }),
+    ).toBeTruthy();
+    for (const name of [/Lucía Ferrer/, /Martín Ibarra/]) {
+      const button = region.querySelector("button");
+      expect(button).not.toBeNull();
+      expect(
+        Array.from(region.querySelectorAll("button")).some((b) =>
+          name.test(b.textContent ?? ""),
+        ),
+      ).toBe(true);
+    }
+    expect(
+      calls.some((c) => c.path.includes("/conversation")),
+    ).toBe(false);
   });
 });
 

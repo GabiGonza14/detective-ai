@@ -599,7 +599,7 @@ def test_issue20_save_fails_fast_when_another_writer_holds_the_lock(
 # --------------------------------------------------------------------------- migration
 def test_r7_migration_sets_user_version(repo: Any, conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert version != 0
+    assert version == 2
 
 
 def test_r7_reopening_does_not_reapply_schema(

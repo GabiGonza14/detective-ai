@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.domain.interrogation import SuspectContext, Turn, history_window
 from app.domain.ports import AiProvider
 from contracts.suspect import (
+    DATA_BUDGET_CHARS,
     AlibiInfo,
     CaseInfo,
     HistoryTurn,
@@ -24,6 +25,7 @@ from contracts.suspect import (
     SuspectReplyDraft,
     SuspectReplyRequest,
     VictimInfo,
+    request_data_chars,
 )
 
 
@@ -35,7 +37,7 @@ def _build_request(
 ) -> SuspectReplyRequest:
     case, me = context.case, context.me
     alibi = me.declared_alibi
-    return SuspectReplyRequest(
+    request = SuspectReplyRequest(
         case=CaseInfo(
             title=case.title,
             discovery_time=case.discovery_time,
@@ -69,6 +71,22 @@ def _build_request(
         player_message=message,
         feedback=list(feedback) or None,
     )
+    return _fit_history(request)
+
+
+def _fit_history(request: SuspectReplyRequest) -> SuspectReplyRequest:
+    """S2-D-11: drop whole turns, oldest first, until the data block fits its budget.
+
+    Only the history is shaped (case, me, others, feedback and the player message are never
+    touched) and only the request sent to the LLM: the persisted history does not change.
+    The character budget is approximate (3 characters per token); the real tokens are
+    verified in S2-T15 with `prompt_eval_count`.
+    """
+    history = list(request.history)
+    while history and request_data_chars(request) > DATA_BUDGET_CHARS:
+        history.pop(0)
+        request = request.model_copy(update={"history": list(history)})
+    return request
 
 
 class InvalidSuspectRequestError(Exception):

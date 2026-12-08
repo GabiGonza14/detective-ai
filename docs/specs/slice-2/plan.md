@@ -124,9 +124,29 @@ Todos los modelos son `frozen` y tienen `extra="forbid"`. Constantes:
   - `seed` = semilla por turno (`secrets.randbits(63)`, no se persiste) + n.º
     de intento.
 
-  El presupuesto de contexto en el peor caso (6 turnos al máximo) es de
-  ≈ 9–10 KB de datos. Que cabe en 4096 tokens se verifica en S2-T12 con el
-  recuento de caracteres y en S2-T15 con `prompt_eval_count`.
+  Estimación inicial, **superada por S2-D-11**: el presupuesto de contexto en
+  el peor caso (6 turnos al máximo) sería de ≈ 9–10 KB de datos. La medición
+  de S2-T12 con los topes reales dio 11.870 caracteres (ver el párrafo
+  siguiente).
+
+  **Ventana dinámica por caracteres (S2-D-11, director, 08/12/2026).** En
+  S2-T12, con los topes reales del contrato, el peor caso sumó 12.701
+  caracteres (prompt 831 + datos 11.870), por encima del presupuesto de
+  11.088 = (4096 − 400) × 3. Se mantiene `num_ctx` 4096 y:
+  - el historial enviado al LLM es de **hasta 6 turnos**, y se descartan
+    **solo turnos completos, empezando por los más antiguos**, hasta que el
+    request cabe en el presupuesto de datos (presupuesto total menos la
+    reserva del prompt `system`);
+  - el tamaño se mide sobre el JSON tal como se envía (compacto, sin campos
+    nulos y con `<`/`>` escapados);
+  - nunca se recortan las reglas del prompt, los datos del caso, el dossier
+    del sospechoso (coartada, hechos autorizados, secreto), el `feedback` ni
+    la pregunta actual;
+  - el historial persistido **no se modifica**: la ventana afecta solo al
+    contexto del LLM;
+  - el presupuesto por caracteres (3 caracteres por token) es una
+    **aproximación conservadora**, no un recuento de tokens. Los tokens
+    reales se verifican en S2-T15 con `prompt_eval_count`.
 - **Modo registro** (`GATEWAY_RECORD_DIR`) y logs: como D10. stderr registra
   solo el código y la duración.
 
@@ -428,6 +448,7 @@ no se modifica.
 | S2-D-8 | 2 rutas y 7 códigos nuevos | Una ruta con todas las conversaciones | Carga por sospechoso | Aprobada |
 | S2-D-9 | Panel en `CaseFileView`, sin dependencias | Ruta propia | Menos cambios de router | Aprobada |
 | S2-D-10 | `evals/s2` reutiliza `evals/s1` como módulo | Copiar o refactorizar el arnés de S1 | Sin tocar evidencia de S1 | Aprobada |
+| S2-D-11 | Ventana dinámica por caracteres de hasta 6 turnos (§2.4): se descartan los turnos completos más antiguos solo en el contexto del LLM; `num_ctx` 4096 | Historial fijo de 4 turnos; subir `num_ctx`; medir solo en T15 | Memoria completa en partidas normales y peor caso acotado, a cambio de un presupuesto aproximado | Aprobada (director, 08/12/2026) |
 
 ## 12. Preguntas para el director (resueltas el 07/12/2026)
 
@@ -474,7 +495,7 @@ al culpable entre partidas.
 | Latencia: la recarga del modelo (`keep_alive` 2m) entre turnos puede consumir los 60 s | Se mide `load_duration`; calibración de D-10 |
 | RAM insuficiente para evaluar | Puertas de S1 sin cambios; resultados pendientes declarados |
 | Señal estructural (el culpable no recibe `whereabouts`) | El prompt no la explica; validador uniforme |
-| Desbordamiento de `num_ctx` con 6 turnos largos | Cálculo en S2-T12; `prompt_eval_count` en las evals |
+| Desbordamiento de `num_ctx` con 6 turnos largos | Ventana dinámica por caracteres (S2-D-11); prueba del peor caso real en S2-T12; `prompt_eval_count` en las evals (el presupuesto por caracteres es aproximado) |
 | Lectura privada nueva | Método único, sin solución ni semilla; DTO construidos campo a campo; escaneo de API |
 | Cliente que aborta y turno guardado igualmente | Timeout del cliente de 75 s, mayor que los 60 s del servidor; la recarga muestra el estado real |
 | Prompt injection residual | Datos delimitados + validador; evals S2-NFR-9 |

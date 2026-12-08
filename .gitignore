@@ -24,6 +24,9 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# Local evaluation results (may hold canonical cases, prompts and literal replies)
+evals/*/results/
+
 # Playwright and Vitest artifacts
 test-results/
 playwright-report/

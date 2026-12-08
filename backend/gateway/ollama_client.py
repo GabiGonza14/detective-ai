@@ -63,7 +63,13 @@ class OllamaClient:
         self._transport = transport
 
     async def chat(
-        self, messages: list[dict[str, Any]], *, schema: dict[str, Any], seed: int, timeout_s: float
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        schema: dict[str, Any],
+        seed: int,
+        timeout_s: float,
+        num_predict: int = NUM_PREDICT,
     ) -> OllamaReply:
         deadline = timeout_s - CLIENT_MARGIN_S
         if not deadline > 0:
@@ -77,7 +83,7 @@ class OllamaClient:
                 "num_ctx": NUM_CTX,
                 "temperature": TEMPERATURE,
                 "seed": seed,
-                "num_predict": NUM_PREDICT,
+                "num_predict": num_predict,
             },
             "keep_alive": KEEP_ALIVE,
         }

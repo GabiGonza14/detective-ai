@@ -3296,6 +3296,8 @@
 - Evidencia: Issue #30; rama `feat/slice-2-mcp-suspect`; commit, push y
   PR autorizados por el director tras resolver el presupuesto, superar la
   regresión y obtener la aprobación del reviewer.
-- Estado: completado a la espera del merge del director. Pendientes:
-  revisión de `questions.json` por el director, S2-T15 (ejecución real, no
-  autorizada todavía) y S2-T16.
+- Revisión de `questions.json` (director, 08/12/2026): **aprobado** tal como
+  está en el PR #31 (SHA-256 `facf8de6…c7c3b`), con las sondas, el guion, los
+  ataques, la rúbrica y los umbrales.
+- Estado: completado a la espera del merge del director. Pendientes: S2-T15
+  (ejecución real, no autorizada todavía) y S2-T16.

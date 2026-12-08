@@ -10,6 +10,8 @@ and length are rules of the suspect validator (S-1).
 
 from __future__ import annotations
 
+import json
+
 from pydantic import BaseModel, ConfigDict, Field
 
 SUSPECT_PROMPT_VERSION = "suspect_reply.v1"
@@ -18,6 +20,15 @@ MAX_REPLY_CHARS = 800
 MAX_HISTORY_TURNS = 6
 MAX_OTHERS = 2
 MAX_FEEDBACK = 4
+
+# S2-D-11: character budget of the prompt. It is an approximation (3 characters per token);
+# the real tokens are verified in S2-T15 with `prompt_eval_count`.
+NUM_CTX = 4096
+SUSPECT_NUM_PREDICT = 400
+CHARS_PER_TOKEN = 3
+CONTEXT_BUDGET_CHARS = (NUM_CTX - SUSPECT_NUM_PREDICT) * CHARS_PER_TOKEN
+SYSTEM_PROMPT_RESERVE_CHARS = 1200  # system prompt (831) + the two data delimiters
+DATA_BUDGET_CHARS = CONTEXT_BUDGET_CHARS - SYSTEM_PROMPT_RESERVE_CHARS
 
 
 class _Strict(BaseModel):
@@ -98,6 +109,25 @@ class SuspectReplyRequest(_Strict):
     player_message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     limits: SuspectLimits = SuspectLimits()
     feedback: list[str] | None = Field(default=None, max_length=MAX_FEEDBACK)
+
+
+def serialize_request_data(request: SuspectReplyRequest) -> str:
+    """The data block of the prompt: the gateway sends it and the agent measures it.
+
+    `<` and `>` are escaped (still valid JSON, same decoded text), so the data cannot
+    contain the closing delimiter and cannot leave its block.
+    """
+    data = json.dumps(
+        request.model_dump(mode="json", exclude_none=True),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return data.replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+def request_data_chars(request: SuspectReplyRequest) -> int:
+    """Characters of the data block exactly as the gateway sends it."""
+    return len(serialize_request_data(request))
 
 
 class SuspectReplyDraft(_Strict):

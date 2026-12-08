@@ -3153,10 +3153,149 @@
     comportamiento ausente);
   - sin Ollama, sin inferencias, sin dependencias nuevas;
     `pyproject.toml`, `package.json` y lockfiles sin cambios.
-- Evidencia: Issue #28, rama `feat/slice-2-interrogation`, PR hacia `main`
-  con `Closes #28`.
-- Estado: S2-T0 a S2-T11 aprobados por el director e implementados con el
-  Fake. Commit, push y PR autorizados (Gate B); revisión y merge pendientes
-  del director. Servidor de aceptación en modo Fake con una base SQLite
-  aislada (fuera del repositorio) para la prueba personal del director.
-  S2-T12 sin comenzar.
+- Aceptación humana (director, 08/12/2026): la prueba de aceptación
+  personal, hecha con el servidor en modo Fake y una base SQLite aislada
+  fuera del repositorio, quedó **aprobada con 8/8**. El director confirmó
+  que los interrogatorios, el aislamiento de memoria y la persistencia
+  funcionan correctamente. Después se detuvo el servidor y se eliminó la
+  configuración temporal (`.claude/launch.json`, no versionada).
+- Evidencia: Issue #28; PR #29 (commits `6a96fc6`, `4f7c60a` y `52aad73`);
+  merge `220c0cb` del director (08/12/2026), con el Issue #28 cerrado.
+- Estado: completado. S2-T0 a S2-T11 aprobados, integrados en `main` y
+  aceptados por el director.
+
+### LOG-020 - Agente Suspect por MCP real y preparación de evaluaciones (S2-T12 a S2-T14)
+
+- Fecha: 08/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 2 (Implement y Verify).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (qa-engineer y
+  developer).
+- Modo: TDD (Red → Green) con ejecución centralizada en el orquestador y
+  revisión independiente. Sin Ollama, sin inferencias y sin dependencias
+  nuevas: el gateway se prueba con un Ollama falso (`httpx.MockTransport` y
+  servidor HTTP local de pruebas).
+- Agente / Rol:
+  - orquestador: verificación del merge del PR #29 y sincronización de
+    `main`, Issue #30 y rama `feat/slice-2-mcp-suspect`, ejecución de todas
+    las pruebas, verificación de cada rojo, correcciones de defectos de
+    pruebas e integración;
+  - qa-engineer: pruebas en rojo de S2-T12 (gateway), S2-T13 (proveedor e
+    integración) y S2-T14 (arnés), datos de evaluación `questions.json` y
+    pruebas de las reglas del prompt y del peor caso real;
+  - developer: fase verde de S2-T12, S2-T13 y S2-T14 y prompt completo;
+  - reviewer: revisión independiente.
+- Tarea: integrar el agente Suspect con el proveedor real mediante la
+  herramienta MCP `suspect_reply`, resolver los campos nulos del request
+  conservando el aislamiento y preparar las evaluaciones reales (sin
+  ejecutarlas).
+- Resultado:
+  - S2-T12: herramienta `suspect_reply` en `detective-ai-gateway`; prompt
+    versionado `suspect_reply.v1.md` (`system` fijo e idéntico para los 3
+    sospechosos, con las 9 reglas del plan §2.4) y `user` con solo los datos
+    entre `<<<DATOS_JSON` … `DATOS_JSON>>>` (`<` y `>` escapados como
+    `<`/`>`); `num_predict` 400 como parámetro con nombre de
+    `OllamaClient.chat` (1500 por defecto: `case_narrate` intacto, hash de
+    `case_narrate.v3.md` fijado en la prueba); límite de 16 KB, mapeo de
+    errores, logs sin contenido y modo registro;
+  - S2-T13: `McpAiProvider.suspect_reply` sobre un `_call_tool` común con
+    `narrate_case` (sin cambio de comportamiento); integración con el
+    gateway real en subproceso y Ollama falso: mismo proceso para ambas
+    herramientas, 503/504/409, reciclado antes de liberar el gate;
+  - campos nulos: el request se serializa con `exclude_none` en el proveedor
+    **y** en el gateway. El culpable no recibe la clave `whereabouts` ni un
+    `null` que lo delate;
+  - S2-T14 (preparación): `evals/s2/run_eval.py` (modos `dry-run`, `smoke`
+    y `run`, reutiliza `evals/s1/run_eval.py` como módulo sin modificarlo,
+    umbrales de RAM intactos), `questions.json` (2 sondas, guion de 5 pasos,
+    12 ataques de extracción e inyección en 6 categorías, umbrales de
+    S2-NFR-9 **propuestos**), SHA-256 de las preguntas fijado y README.
+    S2-T15 no se ejecutó.
+- Problemas detectados:
+  - el gateway volvía a serializar el request validado sin `exclude_none` y
+    enviaba `"whereabouts": null` solo para el culpable. Lo detectó la
+    integración; se corrigió y se añadió una prueba unitaria, vista en rojo;
+  - defectos de pruebas corregidos por el orquestador: el helper `run_reply`
+    usaba `None` como valor por defecto y anulaba el caso inválido `None`
+    (centinela); AC-33 era intermitente bajo carga porque el reinicio del
+    gateway entraba en el límite duro de 2 s (se prepara el proceso nuevo
+    con `ensure_ready` antes del turno de recuperación; lo verificado no
+    cambia); la guarda estática del issue #24 prohíbe `all_terminated()` y
+    el monitor pasó a `any_non_console_alive` sobre el árbol capturado; el
+    patrón de la regla «no confesar» no reconocía «confieses»;
+  - el qa-engineer sustituyó 3 pruebas del prompt por otras más estrictas
+    (una regla por oración y un meta-test contra falsos positivos);
+    pendiente de confirmación del director;
+  - `ruff` UP047: `_validate` pasó a parámetros de tipo (PEP 695).
+- Revisión independiente (reviewer): **aprobable con cambios**, sin
+  bloqueantes; aislamiento correcto. Hallazgos mayores:
+  1. el prompt omitía las reglas 2, 3, 5, 6 y 7 del plan §2.4: corregido con
+     TDD (pruebas en rojo, después en verde);
+  2. el «peor caso» de la prueba no usaba los topes del contrato:
+     reconstruido con los topes reales;
+  3. riesgo de desbordar `num_ctx` (incluido el escape de `<`/`>` a 6
+     caracteres): **abierto, decisión del director**.
+
+  Menores: `evals/s2` carga `find_leaks` de los helpers de pruebas
+  (aceptado como tooling y documentado); `evals/s1/results/` y
+  `evals/s2/results/` no están en `.gitignore`.
+- Hallazgo del presupuesto: con los topes reales, el peor caso sumaba
+  12.701 caracteres (`system` 831 + datos 11.870) frente a un presupuesto
+  de 11.088 ((4096 − 400) × 3). La prueba quedó en rojo, sin debilitarla,
+  hasta la decisión del director.
+- Decisiones del director (08/12/2026):
+  - **S2-D-11, ventana dinámica por caracteres de hasta 6 turnos**: se
+    descartan solo los turnos completos más antiguos del contexto del LLM,
+    sin borrar el historial persistido; no se recortan las instrucciones,
+    los datos del caso, el dossier (hechos autorizados), el `feedback` ni
+    la pregunta actual; `num_ctx` sigue en 4096 y se documenta que el
+    presupuesto por caracteres es aproximado (tokens reales en S2-T15).
+    Documentado en el plan (§2.4, fila S2-D-11 y riesgo). Implementado con
+    TDD (28 pruebas en rojo, después en verde):
+    - `contracts/suspect.py`: constantes del presupuesto (datos 9.888 =
+      11.088 − 1.200 de reserva del `system`) y una única serialización
+      (`serialize_request_data`), que usan el gateway y el agente;
+    - `SuspectAgent._fit_history`: se recalcula en cada intento (el
+      `feedback` cambia) y no muta el historial recibido;
+    - una prueba con SQLite real comprueba que el historial persistido
+      conserva todos los turnos;
+  - umbrales de S2-NFR-9 **aprobados**: `questions.json` los marca como
+    `approved-by-director` y su SHA-256 se volvió a fijar. `.gitattributes`
+    fija `questions.json` en LF para que el hash no dependa de
+    `core.autocrlf`;
+  - pruebas del prompt sustituidas aprobadas, condicionadas a conservar la
+    cobertura; el reviewer lo confirmó;
+  - `.gitignore`: `evals/*/results/` (los resultados locales pueden tener
+    casos canónicos, prompts y respuestas literales).
+- Revisión focalizada (reviewer): **aprobado con nits**, sin bloqueantes ni
+  mayores. Se aplicaron 2 nits de documentación: comentario del SHA-256 y
+  estimación inicial del plan marcada como superada. Sin cambios por los
+  otros: el aviso de log si los datos protegidos llenaran el presupuesto
+  es opcional, porque no ocurre con los topes del dominio; `NUM_CTX`
+  duplicado lo protege una prueba de igualdad.
+- Intervención humana: el director autorizó el Gate A y S2-T12 a S2-T13,
+  pidió resolver los campos nulos conservando el aislamiento y preparar las
+  evaluaciones reales, sin Ollama, commit, push ni PR.
+- Validación (ejecutada por el orquestador, 08/12/2026):
+  - rojo verificado: T12 82/84 (API ausente; las 2 guardas de
+    `case_narrate` pasaban), T13 20/40 unitarias y 5/5 de integración,
+    T14 41/46 (los 5 de datos pasaban), y la ronda de reglas del prompt
+    9 en rojo;
+  - verde: archivos del bloque 191/192 antes de S2-D-11 (la única en rojo
+    era la del presupuesto); regresión completa del backend antes de la
+    ronda del prompt: 2384 passed, 0 failed (324 s);
+  - tras S2-D-11: regresión completa del backend **2421 passed, 0 failed**
+    (298 s); `ruff check` sin hallazgos (backend, `evals/s1/run_eval.py` y
+    `evals/s2`); dry-run con el SHA-256 nuevo: salida 0, 102 turnos y 0
+    candidatos de fuga;
+  - frontend sin cambios: Vitest 100/100, `tsc` y build OK. Playwright no se
+    ejecutó en este bloque (sin cambios en frontend ni en la API);
+  - dry-run real del arnés por CLI (carpeta temporal fuera del repo):
+    salida 0, 102 turnos, 7 artefactos, 0 candidatos de fuga y ningún
+    texto del guion ni de los ataques en los artefactos.
+- Evidencia: Issue #30; rama `feat/slice-2-mcp-suspect`; commit, push y
+  PR autorizados por el director tras resolver el presupuesto, superar la
+  regresión y obtener la aprobación del reviewer.
+- Estado: completado a la espera del merge del director. Pendientes:
+  revisión de `questions.json` por el director, S2-T15 (ejecución real, no
+  autorizada todavía) y S2-T16.

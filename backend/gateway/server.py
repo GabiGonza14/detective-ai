@@ -14,15 +14,25 @@ import os
 import sys
 import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from contracts.narrative import PROMPT_VERSION, NarrativeDraft, NarrativeRequest
+from contracts.suspect import (
+    SUSPECT_NUM_PREDICT,
+    SUSPECT_PROMPT_VERSION,
+    SuspectReplyDraft,
+    SuspectReplyRequest,
+    serialize_request_data,
+)
 from gateway.ollama_client import (
+    NUM_PREDICT,
     GatewayProviderError,
     GatewayTimeout,
     GatewayUnavailable,
@@ -33,6 +43,9 @@ MAX_REQUEST_BYTES = 16 * 1024
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v3.md"
+SUSPECT_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "suspect_reply.v1.md"
+DATA_OPEN = "<<<DATOS_JSON"
+DATA_CLOSE = "DATOS_JSON>>>"
 _PLACEHOLDER = "{request_json}"
 TARGET_RATIO = 0.8
 _LIMIT_KINDS = ("victim", "item", "location", "suspect")
@@ -62,6 +75,12 @@ def _prompt_template() -> tuple[str, str]:
     return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
 
 
+@cache
+def _suspect_prompt() -> tuple[str, str]:
+    raw = SUSPECT_PROMPT_PATH.read_bytes()
+    return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+
+
 def _is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
@@ -80,36 +99,51 @@ def _record(
         logger.warning("record write failed")
 
 
-async def narrate(
-    request: dict[str, Any],
+@dataclass(frozen=True)
+class _Call:
+    """What a tool asks of the model: the messages, the output schema and the prompt identity."""
+
+    messages: list[dict[str, str]]
+    schema: dict[str, Any]
+    num_predict: int
+    prompt_version: str
+    prompt_sha256: str
+
+
+async def _execute(
+    tool: str,
+    prepare: Callable[[], _Call | None],
     timeout_s: float,
     seed: int,
     *,
     client: OllamaClient,
     record_dir: Path | None,
 ) -> dict[str, Any]:
-    """Body of the `case_narrate` tool; returns `{content, meta}` or `{error: CODE}`."""
+    """Common body of the tools; `prepare` returns None for an invalid request."""
     started = time.perf_counter()
     messages: list[dict[str, str]] | None = None
     code: str | None = None
     content: str | None = None
     meta: dict[str, Any] = {}
     try:
-        validated = _validate(request, timeout_s, seed)
-        if validated is None:
+        call = prepare()
+        if call is None:
             code = "INVALID_REQUEST"
         else:
-            template, digest = _prompt_template()
-            request_json = json.dumps(
-                validated.model_dump(mode="json"), ensure_ascii=False, indent=2
-            )
-            prompt = _render(template, validated, request_json)
-            messages = [{"role": "user", "content": prompt}]
+            messages = call.messages
             reply = await client.chat(
-                messages, schema=NarrativeDraft.model_json_schema(), seed=seed, timeout_s=timeout_s
+                messages,
+                schema=call.schema,
+                seed=seed,
+                timeout_s=timeout_s,
+                num_predict=call.num_predict,
             )
             content = reply.content
-            meta = {**reply.meta, "prompt_version": PROMPT_VERSION, "prompt_sha256": digest}
+            meta = {
+                **reply.meta,
+                "prompt_version": call.prompt_version,
+                "prompt_sha256": call.prompt_sha256,
+            }
     except GatewayUnavailable:
         code = "UNAVAILABLE"
     except GatewayTimeout:
@@ -123,13 +157,78 @@ async def narrate(
     _record(record_dir, messages, content, code)
     if code is not None or content is None:
         code = code or "PROVIDER_ERROR"
-        logger.warning("case_narrate failed code=%s elapsed_ms=%d", code, elapsed_ms)
+        logger.warning("%s failed code=%s elapsed_ms=%d", tool, code, elapsed_ms)
         return {"error": code}
-    logger.info("case_narrate ok elapsed_ms=%d", elapsed_ms)
+    logger.info("%s ok elapsed_ms=%d", tool, elapsed_ms)
     return {"content": content, "meta": meta}
 
 
-def _validate(request: Any, timeout_s: Any, seed: Any) -> NarrativeRequest | None:
+async def narrate(
+    request: dict[str, Any],
+    timeout_s: float,
+    seed: int,
+    *,
+    client: OllamaClient,
+    record_dir: Path | None,
+) -> dict[str, Any]:
+    """Body of the `case_narrate` tool; returns `{content, meta}` or `{error: CODE}`."""
+
+    def prepare() -> _Call | None:
+        validated = _validate(NarrativeRequest, request, timeout_s, seed)
+        if validated is None:
+            return None
+        template, digest = _prompt_template()
+        request_json = json.dumps(validated.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        prompt = _render(template, validated, request_json)
+        return _Call(
+            [{"role": "user", "content": prompt}],
+            NarrativeDraft.model_json_schema(),
+            NUM_PREDICT,
+            PROMPT_VERSION,
+            digest,
+        )
+
+    return await _execute(
+        "case_narrate", prepare, timeout_s, seed, client=client, record_dir=record_dir
+    )
+
+
+async def suspect_reply_body(
+    request: dict[str, Any],
+    timeout_s: float,
+    seed: int,
+    *,
+    client: OllamaClient,
+    record_dir: Path | None,
+) -> dict[str, Any]:
+    """Body of the `suspect_reply` tool; returns `{content, meta}` or `{error: CODE}`."""
+
+    def prepare() -> _Call | None:
+        validated = _validate(SuspectReplyRequest, request, timeout_s, seed)
+        if validated is None:
+            return None
+        system, digest = _suspect_prompt()
+        # Same serialization the agent measures (`<` and `>` escaped, see the contract).
+        data = serialize_request_data(validated)
+        return _Call(
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": f"{DATA_OPEN}\n{data}\n{DATA_CLOSE}"},
+            ],
+            SuspectReplyDraft.model_json_schema(),
+            SUSPECT_NUM_PREDICT,
+            SUSPECT_PROMPT_VERSION,
+            digest,
+        )
+
+    return await _execute(
+        "suspect_reply", prepare, timeout_s, seed, client=client, record_dir=record_dir
+    )
+
+
+def _validate[M: BaseModel](
+    model: type[M], request: Any, timeout_s: Any, seed: Any
+) -> M | None:
     if not _is_number(timeout_s) or not math.isfinite(timeout_s) or timeout_s <= 0:
         return None
     if not isinstance(seed, int) or isinstance(seed, bool):
@@ -138,7 +237,7 @@ def _validate(request: Any, timeout_s: Any, seed: Any) -> NarrativeRequest | Non
         size = len(json.dumps(request, ensure_ascii=False).encode("utf-8"))
         if size > MAX_REQUEST_BYTES:
             return None
-        return NarrativeRequest.model_validate(request)
+        return model.model_validate(request)
     except (ValidationError, TypeError, ValueError):
         return None
 
@@ -158,6 +257,19 @@ async def case_narrate(request: dict[str, Any], timeout_s: float, seed: int) -> 
     )
     record = os.environ.get("GATEWAY_RECORD_DIR")
     return await narrate(
+        request, timeout_s, seed, client=client, record_dir=Path(record) if record else None
+    )
+
+
+@mcp.tool()
+async def suspect_reply(request: dict[str, Any], timeout_s: float, seed: int) -> dict[str, Any]:
+    """Generate the reply of one suspect from its authorized context."""
+    client = OllamaClient(
+        os.environ.get("OLLAMA_BASE_URL", DEFAULT_OLLAMA_URL),
+        os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL),
+    )
+    record = os.environ.get("GATEWAY_RECORD_DIR")
+    return await suspect_reply_body(
         request, timeout_s, seed, client=client, record_dir=Path(record) if record else None
     )
 

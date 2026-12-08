@@ -24,8 +24,10 @@ from app.domain.ports import (
     NarrativeResult,
 )
 from contracts.narrative import NarrativeRequest
+from contracts.suspect import SuspectReplyRequest
 
 TOOL_NAME = "case_narrate"
+SUSPECT_TOOL_NAME = "suspect_reply"
 HARD_TIMEOUT_GRACE_S = 1.0
 REQUEST_TIMEOUT_CODE = 408
 
@@ -55,20 +57,34 @@ class McpAiProvider:
     async def narrate_case(
         self, request: NarrativeRequest, *, timeout_s: float, attempt: int, seed: int
     ) -> NarrativeResult:
+        return await self._call_tool(
+            TOOL_NAME, request.model_dump(mode="json"), timeout_s=timeout_s, seed=seed
+        )
+
+    async def suspect_reply(
+        self, request: SuspectReplyRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult:
+        # Optional keys left as None (the culprit has no `whereabouts`) are not sent at all.
+        return await self._call_tool(
+            SUSPECT_TOOL_NAME,
+            request.model_dump(mode="json", exclude_none=True),
+            timeout_s=timeout_s,
+            seed=seed,
+        )
+
+    async def _call_tool(
+        self, name: str, request: dict[str, Any], *, timeout_s: float, seed: int
+    ) -> NarrativeResult:
         started = time.perf_counter()
         session = await self._manager.ensure_ready(timeout_s)
         remaining = timeout_s - (time.perf_counter() - started)
         if remaining <= 0:
             raise AiTimeout
-        arguments = {
-            "request": request.model_dump(mode="json"),
-            "timeout_s": remaining,
-            "seed": seed,
-        }
+        arguments = {"request": request, "timeout_s": remaining, "seed": seed}
         try:
             with anyio.fail_after(remaining + HARD_TIMEOUT_GRACE_S):
                 result = await session.call_tool(
-                    TOOL_NAME, arguments, read_timeout_seconds=timedelta(seconds=remaining)
+                    name, arguments, read_timeout_seconds=timedelta(seconds=remaining)
                 )
         except anyio.get_cancelled_exc_class():
             await self._manager.recycle(math.inf)

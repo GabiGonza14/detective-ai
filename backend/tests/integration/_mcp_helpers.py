@@ -132,6 +132,46 @@ def valid_draft_responder(body: str) -> str:
     raise AssertionError("narrative request not found in the messages")
 
 
+SUSPECT_FALLBACK_REPLY = "No tengo nada mas que anadir."
+
+
+def message_text(body: str) -> str:
+    """The content of every chat message of an Ollama request body, decoded and joined."""
+    payload = json.loads(body)
+    return "\n".join(str(m.get("content", "")) for m in payload["messages"])
+
+
+def embedded_dict(text: str, required: tuple[str, ...]) -> dict[str, Any] | None:
+    """First JSON object embedded in `text` that has every key of `required`."""
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, index)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and all(key in value for key in required):
+            return value
+    return None
+
+
+def combined_responder(body: str) -> str:
+    """Fake Ollama content for `case_narrate` (a valid draft) and for `suspect_reply`.
+
+    The suspect reply is the declared alibi statement found in the request embedded in the
+    prompt (the text the validator always accepts); if it cannot be found, a neutral sentence.
+    """
+    text = message_text(body)
+    if embedded_dict(text, ("victim", "suspects")) is not None:
+        return valid_draft_responder(body)
+    request = embedded_dict(text, ("me", "player_message"))
+    reply = SUSPECT_FALLBACK_REPLY
+    if request is not None:
+        reply = str(request["me"]["declared_alibi"]["statement"])
+    return json.dumps({"reply": reply}, ensure_ascii=False)
+
+
 def closed_port_url() -> str:
     """URL of a loopback port with nothing listening."""
     import socket
@@ -270,6 +310,13 @@ def residual_processes(
     if lenient:
         psutil.wait_procs([t.proc for t in lenient], timeout=console_wait_s)
     return [_describe(t) for t in lenient if _is_alive(t.proc)]
+
+
+def any_non_console_alive(tracked: list[TrackedProcess]) -> bool:
+    """Immediate, non-waiting check for monitors: is any launcher or interpreter of the
+    captured tree still alive? Console hosts are excluded (issue #24 race); the final
+    `assert_tree_gone` still checks them with its bounded wait."""
+    return any(t.name.lower() not in CONSOLE_HOSTS and _is_alive(t.proc) for t in tracked)
 
 
 def assert_tree_gone(

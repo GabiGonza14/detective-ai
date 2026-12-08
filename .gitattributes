@@ -3,3 +3,5 @@
 # v1 was hashed and used with CRLF in its smoke; v2 and later with LF.
 backend/gateway/prompts/*.md text eol=lf
 backend/gateway/prompts/case_narrate.v1.md text eol=crlf
+# The fixed evaluation inputs are pinned by SHA-256 in evals/s2/run_eval.py.
+evals/s2/questions.json text eol=lf

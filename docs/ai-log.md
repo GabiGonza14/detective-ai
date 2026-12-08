@@ -3125,8 +3125,12 @@
   - revisión focalizada del reviewer: aprobado. Su nit de formato
     (`timeouts =[`) quedó corregido;
   - regresión: backend 2212 passed, 0 failed (262 s); `ruff` sin
-    hallazgos; Vitest 100/100; `tsc` y build OK; Playwright 16/16. El nuevo
-    Quality Gate se consulta tras el push.
+    hallazgos; Vitest 100/100; `tsc` y build OK; Playwright 16/16;
+  - nuevo análisis de SonarCloud sobre el commit `4f7c60a` (08/12/2026,
+    08:31 UTC): Quality Gate **OK**. Security, Reliability y
+    Maintainability A, duplicación 0,5 %, hotspots 0 (100 % revisados) y 0
+    incidencias abiertas (0 vulnerabilidades, 0 bugs y 0 code smells).
+    Ninguna regla se desactivó ni se excluyó del análisis.
 - Pendientes (no bloqueantes):
   - serializar el request sin campos nulos (`whereabouts` del culpable) y
     comprobarlo en el cuerpo enviado al gateway: S2-T13;

@@ -2912,3 +2912,83 @@
   completada, regresión final en verde y reviewer «Aprobable». Gate B
   autorizado: PR hacia `main` con `Closes #24`, pendiente de revisión y merge
   por el director.
+
+### LOG-018 - Especificación y diseño del Slice 2 (interrogatorio y memoria)
+
+- Fecha: 07/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 2 (Specify, Clarify, Plan y
+  Tasks).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y architect) y Sonnet (product-owner).
+- Modo: SDD con puerta de calidad y decisiones del director.
+- Agente / Rol:
+  - orquestador: cierre del Slice 1, Gate A, auditoría del contexto privado
+    en el código, preguntas al director y revisión de coherencia;
+  - product-owner: `docs/specs/slice-2/spec.md`;
+  - architect: `docs/specs/slice-2/plan.md` y `tasks.md`.
+- Tarea: especificar y diseñar RF04 (interrogar sospechosos por chat) y RF05
+  (memoria conversacional por sospechoso), reutilizando la infraestructura
+  del Slice 1.
+- Resultado:
+  - cierre del Slice 1: el director integró el PR #25 (merge `c3c7246`); el
+    Issue #24 quedó cerrado como completado; `main` sincronizado. El
+    servidor de la prueba de aceptación se detuvo y se eliminó su
+    configuración temporal (`.claude/launch.json`, no versionada);
+  - Gate A: Issue #26 (etiqueta `documentation`) y rama `docs/slice-2-spec`;
+  - spec: 33 requisitos (S2-R-1 a S2-R-33), 12 reglas de negocio, 9 NFR y 40
+    criterios de aceptación. Contexto autorizado por sospechoso («Recibe» y
+    «Nunca recibe»). El culpable no recibe su paradero real ni datos de la
+    solución;
+  - plan: 10 decisiones técnicas propuestas (S2-D-1 a S2-D-10):
+    - herramienta `suspect_reply` en el mismo gateway y la misma sesión MCP,
+      con prompt `suspect_reply.v1`;
+    - validador determinista S-1 a S-9;
+    - tabla `interrogation_turns`, append-only, con migración a
+      `user_version = 2`;
+    - lock de inferencia compartido y 2 rutas de API;
+    - panel de conversación sin dependencias nuevas;
+  - tareas: 17 (S2-T0 a S2-T16). Primero la vertical slice con el proveedor
+    Fake (T0–T11) y después la integración MCP real y las evaluaciones
+    (T12–T15). Cobertura de AC: 40/40.
+- Problemas detectados:
+  - el architect agotó su límite de turnos leyendo sin escribir; se reanudó
+    con la instrucción de escribir directamente;
+  - riesgo del plan: la coartada del culpable abarca exactamente robo ± 30
+    min (motor del Slice 1), así que su punto medio permite deducir la hora
+    del robo. Queda como observación, fuera del alcance del Slice 2.
+- Intervención humana:
+  - el director autorizó el Gate A del Slice 2 y fijó las prioridades;
+  - respondió las 12 preguntas de la spec aceptando las recomendaciones: el
+    culpable mantiene su coartada sin confesar y solo recibe su versión
+    declarada; los sospechosos solo conocen lo propio; mensaje ≤ 500,
+    respuesta ≤ 800, 20 turnos, 6 turnos al modelo; error controlado sin
+    guardar el turno; 3 intentos y 60 s (provisional); rechazo sin cola; sin
+    reinicio ni regeneración.
+- Validación:
+  - auditoría del orquestador en el código (`facts_engine.py`,
+    `catalogs/easy_v1.py`): los hechos autorizados y el secreto del culpable
+    no contienen datos de la solución, condición de la decisión D-2;
+  - puerta de calidad SDD de la spec: ambigüedades críticas = 0, términos
+    definidos, errores y límites documentados y fuera de alcance explícito;
+  - revisión de coherencia del orquestador: estructura del plan, tareas
+    S2-T0 a S2-T16 y ausencia de dependencias nuevas. Sin código, sin
+    inferencias y sin Ollama.
+- Aprobación (director, 07/12/2026):
+  - aprobó la spec, el plan, las tareas y las recomendaciones P-1 (contexto
+    privado leído de SQLite), P-2 (se mantiene el mensaje de la API del
+    Slice 1) y P-3 (parámetros provisionales);
+  - fijó que los parámetros y el plazo de 60 s son provisionales y que los
+    tres intentos comparten el presupuesto temporal total del turno. Queda
+    explícito en la spec (S2-R-16, D-10), el plan (§4, S2-D-5) y la
+    verificación de S2-T7;
+  - ordenó documentar el defecto del punto medio de la coartada del
+    culpable como pendiente (S2-DEF-1, spec §12 y plan §12), sin modificar
+    el motor del Slice 1;
+  - autorizó el Gate B de la documentación y el PR. Tras su merge comenzará
+    S2-T0 a S2-T11 con `FakeAiProvider`, mediante SDD, TDD y revisión
+    independiente, sin nuevas fases de planificación salvo ambigüedad
+    crítica.
+- Evidencia: Issue #26, rama `docs/slice-2-spec`, `docs/specs/slice-2/`.
+- Estado: spec, plan y tareas aprobados. Gate B autorizado: commit, push y
+  PR hacia `main` con `Closes #26`, pendiente de revisión y merge por el
+  director.

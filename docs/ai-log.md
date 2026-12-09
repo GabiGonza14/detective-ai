@@ -3670,3 +3670,81 @@
   para S2-AC-42, feedback de S-10, D-10, margen de RAM, y confirmación de
   fugas y rúbrica. No se ejecutan más inferencias ni se empieza Slice 3
   hasta el merge.
+- Cierre: el director integró el PR #33 (merge `4539a00`, 08/12/2026); el
+  Issue #32 quedó cerrado. Aprobó el cierre técnico del Slice 2 con las
+  limitaciones documentadas y mantiene pendientes D-10, la evaluación
+  oficial, la rúbrica y los defectos menores.
+
+### LOG-022 - Especificación y diseño del Slice 3 (acusación y evaluación)
+
+- Fecha: 08/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 3 (Specify, Clarify, Plan y
+  Tasks).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y architect) y Sonnet (product-owner).
+- Modo: SDD con puerta de calidad y decisiones del director.
+- Agente / Rol:
+  - orquestador: verificación del merge del PR #33, sincronización de
+    `main`, Gate A, revisión de coherencia, corrección de las incoherencias
+    de la spec y verificación de las decisiones frente a las precisiones;
+  - product-owner: `docs/specs/slice-3/spec.md`;
+  - architect: `docs/specs/slice-3/plan.md` y `tasks.md`.
+- Tarea: especificar y diseñar RF08 (acusación final) y RF09 (evaluación y
+  retroalimentación), reutilizando la infraestructura de los Slices 1 y 2.
+- Resultado:
+  - Gate A: Issue #34 (etiqueta `documentation`) y rama
+    `docs/slice-3-spec`;
+  - spec: 31 requisitos (S3-R-1 a S3-R-31), 11 reglas de negocio, 7 NFR y
+    31 criterios de aceptación. Puntuación determinista 40/30/30; veredicto
+    según el culpable; el método no lo elige el jugador;
+  - plan: 11 decisiones técnicas (S3-D-1 a S3-D-11):
+    - entrada mínima del Evaluador (`build_evaluator_input`) y lectura
+      privada separada `load_evaluation_basis`;
+    - migración v3 con 3 tablas inmutables; el cierre es la existencia de
+      la acusación, con triggers que bloquean turnos e inspecciones;
+    - `evaluate` puro con `SCORING_VERSION`; validador F-1..F-7;
+    - herramienta `accusation_feedback` en el mismo gateway, `num_predict`
+      500; el bucle de reintentos de S2 se reutiliza;
+    - solo se persiste la retroalimentación aprobada; la mínima se calcula
+      al leer;
+    - `POST`/`GET …/accusation`, `GET /api/motives` y `closed` en el
+      expediente; interfaz dentro de `CaseFileView`;
+  - tareas: 17 (S3-T0 a S3-T16) en 4 bloques: A con el proveedor Fake de
+    punta a punta, B con la IA, C con la interfaz y D con smoke y
+    documentación. Cobertura automatizada: 30/31 AC; S3-AC-30 exige una
+    evaluación con modelo real autorizada aparte.
+- Problemas detectados (señalados por el architect y corregidos por el
+  orquestador tras las decisiones del director):
+  - S3-R-1 permitía acusar sin inspeccionar, pero Q-4 exige al menos 1
+    evidencia descubierta: la acción sigue disponible y el envío se
+    bloquea con un aviso mientras no haya evidencias;
+  - varios AC daban por resueltas Q-2, Q-3 y Q-5: quedan alineados con las
+    decisiones;
+  - no estaba claro si una partida cerrada permitía reinspeccionar: se
+    rechaza toda acción nueva y lo descubierto sigue consultable;
+  - S3-AC-30 exigía la rúbrica con modelo real: queda «no ejecutado» hasta
+    una autorización aparte;
+  - los motivos del catálogo no tienen etiquetas cortas: el selector usa el
+    texto del catálogo, sin crear etiquetas nuevas.
+- Intervención humana:
+  - el director integró el PR #33, aprobó el cierre técnico del Slice 2 y
+    autorizó el Gate A del Slice 3 con 5 prioridades;
+  - aprobó Q-1 a Q-6 con la opción recomendada y S3-D-1 a S3-D-11;
+  - fijó las precisiones P-1 a P-5: puntuación y veredicto exclusivamente
+    deterministas; sin evidencias duplicadas; partida cerrada de solo
+    lectura con lo descubierto y las conversaciones consultables;
+    conservación sin duplicaciones si falla la IA; solución al Evaluador
+    solo dentro del flujo de cierre;
+  - autorizó commit, push y PR de la documentación tras la revisión.
+- Validación:
+  - revisión de coherencia del orquestador entre spec, plan y tareas: cada
+    precisión P-n se traza a requisitos, AC, decisiones y tareas (plan §0);
+    ninguna decisión S3-D-n las contradice. Se añadió S3-AC-31 (evidencia
+    repetida cuenta una vez);
+  - puerta de calidad SDD de la spec: ambigüedades críticas = 0;
+  - sin código, sin inferencias y sin Ollama.
+- Evidencia: Issue #34, rama `docs/slice-3-spec`, `docs/specs/slice-3/`.
+- Estado: spec, plan y tareas aprobados; commit, push y PR autorizados.
+  Tras el merge comienza el bloque A con `FakeAiProvider`. Siguen
+  pendientes D-10, la evaluación oficial de S2, su rúbrica, los defectos
+  menores de S2 y S2-DEF-1.

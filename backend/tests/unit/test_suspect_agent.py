@@ -19,7 +19,8 @@ Interface imposed on the developer
         - exactly one provider.suspect_reply call per invocation, `attempt`, `timeout_s` and
           `seed` forwarded unchanged;
         - request.me/case/others come from `context` only; request.history is
-          history_window(history) as HistoryTurn(player=player_message, suspect=suspect_reply);
+          history_window(history) projected to HistoryTurn(player=player_message) (S2-D-13: the
+          stored `suspect_reply` texts never travel to the model);
           request.player_message is `message` verbatim; request.feedback = list(feedback) or None;
         - the agent keeps no state between invocations;
         - content that does not fit the schema raises pydantic.ValidationError; provider errors
@@ -202,9 +203,7 @@ async def test_s2_ac4_sends_only_the_last_six_turns_in_order() -> None:
     await _reply(provider, ctx, history=turns)
 
     sent = provider.reply_calls[0].request.history
-    assert [(h.player, h.suspect) for h in sent] == [
-        (t.player_message, t.suspect_reply) for t in turns[-MAX_HISTORY_TURNS:]
-    ]
+    assert [h.player for h in sent] == [t.player_message for t in turns[-MAX_HISTORY_TURNS:]]
 
 
 @pytest.mark.anyio
@@ -217,9 +216,29 @@ async def test_s2_ac4_sends_a_short_history_complete(count: int) -> None:
     await _reply(provider, ctx, history=turns)
 
     sent = provider.reply_calls[0].request.history
-    assert [(h.player, h.suspect) for h in sent] == [
-        (t.player_message, t.suspect_reply) for t in turns
-    ]
+    assert [h.player for h in sent] == [t.player_message for t in turns]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("count", [1, 2, MAX_HISTORY_TURNS, MAX_HISTORY_TURNS + 4])
+async def test_s2d13_ac21_request_carries_the_questions_and_no_stored_reply(count: int) -> None:
+    serialize = helpers.load("contracts.suspect").serialize_request_data
+    provider = FakeAiProvider(when_empty="valid")
+    ctx = _context(SEEDS[0], _suspect_keys(SEEDS[0])[0])
+    turns = _turns(count)
+
+    await _reply(provider, ctx, history=turns)
+
+    request = provider.reply_calls[0].request
+    window = turns[-MAX_HISTORY_TURNS:]
+    data = serialize(request)
+    assert [h.player for h in request.history] == [t.player_message for t in window]
+    for turn in turns:  # also the replies of the turns older than the window
+        assert turn.suspect_reply not in data
+        assert turn.suspect_reply not in request.model_dump_json()
+    dumped = request.model_dump(mode="json", exclude_none=True)
+    assert all(set(item) == {"player"} for item in dumped.get("history", []))
+    assert '"suspect":' not in data
 
 
 @pytest.mark.anyio

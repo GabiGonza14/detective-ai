@@ -158,7 +158,9 @@ class ReplyPolicy:
         self._enforce_hard_limit(started)
         if failure is not None:
             return failure
-        codes = self._validator.validate(dossier, suspect_id, text)
+        codes = self._validator.validate(
+            dossier, suspect_id, text, history=history, question=message
+        )
         if codes:
             return _Failure(_Reason.INVALID, feedback_for(codes, length=len(text)), codes)
         return text

@@ -140,11 +140,65 @@ async def test_s2_ac2_ac26_turns_are_listed_in_order_and_the_next_turn_sends_the
         assert [turn["player_message"] for turn in body["turns"]] == messages
         for turn in body["turns"]:
             assert set(turn) == TURN_KEYS
-            assert turn["suspect_reply"] == game.statement(1)
+        # the first turn is the alibi statement; later ones the Fake follow-up (S2-D-12)
+        assert [turn["suspect_reply"] for turn in body["turns"]] == [
+            game.statement(1), helpers.follow_up(), helpers.follow_up()
+        ]
+        # S2-D-13: the model gets the previous questions only, never the stored replies.
         history = env.fake.reply_calls[1].request.history
-        assert [(h.player, h.suspect) for h in history] == [(messages[0], game.statement(1))]
+        assert [h.model_dump() for h in history] == [{"player": messages[0]}]
         history = env.fake.reply_calls[2].request.history
-        assert [h.player for h in history] == messages[:2]
+        assert [h.model_dump() for h in history] == [
+            {"player": messages[0]},
+            {"player": messages[1]},
+        ]
+
+
+@pytest.mark.anyio
+async def test_s2d13_ac21_the_request_has_the_two_questions_and_no_reply_but_the_api_lists_all(
+    open_api: Any,
+):
+    serialize = importlib.import_module("contracts.suspect").serialize_request_data
+    async with open_api() as env:
+        game = await helpers.make_game(env)
+        for number in range(2):
+            mine = await helpers.post_message(env, game, 1, f"mia {number}")
+            other = await helpers.post_message(env, game, 2, f"ajena {number}")
+            assert (mine.status_code, other.status_code) == (201, 201)
+        assert (await helpers.post_message(env, game, 1, "mia tercera")).status_code == 201
+
+        request = env.fake.reply_calls[-1].request
+        data = serialize(request)
+        assert [h.player for h in request.history] == ["mia 0", "mia 1"]
+        assert helpers.follow_up() not in data  # reply of the stored turn 1
+        assert '"suspect":' not in data
+        assert "ajena" not in data
+        body = (await helpers.get_conversation(env, game, 1)).json()
+        assert [t["player_message"] for t in body["turns"]] == ["mia 0", "mia 1", "mia tercera"]
+        assert [t["suspect_reply"] for t in body["turns"]] == [
+            game.statement(1), helpers.follow_up(), helpers.follow_up()
+        ]
+
+
+@pytest.mark.anyio
+async def test_s2d13_ac21_with_more_than_six_turns_only_six_questions_travel_and_all_are_listed(
+    open_api: Any,
+):
+    previous = 8
+    async with open_api() as env:
+        game = await helpers.make_game(env)
+        for number in range(previous):
+            response = await helpers.post_message(env, game, 0, f"previa {number}")
+            assert response.status_code == 201
+        assert (await helpers.post_message(env, game, 0, "ultima")).status_code == 201
+
+        sent = env.fake.reply_calls[-1].request.history
+        assert [h.player for h in sent] == [f"previa {n}" for n in range(previous - 6, previous)]
+        assert all(set(h.model_dump()) == {"player"} for h in sent)
+        body = (await helpers.get_conversation(env, game, 0)).json()
+        assert len(body["turns"]) == previous + 1
+        assert all(set(t) == TURN_KEYS for t in body["turns"])
+        assert all(t["suspect_reply"] for t in body["turns"])
 
 
 @pytest.mark.anyio
@@ -155,7 +209,9 @@ async def test_s2_ac2_the_message_is_trimmed_and_may_contain_a_newline(open_api:
         multiline = await helpers.post_message(env, game, 0, "hola\nmundo")
     assert trimmed.status_code == 201
     assert trimmed.json()["player_message"] == QUESTION
+    assert trimmed.json()["suspect_reply"] == game.statement(0)
     assert multiline.status_code == 201
+    assert multiline.json()["suspect_reply"] == helpers.follow_up()
     assert multiline.json()["player_message"] == "hola\nmundo"
 
 
@@ -342,6 +398,9 @@ async def test_s2_ac29_the_21st_message_is_409_without_ai_and_the_history_is_kep
         assert turn_count(env) == 20
         listed = (await helpers.get_conversation(env, game, 0)).json()
         assert len(listed["turns"]) == 20
+        assert [t["suspect_reply"] for t in listed["turns"]] == [
+            game.statement(0), *[helpers.follow_up()] * 19
+        ]
         assert listed["turns_remaining"] == 0
         assert listed["turn_limit"] == 20
         other = await helpers.post_message(env, game, 1, "otro sospechoso")
@@ -620,7 +679,7 @@ async def test_s2_ac27_ac26_after_a_restart_the_history_is_kept_and_the_next_tur
         assert resumed.json()["turns_remaining"] == 17
         history = after.fake.reply_calls[0].request.history
         assert [h.player for h in history] == first_messages
-        assert [h.suspect for h in history] == [game.statement(0)] * 2
+        assert all(set(h.model_dump()) == {"player"} for h in history)  # S2-D-13: no replies
         assert turn_count(after) == 4
 
 

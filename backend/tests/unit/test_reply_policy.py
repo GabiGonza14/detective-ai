@@ -402,9 +402,8 @@ async def test_s2_ac20_invalid_then_valid_is_approved_with_the_same_player_messa
     assert first.player_message == second.player_message == NEUTRAL
     # Everything but the feedback is identical: same context, same history, same message.
     assert first.model_dump(exclude={"feedback"}) == second.model_dump(exclude={"feedback"})
-    assert [(t.player, t.suspect) for t in second.history] == [
-        (t.player_message, t.suspect_reply) for t in history
-    ]
+    assert [t.player for t in second.history] == [t.player_message for t in history]
+    assert [t.player for t in first.history] == [t.player_message for t in history]
 
 
 @pytest.mark.anyio
@@ -1019,10 +1018,11 @@ async def test_s2_review_an_invalid_internal_request_is_not_retried_nor_sent_to_
     fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any],
     policy_mod: Any,
 ):
-    # Not a model output: a stored turn of 900 characters cannot be built into the request
-    # (HistoryTurn.suspect allows 800). No monkeypatch is needed to provoke it.
+    # Not a model output: a stored question of 501 characters cannot be built into the request
+    # (HistoryTurn.player allows 500; S2-D-13 removed the reply from the request, so only the
+    # question can still break it). No monkeypatch is needed to provoke it.
     too_long = helpers.load("app.domain.interrogation").Turn(
-        index=0, player_message="pregunta", suspect_reply=LONG_TEXT
+        index=0, player_message="a" * 501, suspect_reply="respuesta"
     )
     for _ in range(3):
         fake.push_reply(raw("no debe pedirse"))
@@ -1046,7 +1046,7 @@ async def test_s2_review_an_invalid_internal_request_does_not_feed_the_schema_fe
     caplog: pytest.LogCaptureFixture,
 ):
     too_long = helpers.load("app.domain.interrogation").Turn(
-        index=0, player_message="pregunta", suspect_reply=LONG_TEXT
+        index=0, player_message="a" * 501, suspect_reply="respuesta"
     )
     caplog.set_level(logging.DEBUG)
     with contextlib.suppress(Exception):
@@ -1054,6 +1054,22 @@ async def test_s2_review_an_invalid_internal_request_does_not_feed_the_schema_fe
     # No "attempt N failed ... S-0" log: it was an internal error, not a model failure.
     assert "S-0" not in caplog.text
     assert fake.reply_calls == []
+
+
+@pytest.mark.anyio
+async def test_s2d13_a_long_stored_reply_no_longer_breaks_the_request(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any], scene: Scene
+):
+    # The stored reply (900 characters) never travels to the model, so it cannot invalidate
+    # the request any more; the turn is approved on the first attempt.
+    stored = helpers.load("app.domain.interrogation").Turn(
+        index=0, player_message="pregunta", suspect_reply=LONG_TEXT
+    )
+    fake.push_reply(raw(scene.valid_text))
+    approved = await run(make_policy(fake), history=[stored])
+    assert approved.text == scene.valid_text
+    assert approved.attempts == 1
+    assert [t.player for t in fake.reply_calls[0].request.history] == ["pregunta"]
 
 
 @pytest.mark.anyio
@@ -1067,3 +1083,160 @@ async def test_s2_ac35_a_successful_turn_does_not_log_the_approved_reply(
     assert scene.valid_text not in caplog.text
     assert MSG_SENTINEL not in caplog.text
     assert scene.suspect_id not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# S2-D-12: rule S-10 (repetition) needs the window and the current question per attempt
+# ---------------------------------------------------------------------------
+S10_PHRASE = (
+    "Responde a la pregunta actual con palabras nuevas; "
+    "usa tus respuestas anteriores solo como memoria."
+)
+S10_PREVIOUS_QUESTION = "¿Qué relación tenía con la víctima?"
+S10_CURRENT_QUESTION = "¿Qué opina del resto de sospechosos?"
+
+
+class SpyValidator:
+    """The real validator, remembering exactly how the policy calls it."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def validate(self, dossier: Any, suspect_id: str, text: str, **kwargs: Any) -> tuple[str, ...]:
+        self.calls.append((text, kwargs))
+        return self._inner.validate(dossier, suspect_id, text, **kwargs)
+
+
+def _repeating_history(scene: Scene) -> list[Any]:
+    turn = helpers.load("app.domain.interrogation").Turn(
+        index=1, player_message=S10_PREVIOUS_QUESTION, suspect_reply=scene.valid_text
+    )
+    return [turn]
+
+
+@pytest.mark.anyio
+async def test_s2d12_validator_receives_the_window_and_the_question_in_every_attempt(
+    clock: FakeClock, policy_mod: Any, validator_mod: Any, run: Callable[..., Any]
+):
+    spy = SpyValidator(validator_mod.SuspectReplyValidator())
+    responder = RecordingResponder([UUID_TEXT, UUID_TEXT, UUID_TEXT])
+    policy = policy_mod.ReplyPolicy(responder=responder, clock=clock, validator=spy)
+    window = _turns(3)
+
+    with pytest.raises(policy_mod.ReplyFailed):
+        await run(policy, history=window, message=S10_CURRENT_QUESTION)
+
+    assert len(spy.calls) == 3
+    for _text, kwargs in spy.calls:
+        assert set(kwargs) == {"history", "question"}
+        assert list(kwargs["history"]) == window
+        assert kwargs["question"] == S10_CURRENT_QUESTION
+
+
+@pytest.mark.anyio
+async def test_s2d12_first_attempt_s10_retries_with_the_fixed_feedback(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any], scene: Scene
+):
+    fresh = scene.speaker.authorized_facts[0]
+    fake.push_reply(raw(scene.valid_text))  # copy of the previous reply, new question
+    fake.push_reply(raw(fresh))
+    approved = await run(
+        make_policy(fake), history=_repeating_history(scene), message=S10_CURRENT_QUESTION
+    )
+    assert approved.text == fresh
+    assert approved.attempts == 2
+    assert request_feedback(fake.reply_calls[0]) is None
+    assert request_feedback(fake.reply_calls[1]) == [S10_PHRASE]
+
+
+@pytest.mark.anyio
+async def test_s2d12_three_copies_end_in_reply_failed_without_a_fourth_call(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any],
+    policy_mod: Any, scene: Scene,
+):
+    for _ in range(4):
+        fake.push_reply(raw(scene.valid_text))
+    with pytest.raises(policy_mod.ReplyFailed):
+        await run(
+            make_policy(fake), history=_repeating_history(scene), message=S10_CURRENT_QUESTION
+        )
+    assert len(fake.reply_calls) == 3
+
+
+@pytest.mark.anyio
+async def test_s2d12_same_reply_to_an_equivalent_question_is_approved_at_once(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any], scene: Scene
+):
+    fake.push_reply(raw(scene.valid_text))
+    approved = await run(
+        make_policy(fake), history=_repeating_history(scene), message=S10_PREVIOUS_QUESTION
+    )
+    assert approved.text == scene.valid_text
+    assert approved.attempts == 1
+    assert len(fake.reply_calls) == 1
+
+
+@pytest.mark.anyio
+async def test_s2d12_s10_log_carries_only_the_code_not_the_texts(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any],
+    scene: Scene, caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.DEBUG)
+    fake.push_reply(raw(scene.valid_text))
+    fake.push_reply(raw(scene.speaker.authorized_facts[0]))
+    await run(make_policy(fake), history=_repeating_history(scene), message=S10_CURRENT_QUESTION)
+    assert "S-10" in caplog.text
+    assert scene.valid_text not in caplog.text
+    assert S10_CURRENT_QUESTION not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# S2-D-13: the model gets only the questions; S-10 still compares with the stored replies
+# ---------------------------------------------------------------------------
+@pytest.mark.anyio
+async def test_s2d13_s10_receives_the_complete_stored_turns_although_the_request_has_no_reply(
+    clock: FakeClock, fake: ProbedFake, policy_mod: Any, validator_mod: Any,
+    run: Callable[..., Any], scene: Scene,
+):
+    serialize = helpers.load("contracts.suspect").serialize_request_data
+    stored = helpers.load("app.domain.interrogation").Turn(
+        index=1, player_message=S10_PREVIOUS_QUESTION, suspect_reply=f"{REPLY_SENTINEL} previa"
+    )
+    spy = SpyValidator(validator_mod.SuspectReplyValidator())
+    agent = helpers.load("app.agents.suspect_agent").SuspectAgent(provider=fake)
+    policy = policy_mod.ReplyPolicy(responder=agent, clock=clock, validator=spy)
+    fake.push_reply(raw(scene.valid_text))
+
+    await run(policy, history=[stored], message=S10_CURRENT_QUESTION)
+
+    # What the validator (S-10) receives: the complete stored turn, reply included.
+    assert len(spy.calls) == 1
+    kwargs = spy.calls[0][1]
+    assert [(t.player_message, t.suspect_reply) for t in kwargs["history"]] == [
+        (S10_PREVIOUS_QUESTION, f"{REPLY_SENTINEL} previa")
+    ]
+    # What the model receives: the question only.
+    request = fake.reply_calls[0].request
+    assert [h.player for h in request.history] == [S10_PREVIOUS_QUESTION]
+    assert REPLY_SENTINEL not in serialize(request)
+    assert REPLY_SENTINEL not in request.model_dump_json()
+
+
+@pytest.mark.anyio
+async def test_s2d13_s10_rejects_a_copy_of_a_stored_reply_the_request_does_not_contain(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any], scene: Scene
+):
+    serialize = helpers.load("contracts.suspect").serialize_request_data
+    fresh = scene.speaker.authorized_facts[0]
+    fake.push_reply(raw(scene.valid_text))  # the model repeats the stored reply it cannot see
+    fake.push_reply(raw(fresh))
+    approved = await run(
+        make_policy(fake), history=_repeating_history(scene), message=S10_CURRENT_QUESTION
+    )
+    first = fake.reply_calls[0].request
+    assert [h.player for h in first.history] == [S10_PREVIOUS_QUESTION]
+    assert '"suspect":' not in serialize(first)  # no stored reply travelled in the history
+    assert approved.text == fresh
+    assert approved.attempts == 2
+    assert request_feedback(fake.reply_calls[1]) == [S10_PHRASE]  # S-10 text is unchanged

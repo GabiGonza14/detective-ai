@@ -130,6 +130,16 @@ class Game:
         return str(self.case.suspects[index].private.declared_alibi.base_text)
 
 
+def follow_up() -> str:
+    """Default Fake reply once the suspect has history (S2-D-12); a missing constant is Red."""
+    module = importlib.import_module("app.ai.fake_provider")
+    if not hasattr(module, "FAKE_FOLLOW_UP_REPLY"):
+        pytest.fail(
+            "fake_provider.FAKE_FOLLOW_UP_REPLY does not exist yet (Red phase)", pytrace=False
+        )
+    return str(module.FAKE_FOLLOW_UP_REPLY)
+
+
 def conversation_path(game_id: str, suspect_id: str) -> str:
     return f"/api/games/{game_id}/suspects/{suspect_id}/conversation"
 

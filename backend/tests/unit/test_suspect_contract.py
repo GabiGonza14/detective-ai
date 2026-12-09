@@ -6,7 +6,7 @@ style of `contracts/narrative.py`: Pydantic v2, frozen, `extra="forbid"`, no `ap
 
 Contract fixed here (field names are an interface decision of QA; plan 2.2 gives the content):
 
-    SUSPECT_PROMPT_VERSION = "suspect_reply.v1"; MAX_MESSAGE_CHARS = 500
+    SUSPECT_PROMPT_VERSION = "suspect_reply.v3" (S2-D-13); MAX_MESSAGE_CHARS = 500
     MAX_REPLY_CHARS = 800; MAX_HISTORY_TURNS = 6
 
     SuspectReplyRequest
@@ -16,7 +16,7 @@ Contract fixed here (field names are an interface decision of QA; plan 2.2 gives
         me: {name, role, description, cooperative, declared_alibi {place, start, end, statement},
              secret, authorized_facts [str], whereabouts [{place, start, end}] (optional)}
         others: [{name, role}]  (max 2)
-        history: [HistoryTurn]  (max 6)       HistoryTurn: {player <= 500, suspect <= 800}
+        history: [HistoryTurn]  (max 6)       HistoryTurn: {player <= 500} (S2-D-13: no replies)
         player_message: str  (1..500)
         limits: {reply: 800}  (default)       feedback: list[str] | None  (max 4)
     SuspectReplyDraft: {reply: str}   JSON Schema without maxLength (length is validator rule S-1)
@@ -110,7 +110,7 @@ def valid_request() -> dict[str, Any]:
             {"name": "Ana Beltrán", "role": "Restauradora"},
             {"name": "Carla Quispe", "role": "Guía de visitas"},
         ],
-        "history": [{"player": "Hola.", "suspect": "Buenas noches."}],
+        "history": [{"player": "Hola."}],
         "player_message": "¿Dónde estabas a las 20:30?",
         "limits": {"reply": 800},
     }
@@ -165,7 +165,7 @@ def test_rf04_ac12_contract_module_exists():
 # constants
 # ---------------------------------------------------------------------------
 def test_rf04_ac12_constants_follow_the_approved_decisions(contract: Any):
-    assert contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v1"
+    assert contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v3"  # S2-D-13
     assert contract.MAX_MESSAGE_CHARS == 500  # D-4
     assert contract.MAX_REPLY_CHARS == 800  # D-9
     assert contract.MAX_HISTORY_TURNS == 6  # D-6
@@ -174,7 +174,7 @@ def test_rf04_ac12_constants_follow_the_approved_decisions(contract: Any):
 def test_rf04_ac12_request_defaults(contract: Any):
     payload = without(valid_request(), ("limits",))
     request = contract.SuspectReplyRequest.model_validate(payload)
-    assert request.prompt_version == contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v1"
+    assert request.prompt_version == contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v3"
     assert request.language == "es"
     assert request.limits.model_dump() == {"reply": 800}
     assert request.feedback is None
@@ -192,7 +192,7 @@ def test_rf04_ac12_valid_request_roundtrips_through_dict_and_json(contract: Any)
     request = model.model_validate(valid_request())
     assert model.model_validate(request.model_dump(mode="json")) == request
     assert model.model_validate_json(request.model_dump_json()) == request
-    expected = {**valid_request(), "prompt_version": "suspect_reply.v1", "language": "es"}
+    expected = {**valid_request(), "prompt_version": "suspect_reply.v3", "language": "es"}
     assert request.model_dump(mode="json", exclude_none=True) == expected
 
 
@@ -207,7 +207,29 @@ def test_rf04_ac12_whereabouts_is_optional_for_the_culprit(contract: Any):
 def test_rf04_ac12_history_items_are_history_turns(contract: Any):
     request = contract.SuspectReplyRequest.model_validate(valid_request())
     assert all(isinstance(t, contract.HistoryTurn) for t in request.history)
-    assert set(contract.HistoryTurn.model_fields) == {"player", "suspect"}
+    # S2-D-13: the history sent to the model carries only the player's questions.
+    assert set(contract.HistoryTurn.model_fields) == {"player"}
+
+
+def test_s2d13_history_turn_with_a_suspect_reply_is_rejected(contract: Any):
+    with pytest.raises(ValidationError):
+        contract.HistoryTurn(player="Hola.", suspect="Buenas noches.")
+    with pytest.raises(ValidationError):
+        contract.HistoryTurn.model_validate({"player": "Hola.", "suspect": "Buenas noches."})
+
+
+def test_s2d13_request_with_a_suspect_reply_in_the_history_is_rejected(contract: Any):
+    payload = {**valid_request(), "history": [{"player": "Hola.", "suspect": "Buenas noches."}]}
+    with pytest.raises(ValidationError):
+        contract.SuspectReplyRequest.model_validate(payload)
+    one_bad_of_two = [{"player": "Hola."}, {"player": "Y luego?", "suspect": "Nada."}]
+    with pytest.raises(ValidationError):
+        contract.SuspectReplyRequest.model_validate({**valid_request(), "history": one_bad_of_two})
+
+
+def test_s2d13_json_schema_of_the_request_has_no_suspect_reply_field(contract: Any):
+    turn_schema = contract.SuspectReplyRequest.model_json_schema()["$defs"]["HistoryTurn"]
+    assert set(turn_schema["properties"]) == {"player"}
 
 
 def test_rf04_ac12_request_accepts_an_empty_history_and_feedback_entries(contract: Any):
@@ -275,7 +297,6 @@ REQUIRED_PATHS = [
     pytest.param(("others", 0, "name"), id="others[0].name"),
     pytest.param(("others", 0, "role"), id="others[0].role"),
     pytest.param(("history", 0, "player"), id="history[0].player"),
-    pytest.param(("history", 0, "suspect"), id="history[0].suspect"),
 ]
 
 
@@ -310,7 +331,7 @@ def test_rf04_ac12_wrong_types_are_rejected(contract: Any, path: tuple[Any, ...]
 # SuspectReplyRequest: limits (D-4, D-6, D-9; plan 2.3)
 # ---------------------------------------------------------------------------
 def history_of(count: int) -> list[dict[str, str]]:
-    return [{"player": f"pregunta {i}", "suspect": f"respuesta {i}"} for i in range(count)]
+    return [{"player": f"pregunta {i}"} for i in range(count)]
 
 
 def test_rf04_ac12_history_allows_up_to_six_turns(contract: Any):
@@ -345,14 +366,12 @@ def test_rf04_ac12_player_message_is_one_to_500_characters(contract: Any):
             model.model_validate({**base, "player_message": message})
 
 
-def test_rf04_ac12_history_turn_lengths_are_500_and_800(contract: Any):
+def test_rf04_ac12_history_turn_player_length_is_500(contract: Any):
     turn = contract.HistoryTurn
-    assert turn(player="a" * 500, suspect="b" * 800).player == "a" * 500
+    assert turn(player="a" * 500).player == "a" * 500
     with pytest.raises(ValidationError):
-        turn(player="a" * 501, suspect="b")
-    with pytest.raises(ValidationError):
-        turn(player="a", suspect="b" * 801)
-    too_long = {"player": "a" * 501, "suspect": "ok"}
+        turn(player="a" * 501)
+    too_long = {"player": "a" * 501}
     payload = {**valid_request(), "history": [too_long]}
     with pytest.raises(ValidationError):
         contract.SuspectReplyRequest.model_validate(payload)

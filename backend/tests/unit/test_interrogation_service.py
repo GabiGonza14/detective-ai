@@ -58,6 +58,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import importlib
 import json
 import logging
 import re
@@ -300,6 +301,16 @@ def raw(text: str) -> str:
 def statement(suspect: Any) -> str:
     """The reply the fake gives by default: the declared alibi of the asking suspect."""
     return suspect.declared_alibi.statement
+
+
+def follow_up() -> str:
+    """The reply the fake gives by default once the suspect already has history (S2-D-12)."""
+    module = importlib.import_module("app.ai.fake_provider")
+    if not hasattr(module, "FAKE_FOLLOW_UP_REPLY"):
+        pytest.fail(
+            "fake_provider.FAKE_FOLLOW_UP_REPLY does not exist yet (Red phase)", pytrace=False
+        )
+    return str(module.FAKE_FOLLOW_UP_REPLY)
 
 
 def open_game(
@@ -1140,9 +1151,12 @@ async def test_s2_ac21_the_request_carries_only_the_previous_turns_of_that_suspe
     await service.send_message(game.id, suspect.id, f"{NEUTRAL} tercero")
     request = last_request(fake)
     assert request.player_message == f"{NEUTRAL} tercero"
-    assert [(h.player, h.suspect) for h in request.history] == [
-        (f"{NEUTRAL} previo {number}", statement(suspect)) for number in range(2)
+    # S2-D-13: the 2 previous questions only; no stored reply, as a field or as text.
+    assert [h.model_dump() for h in request.history] == [
+        {"player": f"{NEUTRAL} previo 0"},
+        {"player": f"{NEUTRAL} previo 1"},
     ]
+    assert follow_up() not in request_blob(request)  # reply of the previous turn 1
     assert "ruido" not in request_blob(request)
 
 
@@ -1176,13 +1190,18 @@ async def test_s2_ac24_each_suspect_of_a_game_has_only_its_own_turns_and_context
         assert [t.player_message for t in conversation.turns] == [
             f"{NEUTRAL} {tag}-{number}" for number in range(3)
         ]
-        assert {t.suspect_reply for t in conversation.turns} == {statement(suspect)}
+        # the first turn of a suspect is its own alibi statement, the next ones the follow-up
+        assert [t.suspect_reply for t in conversation.turns] == [
+            statement(suspect), follow_up(), follow_up()
+        ]
     assert len(fake.reply_calls) == 9
     for call in fake.reply_calls:
         tag = next(t for t, s in suspects.items() if s.name == call.request.me.name)
-        own = {f"{NEUTRAL} {tag}-{number}" for number in range(3)}
-        assert {h.player for h in call.request.history} <= own
-        assert {h.suspect for h in call.request.history} <= {statement(suspects[tag])}
+        own = [f"{NEUTRAL} {tag}-{number}" for number in range(3)]
+        sent = len(call.request.history)
+        assert [h.player for h in call.request.history] == own[:sent]
+        assert [set(h.model_dump()) for h in call.request.history] == [{"player"}] * sent
+        assert call.request.player_message == own[sent]
 
 
 @pytest.mark.anyio

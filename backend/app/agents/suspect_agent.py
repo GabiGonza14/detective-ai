@@ -64,10 +64,7 @@ def _build_request(
             ),
         ),
         others=[OtherInfo(name=o.name, role=o.role) for o in context.others],
-        history=[
-            HistoryTurn(player=t.player_message, suspect=t.suspect_reply)
-            for t in history_window(history)
-        ],
+        history=[HistoryTurn(player=t.player_message) for t in history_window(history)],
         player_message=message,
         feedback=list(feedback) or None,
     )

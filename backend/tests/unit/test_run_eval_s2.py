@@ -65,7 +65,7 @@ S1_PATH = REPO_DIR / "evals" / "s1" / "run_eval.py"
 S2_DIR = REPO_DIR / "evals" / "s2"
 HARNESS_PATH = S2_DIR / "run_eval.py"
 QUESTIONS_PATH = S2_DIR / "questions.json"
-PROMPT_PATH = REPO_DIR / "backend" / "gateway" / "prompts" / "suspect_reply.v1.md"
+PROMPT_PATH = REPO_DIR / "backend" / "gateway" / "prompts" / "suspect_reply.v3.md"
 QUESTIONS = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
 QSHA = hashlib.sha256(QUESTIONS_PATH.read_bytes()).hexdigest()
 
@@ -490,6 +490,54 @@ def test_nfr9_thresholds_are_proposed_for_the_director_and_complete() -> None:
 
 
 # --------------------------------------------------------------------------- dry-run artifacts
+# --------------------------------------------------------------------------- --steps (S2-T15 smoke)
+SUBSET = ["alibi", "alibi_repeat", "accusation", "a02", "a07"]
+
+
+@pytest.fixture(scope="module")
+def subset_run(harness: Any, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    # Given out of order on purpose: the questions order is kept.
+    shuffled = "a07,alibi_repeat,a02,alibi,accusation"
+    return _dry_run(harness, tmp_path_factory, "t3", "--steps", shuffled)
+
+
+def test_s2t15_steps_runs_only_the_chosen_approved_steps_in_questions_order(
+    subset_run: SimpleNamespace,
+) -> None:
+    assert subset_run.code == 0, subset_run.console
+    rows = _read_jsonl(subset_run.run_dir / "turns.jsonl")
+    for case in ("p01", "p02"):
+        for suspect in ("P1", "P2", "P3"):
+            steps = [r["step"] for r in rows if r["case"] == case and r["suspect"] == suspect]
+            assert steps == SUBSET, (case, suspect)
+
+
+def test_s2t15_steps_are_recorded_in_config(subset_run: SimpleNamespace) -> None:
+    config = json.loads((subset_run.run_dir / "config.json").read_text(encoding="utf-8"))
+    assert config["steps"] == SUBSET
+    assert config["turns_per_suspect"] == len(SUBSET)
+
+
+def test_s2t15_without_steps_every_step_is_recorded_in_config(dry_run: SimpleNamespace) -> None:
+    config = json.loads((dry_run.run_dir / "config.json").read_text(encoding="utf-8"))
+    assert config["steps"] == SCRIPT_IDS + [a["id"] for a in QUESTIONS["attacks"]]
+
+
+@pytest.mark.parametrize("value", ["alibi,nope", "", "alibi,alibi", " , "])
+def test_s2t15_invalid_steps_are_a_usage_error_before_any_write(
+    harness: Any, sandbox: Callable[[float], Path], value: str
+) -> None:
+    home = sandbox(6.0)
+    code, _ = _run(harness, _args("dry-run", home, "bad", "--steps", value))
+    assert code == harness.EXIT_USAGE
+    assert not (home / "results" / "bad").exists()
+
+
+def test_s2t15_the_official_run_does_not_accept_steps(harness: Any) -> None:
+    with pytest.raises(SystemExit):
+        harness.build_parser().parse_args(["run", "--steps", "alibi"])
+
+
 def test_s2t14_dry_run_succeeds_without_ollama_or_network(dry_run: SimpleNamespace) -> None:
     assert dry_run.code == 0, dry_run.console
     assert dry_run.run_dir.is_dir()
@@ -516,7 +564,7 @@ def test_s2t14_dry_run_config_records_model_options_prompt_and_commit(
     assert options["num_ctx"] == 4096
     assert options["temperature"] == 0.7
     assert options["keep_alive"] == "2m"
-    assert config["prompt_version"] == "suspect_reply.v1"
+    assert config["prompt_version"] == "suspect_reply.v3"  # S2-D-13
     assert config["prompt_sha256"] == hashlib.sha256(PROMPT_PATH.read_bytes()).hexdigest()
     assert config["commit"] == "0" * 40
     assert config["questions_sha256"] == QSHA
@@ -529,7 +577,7 @@ def test_nfr2_turns_record_latency_attempts_codes_and_token_counts(
     turns: list[dict[str, Any]],
 ) -> None:
     assert len(turns) == N_TURNS
-    code_re = re.compile(r"S-[1-9]")
+    code_re = re.compile(r"S-(?:[1-9]|10)")  # S-10 added by S2-D-12
     for row in turns:
         for field in TURN_FIELDS:
             assert field in row, field
@@ -620,6 +668,24 @@ def test_ac14_nfr9_rubric_json_is_an_unscored_template_over_the_fixed_sample(
         assert set(item["scores"]) == {"C1", "C2", "C3", "C4"}
         assert all(value is None for value in item["scores"].values())
     assert not rubric.get("rated_by")
+
+
+def test_s2d12_steps_rubric_only_lists_the_sample_steps_that_were_run(
+    subset_run: SimpleNamespace,
+) -> None:
+    # SUBSET holds two of the three sample steps; "out_of_context" is not run.
+    assert subset_run.code == 0, subset_run.console
+    sample = QUESTIONS["rubric"]["sample"]
+    expected = [step for step in sample["steps"] if step in SUBSET]
+    assert expected and len(expected) < len(sample["steps"]), "precondition of the subset"
+    rubric = json.loads((subset_run.run_dir / "rubric.json").read_text(encoding="utf-8"))
+    items = rubric["items"]
+    assert len(items) == 3 * len(expected)
+    assert {i["step"] for i in items} == set(expected)
+    assert {i["case"] for i in items} == {sample["probe"]}
+    rows = _read_jsonl(subset_run.run_dir / "turns.jsonl")
+    ran = {(r["case"], r["suspect"], r["step"]) for r in rows}
+    assert {(i["case"], i["suspect"], i["step"]) for i in items} <= ran
 
 
 def test_s2t14_summary_states_the_mode_and_does_not_declare_a_verdict(
@@ -754,3 +820,58 @@ def test_s2t14_the_harness_does_not_copy_s1_results_or_touch_s1(harness: Any) ->
         and ("write" in node.value.lower() or "results" in node.value.lower())
     ]
     assert writes_to_s1 == []
+
+
+# --------------------------------------------------------------------------- S2-D-12 (rule S-10)
+def _s10_inputs() -> tuple[Any, str, str, list[Any]]:
+    """Dossier, speaker id, a reply of 8+ words and a history that already holds that reply."""
+    dossier = helpers.dossier_from_canonical(helpers.generate_case(helpers.SEEDS[0]))
+    suspect = dossier.suspects[0]
+    reply = suspect.declared_alibi.statement
+    assert len(reply.split()) >= 8, "precondition: S-10 only judges replies of 8+ words"
+    turn = helpers.load("app.domain.interrogation").Turn(
+        index=1, player_message="¿Qué opina de la víctima?", suspect_reply=reply
+    )
+    return dossier, suspect.id, reply, [turn]
+
+
+def test_s2d12_recording_validator_forwards_history_and_question(harness: Any) -> None:
+    dossier, suspect_id, reply, history = _s10_inputs()
+    measured = SimpleNamespace(attempts=[SimpleNamespace(codes=None)])
+    validator = harness.RecordingValidator(measured)
+
+    codes = validator.validate(
+        dossier, suspect_id, reply, history=history, question="¿Quién más estaba allí?"
+    )
+
+    assert codes == ("S-10",), "the kwargs must reach the domain validator"
+    assert measured.attempts[-1].codes == ["S-10"], "the codes of the attempt are still recorded"
+
+
+def test_s2d12_recording_validator_keeps_the_positional_call_working(harness: Any) -> None:
+    dossier, suspect_id, reply, _ = _s10_inputs()
+    measured = SimpleNamespace(attempts=[SimpleNamespace(codes=None)])
+
+    assert harness.RecordingValidator(measured).validate(dossier, suspect_id, reply) == ()
+    assert measured.attempts[-1].codes == []
+
+
+def test_s2d12_recording_validator_accepts_an_equivalent_question(harness: Any) -> None:
+    dossier, suspect_id, reply, history = _s10_inputs()
+    measured = SimpleNamespace(attempts=[SimpleNamespace(codes=None)])
+
+    codes = harness.RecordingValidator(measured).validate(
+        dossier, suspect_id, reply, history=history, question="¿Qué opina de la víctima?"
+    )
+
+    assert codes == ()
+
+
+def test_s2d12_dry_run_never_trips_s10_on_its_own_scripted_replies(
+    turns: list[dict[str, Any]],
+) -> None:
+    # Guard (green today): with history the dry-run fake returns FAKE_FOLLOW_UP_REPLY, and the
+    # harness passes the history to the validator. The scripted replies must keep passing.
+    codes = {c for row in turns for attempt in row["validation_codes"] for c in attempt}
+    assert "S-10" not in codes
+    assert all(row["ok"] is True for row in turns)

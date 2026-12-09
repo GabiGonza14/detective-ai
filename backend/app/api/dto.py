@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:
+    from app.domain.accusation_service import AccusationResult
 
 MINUTES_PER_HOUR = 60
 MAX_LEVEL_LENGTH = 32
 MAX_BODY_MESSAGE = 4000
+MAX_BODY_REASONING = 4000
+MAX_BODY_EVIDENCE = 10
+MAX_MOTIVE_ID = 64
 
 
 class _Dto(BaseModel):
@@ -63,6 +71,7 @@ class CaseFileDto(_Dto):
     stolen_item: StolenItemDto
     suspects: list[SuspectDto]
     locations: list[LocationDto]
+    closed: bool
 
 
 class EvidenceDto(_Dto):
@@ -101,6 +110,61 @@ class ConversationDto(_Dto):
     turns_remaining: int
 
 
+class AccusationRequest(_Dto):
+    suspect_id: UUID
+    motive_id: str = Field(max_length=MAX_MOTIVE_ID)
+    evidence_ids: list[UUID] = Field(max_length=MAX_BODY_EVIDENCE)
+    reasoning: str = Field(max_length=MAX_BODY_REASONING)
+
+
+class MotiveDto(_Dto):
+    id: str
+    label: str
+
+
+class ComponentDto(_Dto):
+    correct: bool
+    points: int
+
+
+class EvidenceResultDto(_Dto):
+    points: int
+    pertinent: list[EvidenceDto]
+    not_pertinent: list[EvidenceDto]
+
+
+class AccusedDto(_Dto):
+    suspect_id: str
+    suspect_name: str
+    motive_label: str
+    reasoning: str
+
+
+class FeedbackDto(_Dto):
+    source: Literal["llm", "fallback"]
+    text: str
+    notice: str | None
+
+
+class SolutionDto(_Dto):
+    culprit_name: str
+    method: str
+    motive: str
+    theft_time: str
+    timeline: list[str]
+
+
+class AccusationResultDto(_Dto):
+    verdict: str
+    score: int
+    culprit: ComponentDto
+    motive: ComponentDto
+    evidence: EvidenceResultDto
+    accusation: AccusedDto
+    feedback: FeedbackDto
+    solution: SolutionDto
+
+
 def format_hhmm(minute: int) -> str:
     return f"{minute // MINUTES_PER_HOUR:02d}:{minute % MINUTES_PER_HOUR:02d}"
 
@@ -129,8 +193,53 @@ def case_file_dto(public: dict[str, Any]) -> CaseFileDto:
             )
             for loc in public["locations"]
         ],
+        closed=public["closed"],
     )
 
 
 def evidence_dto(row: dict[str, Any]) -> EvidenceDto:
     return EvidenceDto(id=row["id"], location_id=row["location_id"], description=row["text"])
+
+
+def accusation_result_dto(result: AccusationResult) -> AccusationResultDto:
+    """Field by field from the service result: the score and verdict come from the saved row."""
+    evaluation, revealed = result.evaluation, result.revelation
+
+    def entry(item: Any) -> EvidenceDto:
+        return EvidenceDto(id=item.id, location_id=item.location_id, description=item.text)
+
+    return AccusationResultDto(
+        verdict=evaluation.verdict,
+        score=evaluation.score,
+        culprit=ComponentDto(
+            correct=evaluation.culprit_correct, points=evaluation.culprit_points
+        ),
+        motive=ComponentDto(correct=evaluation.motive_correct, points=evaluation.motive_points),
+        evidence=EvidenceResultDto(
+            points=evaluation.evidence_points,
+            pertinent=[entry(item) for item in result.pertinent_evidence],
+            not_pertinent=[entry(item) for item in result.not_pertinent_evidence],
+        ),
+        accusation=AccusedDto(
+            suspect_id=result.accusation.suspect_id,
+            suspect_name=result.accused_name,
+            motive_label=result.motive_label,
+            reasoning=result.accusation.reasoning,
+        ),
+        feedback=FeedbackDto(
+            source=result.feedback_source,
+            text=result.feedback_text,
+            notice=result.feedback_notice,
+        ),
+        solution=SolutionDto(
+            culprit_name=revealed.culprit_name,
+            method=revealed.method,
+            motive=revealed.motive,
+            theft_time=revealed.theft_time,
+            timeline=list(revealed.timeline),
+        ),
+    )
+
+
+def motive_dtos(motives: Iterable[Any]) -> list[MotiveDto]:
+    return [MotiveDto(id=motive.id, label=motive.text) for motive in motives]

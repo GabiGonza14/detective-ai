@@ -11,6 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 
 from app.api.dto import (
+    AccusationRequest,
+    AccusationResultDto,
     CaseFileDto,
     ConversationDto,
     CreateGameRequest,
@@ -18,13 +20,19 @@ from app.api.dto import (
     GameCreatedDto,
     InspectionDto,
     LevelDto,
+    MotiveDto,
     SendMessageRequest,
     TurnCreatedDto,
     TurnDto,
+    accusation_result_dto,
     case_file_dto,
     evidence_dto,
+    motive_dtos,
 )
 from app.api.errors import HTTP_UNPROCESSABLE, INVALID_LEVEL, LEVEL_NOT_AVAILABLE, ApiError
+from app.domain.accusation import AccusationInput
+from app.domain.accusation_service import AccusationService
+from app.domain.catalogs import easy_v1
 from app.domain.game_service import GameService
 from app.domain.interrogation_service import InterrogationService
 from app.domain.models import Level
@@ -47,6 +55,10 @@ def _service(request: Request) -> GameService:
 
 def _interrogation(request: Request) -> InterrogationService:
     return cast(InterrogationService, request.app.state.interrogation)
+
+
+def _accusation(request: Request) -> AccusationService:
+    return cast(AccusationService, request.app.state.accusation)
 
 
 @router.get("/levels")
@@ -116,3 +128,29 @@ async def send_message(
         suspect_reply=turn.suspect_reply,
         turns_remaining=remaining,
     )
+
+
+@router.get("/motives")
+def list_motives() -> list[MotiveDto]:
+    return motive_dtos(easy_v1.MOTIVES)
+
+
+@router.post("/games/{game_id}/accusation", status_code=HTTP_CREATED)
+async def submit_accusation(
+    game_id: UUID, body: AccusationRequest, request: Request
+) -> AccusationResultDto:
+    result = await _accusation(request).submit(
+        str(game_id),
+        AccusationInput(
+            suspect_id=str(body.suspect_id),
+            motive_id=body.motive_id,
+            evidence_ids=tuple(str(evidence_id) for evidence_id in body.evidence_ids),
+            reasoning=body.reasoning,
+        ),
+    )
+    return accusation_result_dto(result)
+
+
+@router.get("/games/{game_id}/accusation")
+async def get_accusation(game_id: UUID, request: Request) -> AccusationResultDto:
+    return accusation_result_dto(await _accusation(request).get_result(str(game_id)))

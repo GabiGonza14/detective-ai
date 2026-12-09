@@ -18,10 +18,11 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, Protocol
 
 import anyio.to_thread
 
+from app.domain.accusation import GameClosed
 from app.domain.game_service import GenerationGate, GenerationInProgress, random_seed
 from app.domain.interrogation import (
     InterrogationDossier,
@@ -40,6 +41,7 @@ from app.domain.ports import (
 )
 from app.domain.reply_policy import ApprovedReply, ReplyFailed, ReplyPolicy, ReplyTimeout
 from app.domain.reply_validator import SuspectReplyValidator
+from app.domain.scoring import SavedAccusation
 
 __all__ = [
     "TURN_LIMIT",
@@ -75,6 +77,12 @@ class SuspectUnavailable(Exception):
     """The AI provider cannot be reached (translation of `AiUnavailable`)."""
 
 
+class _TurnRepository(InterrogationRepository, Protocol):
+    """The interrogation port plus the one read that tells whether the game is closed."""
+
+    def get_accusation(self, game_id: str) -> SavedAccusation | None: ...
+
+
 class Conversation(Frozen):
     """The turns of one suspect in one game, in order."""
 
@@ -92,7 +100,7 @@ class InterrogationService:
     def __init__(
         self,
         *,
-        repository: InterrogationRepository,
+        repository: _TurnRepository,
         responder: SuspectResponder,
         gate: GenerationGate,
         clock: Clock,
@@ -126,6 +134,9 @@ class InterrogationService:
         self, dossier: InterrogationDossier, game_id: str, suspect_id: str, message: str
     ) -> tuple[Turn, int]:
         started = time.perf_counter()
+        # Inside the gate: an accusation holds it while it closes the game, so no turn slips in.
+        if await self._in_thread(self._repository.get_accusation, game_id) is not None:
+            raise GameClosed
         turns = await self._in_thread(self._repository.list_turns, game_id, suspect_id)
         if len(turns) >= TURN_LIMIT:
             raise TurnLimitReached

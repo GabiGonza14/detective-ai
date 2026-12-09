@@ -71,6 +71,7 @@ GAME_KEYS = {
     "stolen_item",
     "suspects",
     "locations",
+    "closed",
 }
 EVIDENCE_KEYS = {"id", "location_id", "description"}
 

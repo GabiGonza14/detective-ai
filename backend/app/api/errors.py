@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.domain.accusation import GameClosed, GameNotClosed, InvalidAccusation
 from app.domain.game_service import GameNotFound, GenerationInProgress, LocationNotFound
 from app.domain.generation_policy import FailureKind, GenerationFailed, GenerationTimeout
 from app.domain.interrogation import InvalidMessage
@@ -58,6 +59,16 @@ _SUSPECT_UNAVAILABLE = (
 )
 _REPLY_TIMEOUT = ("REPLY_TIMEOUT", "La respuesta tardó demasiado.")
 _REPLY_FAILED = ("REPLY_FAILED", "El sospechoso no pudo responder. Inténtalo de nuevo.")
+_INVALID_ACCUSATION = (
+    "INVALID_ACCUSATION",
+    "Revisa la acusación: elige un sospechoso, un motivo y de 1 a 5 evidencias descubiertas, "
+    "y explica tu razonamiento (máximo 1.000 caracteres, sin caracteres de control).",
+)
+_GAME_CLOSED = (
+    "GAME_CLOSED",
+    "La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.",
+)
+_GAME_NOT_CLOSED = ("GAME_NOT_CLOSED", "Todavía no has presentado tu acusación.")
 INTERNAL_ERROR = ("INTERNAL_ERROR", "Se produjo un error interno. Inténtalo de nuevo.")
 
 _LOGGER = logging.getLogger(__name__)
@@ -144,6 +155,18 @@ def _reply_failed(_request: Request, _exc: Exception) -> JSONResponse:
     return error_response(HTTP_BAD_GATEWAY, _REPLY_FAILED)
 
 
+def _invalid_accusation(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNPROCESSABLE, _INVALID_ACCUSATION)
+
+
+def _game_closed(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _GAME_CLOSED)
+
+
+def _game_not_closed(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _GAME_NOT_CLOSED)
+
+
 def _http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     unknown = exc.status_code in (HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED)
@@ -183,4 +206,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SuspectUnavailable, _suspect_unavailable)
     app.add_exception_handler(ReplyTimeout, _reply_timeout)
     app.add_exception_handler(ReplyFailed, _reply_failed)
+    app.add_exception_handler(InvalidAccusation, _invalid_accusation)
+    app.add_exception_handler(GameClosed, _game_closed)
+    app.add_exception_handler(GameNotClosed, _game_not_closed)
     app.add_exception_handler(StarletteHTTPException, _http_error)

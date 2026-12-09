@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 import anyio.to_thread
 
+from app.domain.accusation import GameClosed
 from app.domain.generation_policy import GenerationPolicy, GenerationTimeout
 from app.domain.models import ApprovedCase, CanonicalCase, Level
 from app.domain.ports import CaseRepository, Clock, FactsEngine, NarrativeWriter
@@ -187,6 +188,8 @@ class GameService:
         public = await self.get_case(game_id)
         if location_id not in {location["id"] for location in public["locations"]}:
             raise LocationNotFound
+        if public["closed"]:
+            raise GameClosed
         return await anyio.to_thread.run_sync(
             self._repository.inspect_location, game_id, location_id
         )

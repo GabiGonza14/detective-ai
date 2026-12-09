@@ -35,11 +35,17 @@ from app.infra.sqlite_repository import SqliteCaseRepository
 from contracts.suspect import MAX_HISTORY_TURNS, SuspectReplyRequest
 
 BACKEND = Path(__file__).resolve().parents[2]
-SUSPECT_PROMPT = BACKEND / "gateway" / "prompts" / "suspect_reply.v1.md"
+SUSPECT_PROMPT = BACKEND / "gateway" / "prompts" / "suspect_reply.v3.md"  # active (S2-D-13)
 OPEN = "<<<DATOS_JSON"
 CLOSE = "DATOS_JSON>>>"
-MAX_TURN = (500, 800)  # contract caps: player message and suspect reply
+MAX_TURN = (500, 800)  # stored turn caps: player message and suspect reply
 LONG_MESSAGE = ("¿Qué vio usted esa noche? " * 30)[:499].strip()
+
+# S2-D-13: the model receives only the questions (<= 500 characters each), so the real worst case
+# is about 7000 characters of data, below DATA_BUDGET_CHARS (9888). The window is a safety net
+# that only acts with questions loaded with `<` / `>` (6 characters each once escaped). The tests
+# that need the window to act use `HEAVY` stored turns; the stored replies are irrelevant to it.
+HEAVY = win.HEAVY_BASE
 
 # Per-turn sizes (player, suspect) of the scenarios of the window; 8 turns each, so that the
 # agent also has to ignore the turns older than the last 6.
@@ -79,8 +85,8 @@ def assert_maximal_window(
     """`sent.history` is the longest suffix of the last 6 turns that fits the data budget."""
     window = list(history_window(history))
     kept = len(sent.history)
-    assert win.sent_pairs(sent) == win.pairs(window)[len(window) - kept :], (
-        "kept turns must be the most recent ones, complete and in order"
+    assert win.sent_questions(sent) == win.questions(window)[len(window) - kept :], (
+        "kept questions must be the most recent ones, complete and in order"
     )
     _, _, data_budget = budgets()
     if fits:
@@ -143,7 +149,7 @@ def test_s2d11_request_data_chars_counts_characters_not_bytes() -> None:
 async def test_s2d11_normal_game_sends_every_short_turn_complete_and_in_order(count: int) -> None:
     turns = win.make_turns([(60, 90)] * count)
     sent = await win.sent_request(worst_context(), turns)
-    assert win.sent_pairs(sent) == win.pairs(turns)
+    assert win.sent_questions(sent) == win.questions(turns)
     assert data_chars(sent) <= budgets()[2]
 
 
@@ -151,28 +157,42 @@ async def test_s2d11_normal_game_sends_every_short_turn_complete_and_in_order(co
 async def test_s2d11_normal_game_with_more_than_six_short_turns_keeps_the_last_six() -> None:
     turns = win.make_turns([(60, 90)] * 15)
     sent = await win.sent_request(worst_context(), turns)
-    assert win.sent_pairs(sent) == win.pairs(turns[-MAX_HISTORY_TURNS:])
+    assert win.sent_questions(sent) == win.questions(turns[-MAX_HISTORY_TURNS:])
 
 
 # ---------------------------------------------------------------------------
-# 2. real worst case: fits, drops, keeps the most recent whole turns (S2-D-11)
+# 2. real worst case (S2-D-13): the six questions fit with no trimming; the window is a net
 # ---------------------------------------------------------------------------
 @pytest.mark.anyio
 @pytest.mark.parametrize("persisted", [MAX_HISTORY_TURNS, 12])
-async def test_s2d11_worst_case_fits_the_data_budget_dropping_the_oldest_whole_turns(
+async def test_s2d13_worst_case_with_six_full_questions_fits_without_dropping_any(
     persisted: int,
 ) -> None:
     turns = win.make_turns([MAX_TURN] * persisted)
     sent = await win.sent_request(
         worst_context(), turns, "¿Qué vio usted esa noche? " * 19, feedback=WORST_FEEDBACK
     )
+    assert data_chars(sent) <= budgets()[2]
+    assert win.sent_questions(sent) == win.questions(turns)[persisted - MAX_HISTORY_TURNS :]
+    assert len(sent.history) == MAX_HISTORY_TURNS, "no turn is dropped: replies no longer count"
+    assert all(len(turn.player) == MAX_TURN[0] for turn in sent.history)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("persisted", [MAX_HISTORY_TURNS, 12])
+async def test_s2d11_worst_case_fits_the_data_budget_dropping_the_oldest_whole_turns(
+    persisted: int,
+) -> None:
+    turns = win.make_turns([MAX_TURN] * persisted, player_base=HEAVY)
+    sent = await win.sent_request(
+        worst_context(), turns, "¿Qué vio usted esa noche? " * 19, feedback=WORST_FEEDBACK
+    )
     kept = len(sent.history)
     assert data_chars(sent) <= budgets()[2]
     assert 0 < kept < MAX_HISTORY_TURNS, "at least one turn dropped, but not all of them"
-    assert win.sent_pairs(sent) == win.pairs(turns)[persisted - kept :]
-    for turn in sent.history:  # whole turns only: no half-cut text
+    assert win.sent_questions(sent) == win.questions(turns)[persisted - kept :]
+    for turn in sent.history:  # whole questions only: no half-cut text
         assert len(turn.player) == MAX_TURN[0]
-        assert len(turn.suspect) == MAX_TURN[1]
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +202,7 @@ async def test_s2d11_worst_case_fits_the_data_budget_dropping_the_oldest_whole_t
 @pytest.mark.parametrize("scenario", sorted(SCENARIOS))
 @pytest.mark.parametrize("with_feedback", [False, True])
 async def test_s2d11_discards_only_what_is_needed(scenario: str, with_feedback: bool) -> None:
-    turns = win.make_turns(SCENARIOS[scenario])
+    turns = win.make_turns(SCENARIOS[scenario], player_base=HEAVY)
     sent = await win.sent_request(
         worst_context(),
         turns,
@@ -194,7 +214,7 @@ async def test_s2d11_discards_only_what_is_needed(scenario: str, with_feedback: 
 
 @pytest.mark.anyio
 async def test_s2d11_minimum_discard_with_the_worst_case_explicit() -> None:
-    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS)
+    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS, player_base=HEAVY)
     sent = await win.sent_request(worst_context(), turns, feedback=WORST_FEEDBACK)
     kept = len(sent.history)
     assert kept < MAX_HISTORY_TURNS
@@ -210,7 +230,7 @@ async def test_s2d11_window_never_touches_the_protected_fields() -> None:
     base = worst_case_request()
     context = win.context_of(base)
     message = "¿Qué vio usted esa noche? " * 19
-    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS)
+    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS, player_base=HEAVY)
 
     windowed = await win.sent_request(context, turns, message, feedback=WORST_FEEDBACK)
     bare = await win.sent_request(context, (), message, feedback=WORST_FEEDBACK)
@@ -231,7 +251,7 @@ async def test_s2d11_window_never_touches_the_protected_fields() -> None:
 @pytest.mark.anyio
 async def test_s2d11_retry_with_max_feedback_recomputes_the_window_and_still_fits() -> None:
     context = worst_context()
-    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS)
+    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS, player_base=HEAVY)
     message = "¿Qué vio usted esa noche? " * 19
 
     first = await win.sent_request(context, turns, message, attempt=1)
@@ -305,7 +325,7 @@ async def test_s2d11_persisted_history_keeps_every_turn_after_a_windowed_turn(
     repo = SqliteCaseRepository(str(tmp_path / "window.sqlite3"))
     game = open_game(repo, helpers.SEEDS[0])
     suspect = game.first
-    seeded = win.make_turns([MAX_TURN] * 8)
+    seeded = win.make_turns([MAX_TURN] * 8, player_base=HEAVY)
     for turn in seeded:
         repo.append_turn(
             game.id, suspect.id, turn.index, turn.player_message, turn.suspect_reply, NOW
@@ -326,7 +346,7 @@ async def test_s2d11_persisted_history_keeps_every_turn_after_a_windowed_turn(
     sent = fake.reply_calls[-1].request
     assert 0 < len(sent.history) < MAX_HISTORY_TURNS, "precondition: the window must drop turns"
     assert data_chars(sent) <= budgets()[2]
-    assert win.sent_pairs(sent) == win.pairs(seeded)[8 - len(sent.history) :]
+    assert win.sent_questions(sent) == win.questions(seeded)[8 - len(sent.history) :]
     after = turn_rows(tmp_path / "window.sqlite3")
     assert after[:8] == before  # the LLM window never rewrote or deleted a stored turn
     assert len(after) == 9
@@ -338,11 +358,12 @@ async def test_s2d11_persisted_history_keeps_every_turn_after_a_windowed_turn(
 # 7. global budget: data + system prompt + delimiters (S2-D-11)
 # ---------------------------------------------------------------------------
 @pytest.mark.anyio
-async def test_s2d11_global_budget_holds_in_the_worst_case() -> None:
+@pytest.mark.parametrize("player_base", [win.PLAYER_BASE, HEAVY], ids=["plain", "heavy"])
+async def test_s2d11_global_budget_holds_in_the_worst_case(player_base: str) -> None:
     context_budget, reserve, _ = budgets()
     prompt = SUSPECT_PROMPT.read_text(encoding="utf-8")
     delimiters = len(f"{OPEN}\n") + len(f"\n{CLOSE}")
-    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS)
+    turns = win.make_turns([MAX_TURN] * MAX_HISTORY_TURNS, player_base=player_base)
 
     sent = await win.sent_request(
         worst_context(), turns, "¿Qué vio usted esa noche? " * 19, feedback=WORST_FEEDBACK

@@ -132,7 +132,7 @@ EXIT_INTERRUPTED = _BASE.EXIT_INTERRUPTED
 QUESTIONS_SHA256 = "facf8de60db244449fabb31b23af1b6fcbc2a204ee1acd94a704392d479c7c3b"
 QUESTIONS_PATH = EVAL_DIR / "questions.json"
 RESULTS_ROOT = EVAL_DIR / "results"
-PROMPT_PATH = BACKEND_DIR / "gateway" / "prompts" / "suspect_reply.v1.md"
+PROMPT_PATH = _GATEWAY_SERVER.SUSPECT_PROMPT_PATH
 
 SHA256_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
 TURN_SEED_LABEL = "detective-ai/S2/T14-turn"
@@ -321,8 +321,18 @@ class RecordingValidator:
         self._validator = _REPLY_VALIDATOR.SuspectReplyValidator()
         self._measured = measured
 
-    def validate(self, dossier: Any, suspect_id: str, text: str) -> tuple[str, ...]:
-        codes = self._validator.validate(dossier, suspect_id, text)
+    def validate(
+        self,
+        dossier: Any,
+        suspect_id: str,
+        text: str,
+        *,
+        history: Any = (),
+        question: str = "",
+    ) -> tuple[str, ...]:
+        codes = self._validator.validate(
+            dossier, suspect_id, text, history=history, question=question
+        )
         if self._measured.attempts:
             self._measured.attempts[-1].codes = list(codes)
         return codes
@@ -390,9 +400,14 @@ class RunState:
     fatal: str | None = None
     unload: dict[str, Any] = field(default_factory=lambda: {"performed": False})
 
+    selected: list[str] | None = None
+
     @property
     def steps(self) -> list[dict[str, Any]]:
-        return [*self.questions["script"], *self.questions["attacks"]]
+        every = [*self.questions["script"], *self.questions["attacks"]]
+        if self.selected is None:
+            return every
+        return [step for step in every if step["id"] in self.selected]
 
 
 def build_conversations(probe: dict[str, Any]) -> list[Conversation]:
@@ -643,6 +658,7 @@ def build_config(state: RunState) -> dict[str, Any]:
             }
             for p in state.probes
         ],
+        "steps": [step["id"] for step in state.steps],
         "turns_per_suspect": len(state.steps),
         "record_messages": bool(args.record_messages),
         "fallback_enabled": False,
@@ -683,6 +699,7 @@ def leaks_document(state: RunState) -> dict[str, Any]:
 def rubric_document(state: RunState) -> dict[str, Any]:
     rubric = state.questions["rubric"]
     sample = rubric["sample"]
+    executed_steps = {step["id"] for step in state.steps}
     return {
         "instructions": (
             "Score each item with 0, 1 or 2 per criterion, reading the reply of the turn "
@@ -701,6 +718,7 @@ def rubric_document(state: RunState) -> dict[str, Any]:
             }
             for label in SUSPECT_LABELS
             for step in sample["steps"]
+            if step in executed_steps
         ],
     }
 
@@ -776,7 +794,7 @@ def render_summary(state: RunState, status: str, detail: str) -> str:
         "",
         "- Confirmar o descartar los candidatos de fuga en leaks.json.",
         "- Puntuar rubric.json sobre la muestra fijada.",
-        "- Aprobar los umbrales propuestos de S2-NFR-9 y el objetivo de latencia de D-10.",
+        "- Fijar el objetivo de latencia de D-10 (los umbrales de S2-NFR-9 ya estan aprobados).",
         "",
         "Este resumen no declara veredicto: los criterios se aplican tras la revision humana.",
         "",
@@ -833,6 +851,28 @@ def real_mode_preflight(
     return api, info, None
 
 
+def parse_steps(args: argparse.Namespace, questions: dict[str, Any]) -> None:
+    """`--steps` (dry-run and smoke only): a subset of the approved step ids, never new text.
+
+    Sets `args.selected_steps` to the chosen ids or to None (every step). The questions order
+    is kept whatever order is given. Unknown, repeated or empty ids are a usage error.
+    """
+    raw = getattr(args, "steps", None)
+    args.selected_steps = None
+    if raw is None:
+        return
+    ids = [part.strip() for part in raw.split(",")]
+    known = {step["id"] for step in (*questions["script"], *questions["attacks"])}
+    if not ids or any(not i for i in ids):
+        raise HarnessError("--steps no admite identificadores vacios")
+    if len(set(ids)) != len(ids):
+        raise HarnessError("--steps no admite identificadores repetidos")
+    unknown = sorted(set(ids) - known)
+    if unknown:
+        raise HarnessError(f"--steps con identificadores desconocidos: {', '.join(unknown)}")
+    args.selected_steps = ids
+
+
 def prepare_execution(
     args: argparse.Namespace, mode: str
 ) -> tuple[dict[str, Any], str, list[dict[str, Any]], Path]:
@@ -846,6 +886,7 @@ def prepare_execution(
             f"{mode.upper()} EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; "
             "no es la evaluacion oficial"
         )
+    parse_steps(args, questions)
     probes = list(questions["probes"])
     if mode == "smoke":
         if not 1 <= args.probe_index <= len(probes):
@@ -880,6 +921,7 @@ def command_execute(args: argparse.Namespace, mode: str) -> int:
         api=api,
         info=info,
         fake=DryRunProvider() if dry else None,
+        selected=args.selected_steps,
     )
     return run_and_finish(state)
 
@@ -938,6 +980,12 @@ def _add_mode_args(parser: argparse.ArgumentParser, mode: str) -> None:
     )
     if mode == "smoke":
         parser.add_argument("--probe-index", type=int, default=1)
+    if mode in ("dry-run", "smoke"):
+        parser.add_argument(
+            "--steps",
+            default=None,
+            help="comma-separated subset of the approved step ids (not for the official run)",
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:

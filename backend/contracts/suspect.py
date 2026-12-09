@@ -14,7 +14,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SUSPECT_PROMPT_VERSION = "suspect_reply.v1"
+SUSPECT_PROMPT_VERSION = "suspect_reply.v3"
 MAX_MESSAGE_CHARS = 500
 MAX_REPLY_CHARS = 800
 MAX_HISTORY_TURNS = 6
@@ -27,7 +27,7 @@ NUM_CTX = 4096
 SUSPECT_NUM_PREDICT = 400
 CHARS_PER_TOKEN = 3
 CONTEXT_BUDGET_CHARS = (NUM_CTX - SUSPECT_NUM_PREDICT) * CHARS_PER_TOKEN
-SYSTEM_PROMPT_RESERVE_CHARS = 1200  # system prompt (831) + the two data delimiters
+SYSTEM_PROMPT_RESERVE_CHARS = 1200  # system prompt + the two data delimiters
 DATA_BUDGET_CHARS = CONTEXT_BUDGET_CHARS - SYSTEM_PROMPT_RESERVE_CHARS
 
 
@@ -94,7 +94,6 @@ class OtherInfo(_Strict):
 
 class HistoryTurn(_Strict):
     player: str = Field(max_length=MAX_MESSAGE_CHARS)
-    suspect: str = Field(max_length=MAX_REPLY_CHARS)
 
 
 class SuspectReplyRequest(_Strict):

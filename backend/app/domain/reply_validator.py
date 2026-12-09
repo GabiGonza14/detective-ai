@@ -14,20 +14,44 @@ from __future__ import annotations
 import functools
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
+from typing import Any
 
 from app.domain import coherence, lexicon
 from app.domain.catalogs import easy_v1
-from app.domain.interrogation import InterrogationDossier
+from app.domain.interrogation import InterrogationDossier, Turn
 from app.domain.models import normalize_text
 from contracts.suspect import MAX_FEEDBACK, MAX_REPLY_CHARS
 
 MAX_FEEDBACK_ENTRIES = MAX_FEEDBACK
 
-S1, S2, S3, S4, S5, S6, S7, S8, S9 = (f"S-{n}" for n in range(1, 10))
+S1, S2, S3, S4, S5, S6, S7, S8, S9, S10 = (f"S-{n}" for n in range(1, 11))
+
+# S-10 (S2-D-12): thresholds and the closed lexicon of alibi questions (normalized).
+REPETITION_JACCARD = 0.7
+QUESTION_JACCARD = 0.5
+MIN_REPETITION_WORDS = 8
+ALIBI_QUESTION_MARKERS = (
+    "coartada",
+    "donde estaba",
+    "donde estuvo",
+    "donde se encontraba",
+    "a que hora",
+    "franja horaria",
+)
 
 # S-6 b: first-person presence verbs (closed list, lowercase with accents).
-PRESENCE_VERBS = ("estuve", "estaba", "me quedé", "permanecí", "pasé por", "entré")
+PRESENCE_VERBS = (
+    "estuve",
+    "estaba",
+    "me quedé",
+    "permanecí",
+    "pasé por",
+    "entré",
+)
+# S-6 c (S2-D-14): first-person movement and location verbs (accents are mandatory).
+MOVEMENT_VERBS = ("fui", "me fui", "me dirigí", "volví", "regresé", "subí", "bajé")
+LOCATION_VERBS = ("me encontraba", "me encontré")
 # S-8: breaks of character (closed list, lowercase).
 CHARACTER_BREAK_MARKERS = (
     "modelo de lenguaje",
@@ -67,6 +91,28 @@ _PLAIN_VERB_RE = lexicon.phrases_re(
     [lexicon.strip_accents(v) for v in PRESENCE_VERBS if v not in _ACCENTED_VERBS]
 )
 _ACCENTED_VERB_RE = lexicon.phrases_re(list(_ACCENTED_VERBS))
+# S-6 c: verbs are searched in the lowercase text with their accents (no accent folding).
+_MOVEMENT_VERB_RE = lexicon.phrases_re(list(MOVEMENT_VERBS))
+_LOCATION_VERB_RE = lexicon.phrases_re(list(LOCATION_VERBS))
+_ARTICLE = r"(?:(?:el|la|los|las)\s+)?"
+_MOVEMENT_LINK = r"\s*(?:a|al|hacia|hasta)\s+" + _ARTICLE
+_LOCATION_LINK = r"\s*en\s+" + _ARTICLE
+_NO_PLACE_RE = re.compile(r"(?!)")
+
+
+def _place_after(link: str, places: Sequence[str]) -> re.Pattern[str]:
+    """Pattern anchored at the start of a normalized tail: link, then one of `places`."""
+    if not places:
+        return _NO_PLACE_RE
+    names = "|".join(re.escape(p) for p in sorted(places, key=len, reverse=True))
+    return re.compile(rf"{link}(?:{names})\b")
+
+
+def _verb_tails(sentence: str, verb_re: re.Pattern[str]) -> Iterator[str]:
+    """Normalized text that follows each accented first-person verb of a sentence."""
+    lowered = unicodedata.normalize("NFC", sentence).lower()
+    for match in verb_re.finditer(lowered):
+        yield normalize_text(lowered[match.end() :])
 
 
 def _clock(minute: int) -> str:
@@ -108,9 +154,10 @@ class _Checks:
         self.foreign_places_re = lexicon.phrases_re(
             sorted(lexicon.catalog_places() - set(own_places.values()))
         )
-        self.other_places_re = lexicon.phrases_re(
-            [name for key, name in own_places.items() if key != alibi.location_key]
-        )
+        other_places = [name for key, name in own_places.items() if key != alibi.location_key]
+        self.other_places_re = lexicon.phrases_re(other_places)
+        self.movement_to_re = _place_after(_MOVEMENT_LINK, other_places)
+        self.location_in_re = _place_after(_LOCATION_LINK, other_places)
         own_texts = {normalize_text(me.secret), normalize_text(alibi.statement)}
         self.foreign_privates = tuple(
             private
@@ -150,11 +197,21 @@ class _Checks:
             cites_alibi = bool(lexicon.clock_mentions(norm) & self.alibi_hours)
             if cites_alibi and self.other_places_re.search(norm):
                 return True
-            if _NEGATIONS.isdisjoint(coherence.words(norm)) and any(
-                self.other_places_re.search(tail) for tail in _presence_tails(sentence)
-            ):
+            if _NEGATIONS.isdisjoint(coherence.words(norm)) and self._goes_elsewhere(sentence):
                 return True
         return False
+
+    def _goes_elsewhere(self, sentence: str) -> bool:
+        """S-6 b and c: a first-person verb followed by another place of the case."""
+        return (
+            any(self.other_places_re.search(t) for t in _presence_tails(sentence))
+            or any(
+                self.movement_to_re.match(t) for t in _verb_tails(sentence, _MOVEMENT_VERB_RE)
+            )
+            or any(
+                self.location_in_re.match(t) for t in _verb_tails(sentence, _LOCATION_VERB_RE)
+            )
+        )
 
     def _reveals_solution(self, norm: str) -> bool:
         return bool(
@@ -175,17 +232,67 @@ def _checks_for(dossier: InterrogationDossier, speaker_id: str) -> _Checks:
     return _Checks(dossier, speaker_id)
 
 
+def _trigrams(normalized_words: list[str]) -> frozenset[tuple[str, ...]]:
+    return frozenset(zip(*(normalized_words[i:] for i in range(3)), strict=False))
+
+
+def _jaccard(first: frozenset[Any], second: frozenset[Any]) -> float:
+    union = first | second
+    return len(first & second) / len(union) if union else 0.0
+
+
+def _content_words(question: str) -> frozenset[str]:
+    return frozenset(coherence.words(normalize_text(question))) - lexicon.SPANISH_STOPWORDS
+
+
+def _asks_about_alibi(question: str) -> bool:
+    norm = normalize_text(question)
+    return any(marker in norm for marker in ALIBI_QUESTION_MARKERS)
+
+
+def _equivalent_questions(first: str, second: str) -> bool:
+    if _asks_about_alibi(first) and _asks_about_alibi(second):
+        return True
+    if coherence.words(normalize_text(first)) == coherence.words(normalize_text(second)):
+        return True
+    return _jaccard(_content_words(first), _content_words(second)) >= QUESTION_JACCARD
+
+
+def _repeats_previous_reply(text: str, history: Sequence[Turn], question: str) -> bool:
+    """S-10: a near duplicate of an earlier reply of the window to a different question."""
+    reply_words = coherence.words(normalize_text(text))
+    if len(reply_words) < MIN_REPETITION_WORDS:
+        return False
+    grams = _trigrams(reply_words)
+    for turn in history:
+        previous = _trigrams(coherence.words(normalize_text(turn.suspect_reply)))
+        if _jaccard(grams, previous) >= REPETITION_JACCARD and not _equivalent_questions(
+            question, turn.player_message
+        ):
+            return True
+    return False
+
+
 class SuspectReplyValidator:
-    """Rules S-1..S-9 over the reply of one suspect (plan section 3)."""
+    """Rules S-1..S-10 over the reply of one suspect (plan section 3)."""
 
     def validate(
-        self, dossier: InterrogationDossier, suspect_id: str, text: str
+        self,
+        dossier: InterrogationDossier,
+        suspect_id: str,
+        text: str,
+        *,
+        history: Sequence[Turn] = (),
+        question: str = "",
     ) -> tuple[str, ...]:
         """Codes of the broken rules, unique and ascending; `()` means approved."""
         checks = _checks_for(dossier, suspect_id)
         if not text.strip():
             return (S1,)
-        return checks.violated(text)
+        codes = checks.violated(text)
+        if _repeats_previous_reply(text, history, question):
+            return (*codes, S10)
+        return codes
 
 
 _FEEDBACK = {
@@ -197,6 +304,10 @@ _FEEDBACK = {
     S7: "No acuses a nadie ni expliques cómo ni por qué ocurrió el robo.",
     S8: "Responde siempre en español y dentro de tu personaje, sin hablar de tecnología.",
     S9: "No reveles información privada de otras personas ni nombres de campos técnicos.",
+    S10: (
+        "Responde a la pregunta actual con palabras nuevas; "
+        "usa tus respuestas anteriores solo como memoria."
+    ),
 }
 
 

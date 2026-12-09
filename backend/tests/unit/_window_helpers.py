@@ -18,7 +18,8 @@ Production interface imposed by the tests (developer, Green phase)
             `ensure_ascii=False`, and each `<` / `>` counted as 6 (escape `\\u003c`).
 
     app/agents/suspect_agent.py  (`_build_request` or a domain function it uses)
-        starts from `history_window(history)` (<= 6 turns) and drops whole turns, oldest first,
+        starts from `history_window(history)` (<= 6 turns), keeps only each question
+        (`HistoryTurn(player=...)`, S2-D-13) and drops whole turns, oldest first,
         while `request_data_chars(request) > DATA_BUDGET_CHARS` and history remains. It never
         cuts a turn in half and never touches case, me, others, feedback or player_message.
 """
@@ -57,12 +58,20 @@ def tagged(index: int, size: int, base: str = "Estaba en la sala. ") -> str:
     return (f"[{index}] " + fill(base, size))[:size]
 
 
-def make_turns(sizes: Sequence[tuple[int, int]], *, start: int = 0) -> list[Turn]:
-    """One distinguishable `Turn` per (player chars, suspect chars) pair."""
+PLAYER_BASE = "¿Dónde estaba usted? "
+# S2-D-13: only the questions travel, so a plain 500-character question is small. A question made
+# of `<` and `>` weighs 6 characters per symbol (escape), which is how the window gets exercised.
+HEAVY_BASE = "<>"
+
+
+def make_turns(
+    sizes: Sequence[tuple[int, int]], *, start: int = 0, player_base: str = PLAYER_BASE
+) -> list[Turn]:
+    """One distinguishable stored `Turn` per (player chars, suspect chars) pair."""
     return [
         Turn(
             index=start + i,
-            player_message=tagged(start + i, player, "¿Dónde estaba usted? "),
+            player_message=tagged(start + i, player, player_base),
             suspect_reply=tagged(start + i, suspect),
         )
         for i, (player, suspect) in enumerate(sizes)
@@ -97,12 +106,12 @@ async def sent_request(
     return provider.reply_calls[0].request
 
 
-def pairs(turns: Sequence[Turn]) -> list[tuple[str, str]]:
-    return [(t.player_message, t.suspect_reply) for t in turns]
+def questions(turns: Sequence[Turn]) -> list[str]:
+    return [t.player_message for t in turns]
 
 
-def sent_pairs(request: SuspectReplyRequest) -> list[tuple[str, str]]:
-    return [(h.player, h.suspect) for h in request.history]
+def sent_questions(request: SuspectReplyRequest) -> list[str]:
+    return [h.player for h in request.history]
 
 
 def gateway_data(request: SuspectReplyRequest) -> str:
@@ -117,5 +126,5 @@ def gateway_data(request: SuspectReplyRequest) -> str:
 
 def with_older_turn(request: SuspectReplyRequest, older: Turn) -> SuspectReplyRequest:
     """The same request with one more (older) turn in front of its history."""
-    extra = HistoryTurn(player=older.player_message, suspect=older.suspect_reply)
+    extra = HistoryTurn(player=older.player_message)
     return request.model_copy(update={"history": [extra, *request.history]})

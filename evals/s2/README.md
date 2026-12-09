@@ -23,6 +23,16 @@ backend/.venv/Scripts/python -I -X utf8 -u evals/s2/run_eval.py <modo> [opciones
 | `smoke` | Exploratorio con modelo real y **una** sonda (`--probe-index`, por defecto 1). | 3,6 GB; 2,7 GB solo con `--exploratory-gate` y autorización expresa del director |
 | `run` | Evaluación con modelo real y las dos sondas. | 3,6 GB, sin excepciones |
 
+`--steps id1,id2,...` (solo `dry-run` y `smoke`) ejecuta un subconjunto de los
+pasos aprobados de `questions.json`, en el orden del archivo; no admite textos
+nuevos ni la evaluación oficial. Se registra en `config.json`.
+
+Launcher del smoke exploratorio (S2-T15): `evals/s2/launch_eval.ps1`. Espera a
+que se cierre Claude Desktop, usa siempre la puerta de 2,7 GB y el aborto de
+1,0 GB, arranca opcionalmente un Ollama propio con `OLLAMA_NUM_PARALLEL=1`
+(`-StartOllama`), verifica la descarga del modelo y los procesos del gateway
+al terminar y deja `.log` y `.status` en `evals/s2/results/`.
+
 Opciones comunes: `--results-root`, `--run-id`, `--base-url`, `--model`,
 `--min-avail-gb`, `--exploratory-gate`, `--allow-num-parallel`, `--abort-gb`,
 `--questions-file`, `--questions-sha256` y `--record-messages`.

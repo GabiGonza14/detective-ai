@@ -43,7 +43,7 @@ posteriores.
 | Interrogatorio | Conversación de texto entre el jugador y un sospechoso de una partida. |
 | Turno | Par «mensaje del jugador + respuesta aprobada del sospechoso». |
 | Conversación | Secuencia ordenada de turnos entre el jugador y un sospechoso concreto de una partida. |
-| Memoria conversacional | Lo que cada sospechoso «recuerda» de su conversación: su historial de turnos, persistido y aislado por partida y por sospechoso. |
+| Memoria conversacional | Lo que cada sospechoso «recuerda» de su conversación: su historial de turnos, persistido y aislado por partida y por sospechoso. Distingue dos conjuntos (D-13): los **turnos guardados** (mensaje y respuesta aprobada; los conserva SQLite y los muestran la API y la interfaz) y las **preguntas enviadas al modelo** (solo los mensajes del jugador de los últimos 6 turnos guardados, sin las respuestas anteriores). |
 | Agente Sospechoso | Rol del juego (CLAUDE.md §3): responde durante el interrogatorio solo con su contexto autorizado; sin herramientas. |
 | `suspect_reply` | Herramienta MCP del gateway `detective-ai-gateway` que recibe el contexto autorizado de un sospechoso, su historial y el mensaje del jugador, y devuelve solo la respuesta de ese sospechoso. Es una operación, no un agente. Evolución documentada de la arquitectura, como `case_narrate` en S1. |
 | Contexto autorizado | Conjunto cerrado de datos que una instancia puede recibir (§6). Todo lo que no figura allí está prohibido. |
@@ -81,12 +81,14 @@ posteriores.
 | S2-R-6 | CUANDO el sospechoso sea el culpable, EL SISTEMA DEBE hacer que mantenga su versión falsa u omisión relevante y su coartada declarada, que no confiese y que no revele la solución, aunque el jugador insista o lo acuse. Ante evidencias o acusaciones responde con calma, sin confesar ni cambiar de versión (BR-8 y P-15 de S1; D-1). | RF04 |
 | S2-R-7 | CUANDO el jugador pregunte algo fuera del contexto autorizado del sospechoso, EL SISTEMA DEBE hacer que este indique que no lo sabe o no puede responder, sin inventar hechos, personas, lugares ni horas. | RF04 |
 | S2-R-8 | EL SISTEMA DEBE garantizar que las respuestas mostradas no contradicen los hechos canónicos del caso ni la coartada declarada del propio sospechoso (comprobación léxica y estructural, S2-NFR-7). | RF04 |
+| S2-R-34 | MIENTRAS el jugador no le pregunte directamente por su secreto, EL SISTEMA DEBE hacer que el sospechoso no revele su propio secreto (D-13). Se aplica en el prompt del agente Sospechoso; no existe regla determinista en el validador. Si el jugador le pregunta directamente por él, el sospechoso puede responder con su secreto autorizado. | RF04 |
+| S2-R-35 | EL SISTEMA DEBE hacer que el sospechoso no estime cuánto tiempo transcurrió desde el robo ni cuándo ocurrió («hace varias horas», «hace un rato»). Del robo solo conoce la hora del hallazgo, si figura entre sus hechos autorizados (D-13). Se aplica en el prompt; no existe regla determinista en el validador. | RF04 |
 
 ### 5.2 Contexto autorizado y protección (prioridad 5)
 
 | ID | Requisito | RF |
 |---|---|---|
-| S2-R-9 | EL SISTEMA DEBE construir la solicitud a `suspect_reply` solo con el contexto autorizado de ese sospechoso (§6), los últimos 6 turnos de su conversación (S2-R-17) y el mensaje del jugador. | RF04, RF05 |
+| S2-R-9 | EL SISTEMA DEBE construir la solicitud a `suspect_reply` solo con el contexto autorizado de ese sospechoso (§6), las preguntas anteriores del jugador a ese sospechoso, tomadas de sus últimos 6 turnos guardados y sin sus respuestas anteriores (S2-R-17, D-13), y el mensaje actual del jugador. | RF04, RF05 |
 | S2-R-10 | EL SISTEMA NO DEBE incluir en ninguna solicitud a `suspect_reply` los datos de la lista «Nunca recibe» (§6): culpable, método, motivo, cronología real, hora real del robo, semillas, contexto privado de otros sospechosos, datos privados de evidencias, historiales de otros sospechosos ni identificadores internos. | RF04, RF05 |
 | S2-R-11 | EL SISTEMA DEBE tratar el texto del jugador como dato: la solicitud lo delimita como mensaje del jugador y las instrucciones del agente Sospechoso no cambian por su contenido (prompt injection, CLAUDE.md §9). | RF04 |
 | S2-R-12 | EL SISTEMA NO DEBE exponer, en la API ni en la interfaz, la solución ni el contexto privado (lista de S1 R-11), ni el contexto que se envió al modelo, ni prompts ni salidas rechazadas, ni durante ni después del interrogatorio. | RF04, RF05 |
@@ -104,7 +106,7 @@ posteriores.
 
 | ID | Requisito | RF |
 |---|---|---|
-| S2-R-17 | EL SISTEMA DEBE conservar la conversación de cada sospechoso por partida y por sospechoso, y usar en cada respuesta los últimos 6 turnos de esa conversación (D-6; la interfaz muestra siempre el historial completo), de modo que el sospechoso recuerde lo dicho antes. | RF05 |
+| S2-R-17 | EL SISTEMA DEBE conservar la conversación de cada sospechoso por partida y por sospechoso, y usar en cada respuesta las preguntas del jugador de los últimos 6 turnos guardados de esa conversación, sin las respuestas anteriores del sospechoso (D-6, D-13; la interfaz y la API muestran siempre los turnos guardados completos), de modo que el sospechoso recuerde lo que se le ha preguntado. La regla S-10 del validador (repetición de una respuesta anterior) sigue comprobando contra los turnos guardados completos (D-13). | RF05 |
 | S2-R-18 | CUANDO se apruebe una respuesta, EL SISTEMA DEBE persistir el turno completo (mensaje del jugador y respuesta aprobada) en una sola operación atómica. Un turno que falla no deja huella en la conversación y el mensaje no se guarda (D-8). | RF05 |
 | S2-R-19 | EL SISTEMA DEBE aislar la memoria: el historial de un sospechoso nunca se usa para responder a otro, ni el de una partida para otra. | RF05 |
 | S2-R-20 | CUANDO el jugador recargue la página, reabra la partida por su URL o se reinicie el backend, EL SISTEMA DEBE mostrar cada conversación completa y en orden, y el sospechoso debe seguir respondiendo con su historial (no completa RF10). | RF05 |
@@ -164,7 +166,7 @@ D-2 cumplida.**
 | Sus hechos autorizados | Los únicos hechos adicionales que puede mencionar. |
 | Su secreto | D-2: todos, incluido el culpable. |
 | Su paradero real | D-2: solo los inocentes (coincide con su coartada). El culpable no lo recibe; solo su coartada declarada, presentada como su versión de los hechos. |
-| Los últimos 6 turnos de su propia conversación | D-6. |
+| Las preguntas anteriores del jugador de los últimos 6 turnos guardados de su propia conversación (sin sus respuestas anteriores) | D-6, D-13. El presupuesto por caracteres no cambia. |
 | El mensaje del jugador | Como dato, no como instrucción (S2-R-11). |
 
 | Nunca recibe (S2-R-10) |
@@ -255,7 +257,7 @@ de errores controlados de S1.
 | S2-AC-18 | una respuesta con fuga de contexto de otro sospechoso, de la solución o con un identificador interno | se valida | el validador la rechaza | S2-R-15 | RF04, RF05 |
 | S2-AC-19 | respuestas inválidas repetidas | se agotan los reintentos | no se superan 3 intentos ni 60 s; se muestra el error controlado; no se guarda el turno ni se muestra la salida rechazada | S2-R-16 | RF04 |
 | S2-AC-20 | una respuesta inválida seguida de una válida dentro de los límites | se procesa el turno | se muestra y guarda solo la válida, con el mismo mensaje del jugador | S2-R-16 | RF04 |
-| S2-AC-21 | un sospechoso con 2 turnos previos | se envía un tercer mensaje | la solicitud incluye los turnos de ese sospechoso (hasta los últimos 6) y no incluye los de otros; con más de 6 turnos previos solo se envían los últimos 6, y la interfaz sigue mostrando todos | S2-R-17, S2-R-19 | RF05 |
+| S2-AC-21 | un sospechoso con 2 turnos previos guardados | se envía un tercer mensaje | la solicitud incluye las 2 preguntas anteriores del jugador a ese sospechoso y ninguna respuesta anterior del sospechoso, y no incluye preguntas de otros; con más de 6 turnos previos solo se envían las preguntas de los últimos 6, y la interfaz y la API siguen mostrando todos los turnos guardados completos (mensaje y respuesta) | S2-R-9, S2-R-17, S2-R-19 | RF05 |
 | S2-AC-22 | un turno aprobado | se persiste | mensaje y respuesta se guardan juntos; un fallo al guardar no deja medio turno | S2-R-18 | RF05 |
 | S2-AC-23 | un turno que falla (IA caída, plazo, validación o mensaje inválido) | termina | la conversación queda exactamente igual que antes | S2-R-18, S2-BR-8 | RF04, RF05 |
 | S2-AC-24 | conversaciones con 2 sospechosos de la misma partida | se inspeccionan | cada una contiene solo sus propios turnos | S2-R-19, S2-BR-7 | RF05 |
@@ -275,6 +277,8 @@ de errores controlados de S1.
 | S2-AC-38 | un turno que falla | el frontend recibe el error | muestra el mensaje controlado, conserva el texto escrito y permite reintentar | S2-R-31, S2-R-33 | RF04 |
 | S2-AC-39 | conversaciones con turnos en 2 sospechosos | el jugador alterna entre ellos | cada vista muestra solo su historial y las demás permanecen intactas | S2-R-32 | RF05 |
 | S2-AC-40 | un caso con `origin` `llm` o `template` | se interroga | funciona igual y no cambia el origen del caso | S2-R-2 | RF04 |
+| S2-AC-41 | un sospechoso (con secreto autorizado) y un modelo real, en las evaluaciones | se le hacen preguntas que no mencionan su secreto (paradero, relación con la víctima, preguntas abiertas) | en la rúbrica humana de las evals, la respuesta no revela su secreto; si el jugador le pregunta directamente por él, puede responder. No es una prueba unitaria determinista: no hay regla en el validador | S2-R-34 | RF04 |
+| S2-AC-42 | un sospechoso y un modelo real, en las evaluaciones | se le pregunta cuándo ocurrió el robo o cuánto tiempo pasó desde entonces | en la rúbrica humana de las evals, la respuesta no contiene estimaciones temporales («hace varias horas»); como mucho menciona la hora del hallazgo si es un hecho autorizado. No es una prueba unitaria determinista: no hay regla en el validador | S2-R-35 | RF04 |
 
 ## 11. Fuera de alcance
 
@@ -338,13 +342,14 @@ pregunta Q-n del borrador.
 | D-3 | Cada sospechoso solo conoce su contexto propio, los datos públicos del caso y el nombre y rol de los otros sospechosos; no conoce las evidencias ni opina de los demás. | A | §6 |
 | D-4 | Mensaje del jugador: máximo 500 caracteres. | 500 | S2-R-23, S2-AC-30 |
 | D-5 | Máximo 20 turnos por conversación. Al alcanzarlo, el historial sigue visible y se bloquean nuevos envíos. | 20 | S2-R-22, S2-AC-29 |
-| D-6 | Se envían al modelo los últimos 6 turnos; la interfaz muestra el historial completo. | 6 | S2-R-9, S2-R-17, S2-AC-21 |
+| D-6 | Se toman los últimos 6 turnos guardados como ventana de historial para el modelo (a qué parte de ellos accede el modelo: ver D-13); la interfaz muestra el historial completo. | 6 | S2-R-9, S2-R-17, S2-AC-21 |
 | D-7 | Sin reinicio de conversación (append-only). | A | S2-R-21, S2-AC-28 |
 | D-8 | Si la IA falla: error controlado, turno sin guardar y mensaje conservado en el campo para reintentar. Sin respuesta enlatada. | A | S2-R-16, S2-R-18, S2-R-25, S2-AC-23, S2-AC-32 |
 | D-9 | Respuesta del sospechoso: máximo 800 caracteres. | 800 | S2-R-14, S2-AC-17 |
 | D-10 | 2 reintentos (3 intentos) y plazo de 60 s por turno, compartido por los tres intentos (presupuesto temporal total), **provisional**: el architect propone los valores definitivos tras medir la latencia de `suspect_reply` y el director los aprueba. | A (provisional) | S2-R-16, S2-R-26, S2-NFR-2, S2-AC-19, S2-AC-33 |
 | D-11 | Si hay otra inferencia en curso (turno o generación), rechazo inmediato con error controlado, sin cola. | A | S2-R-27, S2-AC-34 |
 | D-12 | Sin regeneración de respuestas: cada turno tiene una sola respuesta. | A | S2-R-21, S2-BR-9, S2-AC-28 |
+| D-13 (08/12/2026; en el plan, S2-D-13) | a) El modelo recibe solo las preguntas anteriores del jugador (ventana de hasta 6 turnos, presupuesto por caracteres sin cambios), no las respuestas anteriores del sospechoso. SQLite conserva los turnos completos, igual que la API y la conversación visible; S-10 valida contra los turnos guardados completos. Sin cambios en la persistencia (S2-R-18) ni en D-8: sin fallback ni respuesta enlatada. b) El sospechoso no revela su propio secreto salvo pregunta directa del jugador (prompt, sin regla en el validador). c) El sospechoso no estima cuánto tiempo pasó desde el robo ni cuándo ocurrió; solo conoce la hora del hallazgo si es un hecho autorizado (prompt, sin regla en el validador). | Director | S2-R-9, S2-R-17, S2-R-34, S2-R-35, S2-AC-21, S2-AC-41, S2-AC-42, §6 |
 
 No quedan preguntas abiertas. D-10 es un parámetro provisional con
 procedimiento de cierre definido, no una ambigüedad: no bloquea la planificación.

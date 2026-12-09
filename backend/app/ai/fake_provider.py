@@ -15,6 +15,7 @@ from contracts.narrative import NarrativeDraft, NarrativeRequest, SlotText
 from contracts.suspect import SuspectReplyDraft, SuspectReplyRequest
 
 BROKEN_JSON = '{"victim": "texto cortado", '
+FAKE_FOLLOW_UP_REPLY = "Ya le conté todo lo que sé."
 
 
 @dataclass(frozen=True)
@@ -71,8 +72,10 @@ def _base_draft_json(request: NarrativeRequest) -> str:
 
 
 def _alibi_reply_json(request: SuspectReplyRequest) -> str:
-    """JSON of the reply that repeats the declared alibi statement of the suspect."""
-    return SuspectReplyDraft(reply=request.me.declared_alibi.statement).model_dump_json()
+    """JSON of the default reply: the declared alibi statement on the first turn, then a short
+    fixed phrase (fewer than 8 words, so rule S-10 never judges it as a repetition)."""
+    text = FAKE_FOLLOW_UP_REPLY if request.history else request.me.declared_alibi.statement
+    return SuspectReplyDraft(reply=text).model_dump_json()
 
 
 class FakeAiProvider:

@@ -1,11 +1,13 @@
-"""Accusation service (slice 3, block A): close the game once and read its result.
+"""Accusation service (slice 3): close the game once and read its result.
 
-Spec refs: S3-R-5..7, 9, 15, 17..27; S3-BR-1, 10; plan sections 4 and 5.
+Spec refs: S3-R-5..7, 9, 10, 13..27; S3-BR-1, 10; plan sections 4 and 5.
 
-`submit` follows plan section 4 without the AI: validate (step 1), take the shared inference
-gate (no queue), check that the game is still open, read the private basis, validate against the
-game (step 2), evaluate and save atomically. The feedback of block A is always the deterministic
-minimal text, calculated on every read and never stored (S3-D-8).
+`submit` follows plan section 4: validate (step 1), take the shared inference gate (no queue),
+check that the game is still open, read the private basis, validate against the game (step 2),
+evaluate and save atomically (step 5). Only then, still holding the gate, the optional feedback
+writer is asked for the feedback (step 6, P-5) under a hard limit; an approved text is saved,
+and ANY failure leaves the accusation untouched and shows the deterministic minimal text, which
+is calculated on every read and never stored (S3-D-8, P-4).
 
 `get_result` checks the closing BEFORE it reads the solution and never calls an AI.
 
@@ -15,6 +17,7 @@ the text of an exception (S3-R-27).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -35,12 +38,21 @@ from app.domain.accusation import (
     validate_accusation,
 )
 from app.domain.catalogs import easy_v1
-from app.domain.game_service import GameNotFound, GenerationGate, GenerationInProgress
+from app.domain.evaluator_input import build_evaluator_input
+from app.domain.feedback_policy import FeedbackPolicy
+from app.domain.feedback_validator import FeedbackValidator
+from app.domain.game_service import (
+    GameNotFound,
+    GenerationGate,
+    GenerationInProgress,
+    random_seed,
+)
 from app.domain.interrogation_service import InferenceInProgress
 from app.domain.models import Frozen
-from app.domain.ports import AccusationConflict, AccusationRepository
+from app.domain.ports import AccusationConflict, AccusationRepository, Clock, FeedbackWriter
 from app.domain.revelation import Revelation, minimal_feedback, reveal
 from app.domain.scoring import Evaluation, evaluate
+from contracts.accusation import FEEDBACK_PROMPT_VERSION
 
 __all__ = [
     "AccusationResult",
@@ -79,9 +91,32 @@ class AccusationResult(Frozen):
 
 
 class AccusationService:
-    def __init__(self, *, repository: _Repository, gate: GenerationGate) -> None:
+    """Closes the game and, when a feedback writer is given, asks the AI for the feedback."""
+
+    HARD_LIMIT_S = FeedbackPolicy.DEADLINE_S - FeedbackPolicy.QUIESCE_S
+
+    def __init__(
+        self,
+        *,
+        repository: _Repository,
+        gate: GenerationGate,
+        feedback_writer: FeedbackWriter | None = None,
+        clock: Clock | None = None,
+        validator: FeedbackValidator | None = None,
+        seed_source: Callable[[], int] = random_seed,
+        hard_limit_s: float = HARD_LIMIT_S,
+    ) -> None:
+        if feedback_writer is not None and clock is None:
+            raise ValueError("a feedback writer needs a clock")
         self._repository = repository
         self._gate = gate
+        self._policy = (
+            None
+            if feedback_writer is None or clock is None
+            else FeedbackPolicy(writer=feedback_writer, clock=clock, validator=validator)
+        )
+        self._seed_source = seed_source
+        self._hard_limit_s = hard_limit_s
 
     async def submit(self, game_id: str, raw: AccusationInput) -> AccusationResult:
         accusation = validate_accusation(raw)
@@ -124,7 +159,56 @@ class AccusationService:
         logger.info(
             "game closed: game_id=%s duration=%.2fs", game_id, time.perf_counter() - started
         )
-        return self._compose(basis, accusation, evaluation, None)
+        feedback = await self._feedback(game_id, basis, accusation, evaluation)
+        return self._compose(basis, accusation, evaluation, feedback)
+
+    async def _feedback(
+        self,
+        game_id: str,
+        basis: EvaluationBasis,
+        accusation: AccusationInput,
+        evaluation: Evaluation,
+    ) -> str | None:
+        """The approved and saved feedback, or None (the minimal one is used). Never raises.
+
+        Called only after the accusation was committed (P-5) and while the gate is held. A
+        failure never touches the accusation (P-4); logs carry the exception type only.
+        """
+        if self._policy is None:
+            return None
+        started = time.perf_counter()
+        try:
+            evaluator_input = build_evaluator_input(basis, accusation, evaluation)
+            async with asyncio.timeout(self._hard_limit_s):
+                outcome = await self._policy.run(evaluator_input, seed=self._seed_source())
+            text = outcome.text
+            if text is None:
+                logger.warning(
+                    "feedback exhausted: game_id=%s attempts=%d", game_id, outcome.attempts
+                )
+                return None
+            await self._in_thread(
+                self._repository.save_feedback,
+                game_id,
+                text,
+                FEEDBACK_PROMPT_VERSION,
+                datetime.now(UTC).isoformat(),
+            )
+        except Exception as exc:
+            logger.warning(
+                "feedback failed: game_id=%s type=%s duration=%.2fs",
+                game_id,
+                type(exc).__name__,
+                time.perf_counter() - started,
+            )
+            return None
+        logger.info(
+            "feedback saved: game_id=%s attempts=%d duration=%.2fs",
+            game_id,
+            outcome.attempts,
+            time.perf_counter() - started,
+        )
+        return text
 
     @staticmethod
     def _compose(

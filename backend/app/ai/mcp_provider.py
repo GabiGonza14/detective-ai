@@ -18,16 +18,19 @@ from mcp.types import CONNECTION_CLOSED, CallToolResult, TextContent
 
 from app.ai.mcp_session import GatewaySessionManager
 from app.domain.ports import (
+    AiProvider,
     AiProviderError,
     AiTimeout,
     AiUnavailable,
     NarrativeResult,
 )
+from contracts.accusation import AccusationFeedbackRequest
 from contracts.narrative import NarrativeRequest
 from contracts.suspect import SuspectReplyRequest
 
 TOOL_NAME = "case_narrate"
 SUSPECT_TOOL_NAME = "suspect_reply"
+FEEDBACK_TOOL_NAME = "accusation_feedback"
 HARD_TIMEOUT_GRACE_S = 1.0
 REQUEST_TIMEOUT_CODE = 408
 
@@ -50,7 +53,7 @@ def _payload(result: CallToolResult) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-class McpAiProvider:
+class McpAiProvider(AiProvider):
     def __init__(self, manager: GatewaySessionManager) -> None:
         self._manager = manager
 
@@ -67,6 +70,17 @@ class McpAiProvider:
         # Optional keys left as None (the culprit has no `whereabouts`) are not sent at all.
         return await self._call_tool(
             SUSPECT_TOOL_NAME,
+            request.model_dump(mode="json", exclude_none=True),
+            timeout_s=timeout_s,
+            seed=seed,
+        )
+
+    async def accusation_feedback(
+        self, request: AccusationFeedbackRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult:
+        # The optional `feedback` key left as None is not sent at all.
+        return await self._call_tool(
+            FEEDBACK_TOOL_NAME,
             request.model_dump(mode="json", exclude_none=True),
             timeout_s=timeout_s,
             seed=seed,

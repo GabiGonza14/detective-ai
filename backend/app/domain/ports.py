@@ -10,9 +10,11 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.domain.accusation import AccusationInput, EvaluationBasis
+from app.domain.evaluator_input import EvaluatorInput
 from app.domain.interrogation import InterrogationDossier, SuspectContext, Turn
 from app.domain.models import ApprovedCase, CanonicalCase, Level
 from app.domain.scoring import Evaluation, SavedAccusation
+from contracts.accusation import AccusationFeedbackDraft, AccusationFeedbackRequest
 from contracts.narrative import NarrativeDraft, NarrativeRequest
 from contracts.suspect import SuspectReplyDraft, SuspectReplyRequest
 
@@ -58,6 +60,10 @@ class AiProvider(Protocol):
 
     async def suspect_reply(
         self, request: SuspectReplyRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult: ...
+
+    async def accusation_feedback(
+        self, request: AccusationFeedbackRequest, *, timeout_s: float, attempt: int, seed: int
     ) -> NarrativeResult: ...
 
 
@@ -157,3 +163,17 @@ class SuspectResponder(Protocol):
         seed: int,
         feedback: Sequence[str] = (),
     ) -> SuspectReplyDraft: ...
+
+
+class FeedbackWriter(Protocol):
+    """Port to the evaluator agent: one attempt that returns a parsed (unvalidated) draft."""
+
+    async def write(
+        self,
+        evaluator_input: EvaluatorInput,
+        *,
+        attempt: int,
+        timeout_s: float,
+        seed: int,
+        feedback: Sequence[str] = (),
+    ) -> AccusationFeedbackDraft: ...

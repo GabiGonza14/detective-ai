@@ -7,6 +7,9 @@ The policy depends only on ports and on the validator: the responder is any
 ONE budget shared by the attempts: a retry never restarts the clock. The seed of attempt
 `n` is `turn_seed + n`; the player message is the same in every attempt.
 
+The retry loop lives in the generic `RetryCore` (S3-D-5): `ReplyPolicy` raises when the
+attempts run out; a later `FeedbackPolicy` will return a fallback instead.
+
 Logs (S2-R-28) carry only the attempt number, the S-n codes, the reason and the duration:
 never texts, context, suspect id, seeds or the text of an exception.
 """
@@ -14,7 +17,7 @@ never texts, context, suspect id, seeds or the text of an exception.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -34,7 +37,7 @@ SCHEMA_FEEDBACK = (
 )
 
 
-class _Reason(StrEnum):
+class FailureReason(StrEnum):
     """Why one attempt failed."""
 
     INVALID = "invalid"
@@ -59,10 +62,140 @@ class ApprovedReply:
 
 
 @dataclass(frozen=True)
-class _Failure:
-    reason: _Reason
+class Failure:
+    """One failed attempt: the reason, the feedback for the next one and the S-n codes."""
+
+    reason: FailureReason
     feedback: tuple[str, ...] = ()
     codes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AttemptCall:
+    """What one attempt receives: its number (0-based), time budget, seed and feedback."""
+
+    attempt: int
+    timeout_s: float
+    seed: int
+    feedback: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RetryResult[R]:
+    """Value of the run (approved, or whatever `on_exhausted` returned) and attempts made."""
+
+    value: R
+    attempts: int
+
+
+class _HardLimitPassed(Exception):
+    """Internal: a result arrived after the hard limit of the turn."""
+
+
+class RetryCore:
+    """Generic retry loop over ONE shared time budget (reused by reply and feedback policies).
+
+    `AiUnavailable` is not caught: it propagates with no retry. `AiTimeout`, a schema
+    `ValidationError` and `AiProviderError` are classified as a `Failure` and retried while
+    the budget allows. When the attempts or the budget run out (or the hard limit is passed),
+    `on_exhausted(last_failure)` decides: raise (reply) or return a fallback.
+    """
+
+    def __init__(
+        self,
+        *,
+        clock: Clock,
+        deadline_s: float,
+        max_attempts: int,
+        quiesce_s: float,
+        reserve_s: float,
+        min_attempt_s: float,
+        label: str = "reply",
+        schema_feedback: tuple[str, ...] = SCHEMA_FEEDBACK,
+    ) -> None:
+        self._schema_feedback = schema_feedback
+        self._clock = clock
+        self._deadline_s = deadline_s
+        self._max_attempts = max_attempts
+        self._quiesce_s = quiesce_s
+        self._reserve_s = reserve_s
+        self._min_attempt_s = min_attempt_s
+        self._label = label
+
+    async def run[D, R](
+        self,
+        produce: Callable[[AttemptCall], Awaitable[D]],
+        check: Callable[[D], R | Failure],
+        *,
+        seed: int,
+        on_exhausted: Callable[[Failure], R],
+    ) -> RetryResult[R]:
+        """Attempt `n` uses seed `seed + n`; a retry never restarts the clock."""
+        started = self._clock.monotonic()
+        failure = Failure(FailureReason.INVALID)
+        attempts = 0
+        try:
+            for attempt in range(self._max_attempts):
+                timeout_s = self._attempt_timeout(started)
+                if attempt > 0 and timeout_s < self._min_attempt_s:
+                    break
+                attempts = attempt + 1
+                call = AttemptCall(attempt, timeout_s, seed + attempt, failure.feedback)
+                outcome = await self._attempt(produce, check, started, call)
+                if not isinstance(outcome, Failure):
+                    return RetryResult(outcome, attempts)
+                failure = outcome
+                self._log_failure(started, attempt, failure)
+        except _HardLimitPassed:
+            failure = Failure(FailureReason.TIMEOUT)
+        return RetryResult(on_exhausted(failure), attempts)
+
+    def _elapsed(self, started: float) -> float:
+        return self._clock.monotonic() - started
+
+    def _attempt_timeout(self, started: float) -> float:
+        remaining = self._deadline_s - self._elapsed(started)
+        return remaining - self._reserve_s - self._quiesce_s
+
+    async def _attempt[D, R](
+        self,
+        produce: Callable[[AttemptCall], Awaitable[D]],
+        check: Callable[[D], R | Failure],
+        started: float,
+        call: AttemptCall,
+    ) -> R | Failure:
+        """One call; a result after the hard limit is discarded."""
+        try:
+            draft = await produce(call)
+        except AiTimeout:
+            return self._failed(started, Failure(FailureReason.TIMEOUT, call.feedback))
+        except ValidationError:
+            schema = Failure(FailureReason.INVALID, self._schema_feedback, (SCHEMA_CODE,))
+            return self._failed(started, schema)
+        except AiProviderError:
+            return self._failed(started, Failure(FailureReason.PROVIDER, call.feedback))
+        self._enforce_hard_limit(started)
+        return check(draft)
+
+    def _failed(self, started: float, failure: Failure) -> Failure:
+        self._enforce_hard_limit(started)
+        return failure
+
+    def _enforce_hard_limit(self, started: float) -> None:
+        elapsed = self._elapsed(started)
+        if elapsed > self._deadline_s - self._quiesce_s:
+            logger.warning("%s passed the hard limit: elapsed=%.1fs", self._label, elapsed)
+            raise _HardLimitPassed
+
+    def _log_failure(self, started: float, attempt: int, failure: Failure) -> None:
+        logger.info(
+            "%s attempt %d failed: reason=%s codes=%s elapsed=%.1fs",
+            self._label,
+            attempt + 1,
+            failure.reason,
+            list(failure.codes),
+            self._elapsed(started),
+        )
 
 
 class ReplyPolicy:
@@ -95,87 +228,39 @@ class ReplyPolicy:
         *,
         turn_seed: int,
     ) -> ApprovedReply:
-        started = self._clock.monotonic()
-        failure = _Failure(_Reason.INVALID)
-        for attempt in range(self.MAX_ATTEMPTS):
-            timeout_s = self._attempt_timeout(started)
-            if attempt > 0 and timeout_s < self.MIN_ATTEMPT_S:
-                break
-            outcome = await self._attempt(
-                dossier,
-                suspect_id,
-                (context, history, message),
-                started,
-                (attempt, timeout_s, turn_seed + attempt),
-                failure.feedback,
-            )
-            if isinstance(outcome, str):
-                return ApprovedReply(outcome, attempt + 1)
-            failure = outcome
-            self._log_failure(started, attempt, failure)
-        if failure.reason == _Reason.TIMEOUT:
-            raise ReplyTimeout
-        raise ReplyFailed
+        core = RetryCore(
+            clock=self._clock,
+            deadline_s=self.TURN_DEADLINE_S,
+            max_attempts=self.MAX_ATTEMPTS,
+            quiesce_s=self.QUIESCE_S,
+            reserve_s=self.RESERVE_S,
+            min_attempt_s=self.MIN_ATTEMPT_S,
+        )
 
-    def _elapsed(self, started: float) -> float:
-        return self._clock.monotonic() - started
-
-    def _attempt_timeout(self, started: float) -> float:
-        remaining = self.TURN_DEADLINE_S - self._elapsed(started)
-        return remaining - self.RESERVE_S - self.QUIESCE_S
-
-    async def _attempt(
-        self,
-        dossier: InterrogationDossier,
-        suspect_id: str,
-        turn: tuple[SuspectContext, Sequence[Turn], str],
-        started: float,
-        call: tuple[int, float, int],
-        feedback: tuple[str, ...],
-    ) -> str | _Failure:
-        """One responder call; a result after the hard limit is discarded."""
-        context, history, message = turn
-        attempt, timeout_s, seed = call
-        failure: _Failure | None = None
-        text = ""
-        try:
+        async def produce(call: AttemptCall) -> str:
             draft = await self._responder.reply(
                 context,
                 history,
                 message,
-                attempt=attempt,
-                timeout_s=timeout_s,
-                seed=seed,
-                feedback=feedback,
+                attempt=call.attempt,
+                timeout_s=call.timeout_s,
+                seed=call.seed,
+                feedback=call.feedback,
             )
-            text = draft.reply.strip()
-        except AiTimeout:
-            failure = _Failure(_Reason.TIMEOUT, feedback)
-        except ValidationError:
-            failure = _Failure(_Reason.INVALID, SCHEMA_FEEDBACK, (SCHEMA_CODE,))
-        except AiProviderError:
-            failure = _Failure(_Reason.PROVIDER, feedback)
-        self._enforce_hard_limit(started)
-        if failure is not None:
-            return failure
-        codes = self._validator.validate(
-            dossier, suspect_id, text, history=history, question=message
-        )
-        if codes:
-            return _Failure(_Reason.INVALID, feedback_for(codes, length=len(text)), codes)
-        return text
+            return draft.reply.strip()
 
-    def _enforce_hard_limit(self, started: float) -> None:
-        elapsed = self._elapsed(started)
-        if elapsed > self.TURN_DEADLINE_S - self.QUIESCE_S:
-            logger.warning("reply passed the hard limit: elapsed=%.1fs", elapsed)
-            raise ReplyTimeout
+        def check(text: str) -> str | Failure:
+            codes = self._validator.validate(
+                dossier, suspect_id, text, history=history, question=message
+            )
+            if codes:
+                return Failure(FailureReason.INVALID, feedback_for(codes, length=len(text)), codes)
+            return text
 
-    def _log_failure(self, started: float, attempt: int, failure: _Failure) -> None:
-        logger.info(
-            "reply attempt %d failed: reason=%s codes=%s elapsed=%.1fs",
-            attempt + 1,
-            failure.reason,
-            list(failure.codes),
-            self._elapsed(started),
-        )
+        def on_exhausted(failure: Failure) -> str:
+            if failure.reason == FailureReason.TIMEOUT:
+                raise ReplyTimeout
+            raise ReplyFailed
+
+        result = await core.run(produce, check, seed=turn_seed, on_exhausted=on_exhausted)
+        return ApprovedReply(result.value, result.attempts)

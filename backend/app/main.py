@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mcp import StdioServerParameters
 
 from app.agents.case_writer import CaseWriter
+from app.agents.evaluator_agent import EvaluatorAgent
 from app.agents.suspect_agent import SuspectAgent
 from app.ai.fake_provider import FakeAiProvider
 from app.ai.mcp_provider import McpAiProvider
@@ -73,7 +74,12 @@ def _compose(application: FastAPI, settings: Settings, provider: AiProvider | No
         gate=gate,
         clock=clock,
     )
-    application.state.accusation = AccusationService(repository=repository, gate=gate)
+    application.state.accusation = AccusationService(
+        repository=repository,
+        gate=gate,
+        feedback_writer=EvaluatorAgent(provider=provider),
+        clock=clock,
+    )
 
 
 def _mount_frontend(app: FastAPI, settings: Settings) -> None:

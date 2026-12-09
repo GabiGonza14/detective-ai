@@ -1,14 +1,20 @@
-import type { CaseFile, Evidence } from "../api";
+import { useState } from "react";
+
+import type { AccusationResult, CaseFile, Evidence } from "../api";
+import AccusationForm from "./AccusationForm";
 import EvidenceList from "./EvidenceList";
 import InterrogationPanel from "./InterrogationPanel";
 import LocationsPanel from "./LocationsPanel";
+import ResultView from "./ResultView";
 
 interface Props {
   caseFile: CaseFile;
   evidence: Evidence[];
   busyIds: ReadonlySet<string>;
   inspectError: string | null;
+  result: AccusationResult | null;
   onInspect: (locationId: string) => void;
+  onAccused: (result: AccusationResult) => void;
   onNew: () => void;
 }
 
@@ -17,9 +23,13 @@ export default function CaseFileView({
   evidence,
   busyIds,
   inspectError,
+  result,
   onInspect,
+  onAccused,
   onNew,
 }: Readonly<Props>) {
+  const [accusing, setAccusing] = useState(false);
+  const closed = caseFile.closed;
   return (
     <article className="panel case-file">
       <header className="case-header">
@@ -31,6 +41,8 @@ export default function CaseFileView({
           <p className="badge">Caso por plantillas</p>
         )}
       </header>
+
+      {closed && result !== null && <ResultView result={result} />}
 
       <section>
         <h3>Víctima</h3>
@@ -67,14 +79,21 @@ export default function CaseFileView({
       <InterrogationPanel
         gameId={caseFile.game_id}
         suspects={caseFile.suspects}
+        closed={closed}
       />
 
       <section>
         <h3>Lugares</h3>
+        {closed && (
+          <p className="muted">
+            La investigación está cerrada: ya no se pueden inspeccionar lugares.
+          </p>
+        )}
         <LocationsPanel
           locations={caseFile.locations}
           busyIds={busyIds}
           onInspect={onInspect}
+          closed={closed}
         />
         {inspectError !== null && (
           <p role="alert" className="error-message">
@@ -88,7 +107,30 @@ export default function CaseFileView({
         <EvidenceList evidence={evidence} locations={caseFile.locations} />
       </section>
 
+      {!closed && accusing && (
+        <AccusationForm
+          gameId={caseFile.game_id}
+          suspects={caseFile.suspects}
+          evidence={evidence}
+          onResult={onAccused}
+          onCancel={() => {
+            setAccusing(false);
+          }}
+        />
+      )}
+
       <div className="actions">
+        {!closed && !accusing && (
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              setAccusing(true);
+            }}
+          >
+            Acusar
+          </button>
+        )}
         <button type="button" className="button" onClick={onNew}>
           Nueva investigación
         </button>

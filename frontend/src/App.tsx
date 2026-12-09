@@ -5,11 +5,12 @@ import {
   GENERIC_ERROR_MESSAGE,
   createGame,
   fetchLevels,
+  getAccusation,
   getGame,
   inspectLocation,
   listEvidence,
 } from "./api";
-import type { CaseFile, Evidence, Level } from "./api";
+import type { AccusationResult, CaseFile, Evidence, Level } from "./api";
 import CaseFileView from "./components/CaseFileView";
 import ErrorView from "./components/ErrorView";
 import GeneratingView from "./components/GeneratingView";
@@ -133,6 +134,7 @@ function HomeView() {
 interface LoadedGame {
   caseFile: CaseFile;
   evidence: Evidence[];
+  result: AccusationResult | null;
 }
 
 function GameView({ gameId }: { gameId: string }) {
@@ -145,11 +147,16 @@ function GameView({ gameId }: { gameId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getGame(gameId), listEvidence(gameId)]).then(
-      ([caseFile, discovered]) => {
+    Promise.all([getGame(gameId), listEvidence(gameId)])
+      .then(async ([caseFile, discovered]) => {
+        const result = caseFile.closed ? await getAccusation(gameId) : null;
+        return { caseFile, evidence: discovered.evidence, result };
+      })
+      .then(
+      (loaded) => {
         if (cancelled) return;
         setFailure(null);
-        setGame({ caseFile, evidence: discovered.evidence });
+        setGame(loaded);
       },
       (error: unknown) => {
         if (cancelled) return;
@@ -179,6 +186,7 @@ function GameView({ gameId }: { gameId: string }) {
             if (current === null) return current;
             const known = new Set(current.evidence.map((e) => e.id));
             return {
+              ...current,
               caseFile: {
                 ...current.caseFile,
                 locations: current.caseFile.locations.map((l) =>
@@ -205,6 +213,14 @@ function GameView({ gameId }: { gameId: string }) {
     },
     [gameId],
   );
+
+  const accused = useCallback((result: AccusationResult) => {
+    setGame((current) =>
+      current === null
+        ? current
+        : { ...current, caseFile: { ...current.caseFile, closed: true }, result },
+    );
+  }, []);
 
   if (failure) {
     return (
@@ -233,7 +249,9 @@ function GameView({ gameId }: { gameId: string }) {
       evidence={game.evidence}
       busyIds={busyIds}
       inspectError={inspectError}
+      result={game.result}
       onInspect={inspect}
+      onAccused={accused}
       onNew={goHome}
     />
   );

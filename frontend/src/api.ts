@@ -1,5 +1,6 @@
 export const REQUEST_TIMEOUT_MS = 320_000;
 export const TURN_TIMEOUT_MS = 75_000;
+export const ACCUSATION_TIMEOUT_MS = 75_000;
 
 export const GENERIC_ERROR_MESSAGE =
   "No se pudo completar la operación. Inténtalo de nuevo.";
@@ -46,12 +47,55 @@ export interface CaseFile {
   stolen_item: StolenItem;
   suspects: Suspect[];
   locations: CaseLocation[];
+  closed: boolean;
 }
 
 export interface Evidence {
   id: string;
   location_id: string;
   description: string;
+}
+
+export interface Motive {
+  id: string;
+  label: string;
+}
+
+export interface AccusationInput {
+  suspect_id: string;
+  motive_id: string;
+  evidence_ids: string[];
+  reasoning: string;
+}
+
+export interface AccusationResult {
+  verdict: string;
+  score: number;
+  culprit: { correct: boolean; points: number };
+  motive: { correct: boolean; points: number };
+  evidence: {
+    points: number;
+    pertinent: Evidence[];
+    not_pertinent: Evidence[];
+  };
+  accusation: {
+    suspect_id: string;
+    suspect_name: string;
+    motive_label: string;
+    reasoning: string;
+  };
+  feedback: {
+    source: "llm" | "fallback";
+    text: string;
+    notice: string | null;
+  };
+  solution: {
+    culprit_name: string;
+    method: string;
+    motive: string;
+    theft_time: string;
+    timeline: string[];
+  };
 }
 
 export interface Inspection {
@@ -189,6 +233,31 @@ export function sendMessage(
       body: JSON.stringify({ message }),
     },
     TURN_TIMEOUT_MS,
+  );
+}
+
+export function fetchMotives(): Promise<Motive[]> {
+  return request<Motive[]>("/api/motives");
+}
+
+export function submitAccusation(
+  gameId: string,
+  input: AccusationInput,
+): Promise<AccusationResult> {
+  return request<AccusationResult>(
+    `/api/games/${encodeURIComponent(gameId)}/accusation`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+    ACCUSATION_TIMEOUT_MS,
+  );
+}
+
+export function getAccusation(gameId: string): Promise<AccusationResult> {
+  return request<AccusationResult>(
+    `/api/games/${encodeURIComponent(gameId)}/accusation`,
   );
 }
 

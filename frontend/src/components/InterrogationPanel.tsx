@@ -14,6 +14,7 @@ const MAX_MESSAGE_LENGTH = 500;
 interface Props {
   gameId: string;
   suspects: Suspect[];
+  closed?: boolean;
 }
 
 interface History {
@@ -33,6 +34,7 @@ function byIndex(turns: ConversationTurn[]): ConversationTurn[] {
 export default function InterrogationPanel({
   gameId,
   suspects,
+  closed = false,
 }: Readonly<Props>) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [histories, setHistories] = useState<Record<string, History>>({});
@@ -87,6 +89,7 @@ export default function InterrogationPanel({
     const history = histories[id];
     const message = drafts[id] ?? "";
     if (
+      closed ||
       history === undefined ||
       history.turnsRemaining <= 0 ||
       message.trim() === "" ||
@@ -142,11 +145,20 @@ export default function InterrogationPanel({
       ? busySuspect
       : undefined;
   const canSend =
-    history !== undefined && !limitReached && !anySending && draft.trim() !== "";
+    !closed &&
+    history !== undefined &&
+    !limitReached &&
+    !anySending &&
+    draft.trim() !== "";
 
   return (
     <section aria-label="Interrogatorio" className="interrogation">
       <h3>Interrogatorio</h3>
+      {closed && (
+        <p className="muted">
+          La investigación está cerrada: ya no se pueden enviar mensajes.
+        </p>
+      )}
       <ul className="interrogation-suspects">
         {suspects.map((suspect) => (
           <li key={suspect.id}>

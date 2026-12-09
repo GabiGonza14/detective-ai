@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.domain.ports import AiProviderError, AiTimeout, AiUnavailable, Clock, NarrativeResult
+from contracts.accusation import AccusationFeedbackDraft, AccusationFeedbackRequest
 from contracts.narrative import NarrativeDraft, NarrativeRequest, SlotText
 from contracts.suspect import SuspectReplyDraft, SuspectReplyRequest
 
@@ -33,6 +34,16 @@ class FakeReplyCall:
     """One recorded call to `suspect_reply`."""
 
     request: SuspectReplyRequest
+    timeout_s: float
+    attempt: int
+    seed: int
+
+
+@dataclass(frozen=True)
+class FakeFeedbackCall:
+    """One recorded call to `accusation_feedback`."""
+
+    request: AccusationFeedbackRequest
     timeout_s: float
     attempt: int
     seed: int
@@ -78,6 +89,29 @@ def _alibi_reply_json(request: SuspectReplyRequest) -> str:
     return SuspectReplyDraft(reply=text).model_dump_json()
 
 
+def _feedback_json(request: AccusationFeedbackRequest) -> str:
+    """JSON of the default feedback: plain Spanish built only from fields of the request.
+
+    It states the verdict, the culprit, the motive and the score exactly as the result block
+    says, and mentions only the victim, the culprit and the discovery hour of the case.
+    """
+    result = request.result
+    culprit = request.solution.culprit_name
+    sentences = [
+        f"{result.verdict}.",
+        (
+            f"Acertaste el culpable: {culprit}."
+            if result.culprit_correct
+            else f"No acertaste el culpable: era {culprit}."
+        ),
+        "Acertaste el motivo." if result.motive_correct else "No acertaste el motivo.",
+        f"El robo a {request.case.victim_name} se descubrió a las {request.case.discovery_time}.",
+        f"Tu puntuación total es {result.score}/100.",
+        "Compara tus evidencias y tu razonamiento con la solución.",
+    ]
+    return AccusationFeedbackDraft(feedback=" ".join(sentences)).model_dump_json()
+
+
 class FakeAiProvider:
     """Implements `AiProvider` with a queue of scripted results."""
 
@@ -93,6 +127,8 @@ class FakeAiProvider:
         self.calls: list[FakeCall] = []
         self._replies: deque[_Scripted] = deque()
         self.reply_calls: list[FakeReplyCall] = []
+        self._feedbacks: deque[_Scripted] = deque()
+        self.feedback_calls: list[FakeFeedbackCall] = []
 
     def push_valid(self, *, delay_s: float = 0.0) -> None:
         """Queue a valid draft made of the base texts of the request."""
@@ -148,6 +184,33 @@ class FakeAiProvider:
                 raise AiProviderError("fake provider has no scripted reply")
             return NarrativeResult(content=_alibi_reply_json(request), meta={})
         scripted = self._replies.popleft()
+        if scripted.delay_s > timeout_s:
+            await self._clock.sleep(timeout_s)
+            raise AiTimeout
+        await self._clock.sleep(scripted.delay_s)
+        if scripted.error is not None:
+            raise scripted.error
+        content = scripted.content if scripted.content is not None else ""
+        return NarrativeResult(content=content, meta={})
+
+    def push_feedback(self, content_or_error: str | Exception, *, delay_s: float = 0.0) -> None:
+        """Queue a raw `accusation_feedback` content, or an exception to raise."""
+        if isinstance(content_or_error, Exception):
+            self._feedbacks.append(_Scripted(None, content_or_error, delay_s))
+        else:
+            self._feedbacks.append(_Scripted(content_or_error, None, delay_s))
+
+    async def accusation_feedback(
+        self, request: AccusationFeedbackRequest, *, timeout_s: float, attempt: int, seed: int
+    ) -> NarrativeResult:
+        self.feedback_calls.append(FakeFeedbackCall(request, timeout_s, attempt, seed))
+        if not self._feedbacks:
+            if self._when_empty == "unavailable":
+                raise AiUnavailable
+            if self._when_empty == "error":
+                raise AiProviderError("fake provider has no scripted feedback")
+            return NarrativeResult(content=_feedback_json(request), meta={})
+        scripted = self._feedbacks.popleft()
         if scripted.delay_s > timeout_s:
             await self._clock.sleep(timeout_s)
             raise AiTimeout

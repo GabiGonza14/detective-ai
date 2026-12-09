@@ -3798,7 +3798,80 @@
   «aprobable», sin hallazgos bloqueantes ni importantes. Sin Ollama ni
   inferencias.
 - Estado: etapa documental cerrada. Bloque A implementado y verificado,
-  commit, push y PR autorizados por el director (09/12/2026).
-  Siguen pendientes los bloques B (IA), C (interfaz) y D, D-10, la
-  evaluación oficial de S2, su rúbrica, los defectos menores de S2 y
-  S2-DEF-1.
+  commit, push y PR autorizados por el director (09/12/2026). El
+  director integró el PR #37 (merge `a295128`); el Issue #36 quedó
+  cerrado.
+- **Bloques B y C (S3-T6 a S3-T14, Issue #38, rama
+  `feat/slice-3-evaluator-ui`):**
+  - Modo: SDD + TDD con proveedor Fake y Ollama falso en las pruebas; sin
+    Ollama real ni inferencias.
+  - Agentes: `qa-engineer` (Sonnet; pruebas Red de backend, frontend y
+    E2E), `developer` (Sonnet; Green de backend y frontend, refactor T9),
+    `reviewer` (Opus 5.5) y orquestador (Opus 5.5; ejecución de todos los
+    comandos, verificación de cada fase Red, pin SHA-256 del prompt y
+    arreglos de formato en docstrings de prueba). Varios agentes
+    trabajaron en paralelo sobre archivos disjuntos.
+  - Bloque B:
+    - T9: `RetryCore` genérico en `reply_policy.py`; las pruebas de S2 no
+      se editaron y siguen en verde;
+    - T6–T8 (Red: 564 pruebas por módulos ausentes): contrato
+      `contracts/accusation.py`, `build_evaluator_input` (entrada mínima
+      del plan §2.1), `EvaluatorAgent`, puertos, Fake y
+      `FeedbackValidator` F-1..F-7;
+    - T10–T12 (Red: 207 de 278): `FeedbackPolicy` sobre `RetryCore`
+      (respaldo al agotarse), integración en `AccusationService`
+      (Evaluador solo tras el commit, gate durante todo el POST, límite
+      duro de 55 s, cualquier fallo → mínima con aviso), herramienta
+      `accusation_feedback` del gateway con el prompt
+      `accusation_feedback.v1` (SHA-256 `ec0c02cf…7790`, `num_predict`
+      500) y `McpAiProvider.accusation_feedback`. `main._compose` conecta
+      el Evaluador con Fake y con MCP.
+  - Bloque C:
+    - T13 (Red: 25 fallos): `AccusationForm` (culpable, motivo del
+      catálogo, hasta 5 evidencias descubiertas, razonamiento con
+      contador, confirmación «única e irreversible», carga sin reenvío),
+      `ResultView` (veredicto, puntuación, desglose, retroalimentación o
+      mínima con aviso, solución revelada) y modo cerrado de solo lectura
+      en expediente, lugares e interrogatorio;
+    - T14: `e2e/slice3.spec.ts` con 9 escenarios (flujo completo, sin
+      evidencias, recarga y URL, modo cerrado, errores 409/422, carga,
+      protección de la solución y móvil).
+- Problemas detectados y resueltos (bloques B y C):
+  - F-2 no detectaba los ids de catálogo de una sola palabra
+    (`blackmail`, `revenge`): ahora rechaza los ids de métodos y motivos;
+  - localizador ambiguo de la puntuación en el E2E (la mínima repite
+    «Puntuación: N/100»); se corrigió la prueba;
+  - **defecto de interfaz:** el formulario desbordaba horizontalmente en
+    móvil (375 px); corregido con CSS;
+  - hallazgos del reviewer en el validador, corregidos con TDD (39
+    pruebas en rojo): F-6 no comprobaba el segundo término con verbo
+    compartido («Acertaste el culpable y el motivo»); la negación lejana
+    invertía el marcador; F-4 rechazaba las horas de las evidencias
+    citadas, que son datos del request (regla 5 del prompt; hueco del
+    plan §3.4); «N de 100 puntos» se rechazaba.
+  - segunda ronda del reviewer, corregida con TDD (12 pruebas en rojo,
+    tras la reanudación autorizada por el director): F-6d ignoraba la
+    autoría falsa si la cláusula tenía cualquier negación («No lo dudes:
+    X es el culpable» con X inocente); una negación dentro de una
+    subordinada invertía el adjetivo («El culpable que nunca sospechaste
+    es correcto»); la frase fija de F-4 no mencionaba las evidencias
+    citadas. Consecuencia aceptada por el reviewer: «No creas que X es el
+    culpable» ahora se rechaza; solo provoca un reintento y nunca altera
+    el resultado.
+- Validación de los bloques B y C (salida real, ejecutada por el
+  orquestador): pytest 4027/4027, `ruff check` limpio, Vitest 156/156,
+  `tsc` sin errores, `vite build` correcto y Playwright 25/25 con el
+  proveedor Fake. El primer intento de Playwright falló porque el
+  servidor de aceptación ocupaba el puerto 8765 que usa el E2E; se movió
+  a 8780 (no era un fallo de código). Comprobación de humo en el servidor
+  de aceptación: acusación 201 con retroalimentación `llm` del Fake,
+  cronología de 6 líneas, partida cerrada y segundo POST 409. El reviewer
+  dictaminó **aprobado**, sin hallazgos abiertos.
+- Servidor de aceptación: `.claude/launch.json` local (no versionado),
+  uvicorn en `http://localhost:8780` con `AI_PROVIDER=fake` y una base
+  SQLite temporal fuera del repositorio.
+- Estado: bloques B y C implementados, verificados y aprobados por el
+  reviewer; commit, push y PR autorizados por el director (09/12/2026).
+  Pendientes: la aceptación personal del director, el bloque D (smoke con
+  modelo real y documentación viva), S3-AC-30, D-10, la evaluación
+  oficial de S2, su rúbrica, los defectos menores de S2 y S2-DEF-1.

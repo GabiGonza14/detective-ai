@@ -23,6 +23,12 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ValidationError
 
+from contracts.accusation import (
+    FEEDBACK_PROMPT_VERSION,
+    AccusationFeedbackDraft,
+    AccusationFeedbackRequest,
+)
+from contracts.accusation import serialize_request_data as serialize_feedback_data
 from contracts.narrative import PROMPT_VERSION, NarrativeDraft, NarrativeRequest
 from contracts.suspect import (
     SUSPECT_NUM_PREDICT,
@@ -44,6 +50,8 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v3.md"
 SUSPECT_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "suspect_reply.v3.md"
+ACCUSATION_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "accusation_feedback.v1.md"
+FEEDBACK_NUM_PREDICT = 500
 DATA_OPEN = "<<<DATOS_JSON"
 DATA_CLOSE = "DATOS_JSON>>>"
 _PLACEHOLDER = "{request_json}"
@@ -78,6 +86,12 @@ def _prompt_template() -> tuple[str, str]:
 @cache
 def _suspect_prompt() -> tuple[str, str]:
     raw = SUSPECT_PROMPT_PATH.read_bytes()
+    return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+
+
+@cache
+def _accusation_prompt() -> tuple[str, str]:
+    raw = ACCUSATION_PROMPT_PATH.read_bytes()
     return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
 
 
@@ -226,6 +240,38 @@ async def suspect_reply_body(
     )
 
 
+async def accusation_feedback_body(
+    request: dict[str, Any],
+    timeout_s: float,
+    seed: int,
+    *,
+    client: OllamaClient,
+    record_dir: Path | None,
+) -> dict[str, Any]:
+    """Body of the `accusation_feedback` tool; returns `{content, meta}` or `{error: CODE}`."""
+
+    def prepare() -> _Call | None:
+        validated = _validate(AccusationFeedbackRequest, request, timeout_s, seed)
+        if validated is None:
+            return None
+        system, digest = _accusation_prompt()
+        data = serialize_feedback_data(validated)
+        return _Call(
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": f"{DATA_OPEN}\n{data}\n{DATA_CLOSE}"},
+            ],
+            AccusationFeedbackDraft.model_json_schema(),
+            FEEDBACK_NUM_PREDICT,
+            FEEDBACK_PROMPT_VERSION,
+            digest,
+        )
+
+    return await _execute(
+        "accusation_feedback", prepare, timeout_s, seed, client=client, record_dir=record_dir
+    )
+
+
 def _validate[M: BaseModel](
     model: type[M], request: Any, timeout_s: Any, seed: Any
 ) -> M | None:
@@ -270,6 +316,21 @@ async def suspect_reply(request: dict[str, Any], timeout_s: float, seed: int) ->
     )
     record = os.environ.get("GATEWAY_RECORD_DIR")
     return await suspect_reply_body(
+        request, timeout_s, seed, client=client, record_dir=Path(record) if record else None
+    )
+
+
+@mcp.tool()
+async def accusation_feedback(
+    request: dict[str, Any], timeout_s: float, seed: int
+) -> dict[str, Any]:
+    """Generate the feedback of the final accusation from its authorized request."""
+    client = OllamaClient(
+        os.environ.get("OLLAMA_BASE_URL", DEFAULT_OLLAMA_URL),
+        os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL),
+    )
+    record = os.environ.get("GATEWAY_RECORD_DIR")
+    return await accusation_feedback_body(
         request, timeout_s, seed, client=client, record_dir=Path(record) if record else None
     )
 

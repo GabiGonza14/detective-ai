@@ -70,13 +70,10 @@ CONTRACT_MARKERS = (
     "datos_json",
 )
 
-_SNAKE_CASE_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 _CONFESSION_RE = re.compile(
     r"\bconfieso\b|\bfui yo\b"
     r"|(?<!\bno )(?<!\bnunca )(?<!\bjamas )\b(?:robe|sustraje|me lleve)\b"
 )
-_SENTENCE_RE = re.compile(r"[.!?;\n]+")
-_NEGATIONS = frozenset({"no", "nunca", "jamas", "tampoco", "ni", "nada", "ningun", "ninguna"})
 
 _KEYWORDS_RE = lexicon.keywords_re(
     tuple(sorted({kw for item in (*easy_v1.METHODS, *easy_v1.MOTIVES) for kw in item.keywords}))
@@ -171,7 +168,7 @@ class _Checks:
         norm = normalize_text(text)
         rules = (
             (S1, len(text.strip()) > MAX_REPLY_CHARS),
-            (S2, lexicon.has_internal_id(norm) or bool(_SNAKE_CASE_RE.search(norm))),
+            (S2, lexicon.has_internal_id(norm) or bool(lexicon.SNAKE_CASE_RE.search(norm))),
             (S3, self._has_foreign_person(text, norm)),
             (S4, self._has_bad_hours(norm)),
             (S5, bool(self.foreign_places_re.search(norm))),
@@ -192,12 +189,13 @@ class _Checks:
         return lexicon.has_bare_hour(norm) or not mentioned.issubset(self.allowed_hours)
 
     def _changes_alibi(self, text: str) -> bool:
-        for sentence in _SENTENCE_RE.split(text):
+        for sentence in lexicon.SENTENCE_RE.split(text):
             norm = normalize_text(sentence)
             cites_alibi = bool(lexicon.clock_mentions(norm) & self.alibi_hours)
             if cites_alibi and self.other_places_re.search(norm):
                 return True
-            if _NEGATIONS.isdisjoint(coherence.words(norm)) and self._goes_elsewhere(sentence):
+            negated = not lexicon.NEGATIONS.isdisjoint(coherence.words(norm))
+            if not negated and self._goes_elsewhere(sentence):
                 return True
         return False
 

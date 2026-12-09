@@ -32,6 +32,12 @@ HONORIFIC_RE = re.compile(r"\b(?:[Ss]enora?|[Ss]ra?\.|[Dd]ona?)\s+([A-Z][a-z]+)"
 
 INTERNAL_ID_PATTERNS = coherence.INTERNAL_ID_PATTERNS
 
+# Field-like identifiers ("culprit_correct"), sentence boundaries and negation words, shared by
+# the reply validator (S-2, S-6) and the feedback validator (F-2, F-6).
+SNAKE_CASE_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+SENTENCE_RE = re.compile(r"[.!?;\n]+")
+NEGATIONS = frozenset({"no", "nunca", "jamas", "tampoco", "ni", "nada", "ningun", "ninguna"})
+
 _NEVER = re.compile(r"\b\B")  # never matches: a position cannot be both a word boundary and not one
 
 

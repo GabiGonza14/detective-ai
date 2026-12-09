@@ -4,9 +4,15 @@ interface Props {
   locations: CaseLocation[];
   busyIds: ReadonlySet<string>;
   onInspect: (locationId: string) => void;
+  closed?: boolean;
 }
 
-export default function LocationsPanel({ locations, busyIds, onInspect }: Readonly<Props>) {
+export default function LocationsPanel({
+  locations,
+  busyIds,
+  onInspect,
+  closed = false,
+}: Readonly<Props>) {
   const inspectedCount = locations.filter((l) => l.inspected).length;
   return (
     <>
@@ -24,7 +30,7 @@ export default function LocationsPanel({ locations, busyIds, onInspect }: Readon
               <button
                 type="button"
                 className="button location-action"
-                disabled={busyIds.size > 0}
+                disabled={closed || busyIds.size > 0}
                 onClick={() => {
                   onInspect(location.id);
                 }}

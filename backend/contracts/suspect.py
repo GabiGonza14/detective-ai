@@ -110,8 +110,10 @@ class SuspectReplyRequest(_Strict):
     feedback: list[str] | None = Field(default=None, max_length=MAX_FEEDBACK)
 
 
-def serialize_request_data(request: SuspectReplyRequest) -> str:
+def serialize_request_data(request: BaseModel) -> str:
     """The data block of the prompt: the gateway sends it and the agent measures it.
+
+    One escape for every gateway contract (`suspect_reply`, `accusation_feedback`).
 
     `<` and `>` are escaped (still valid JSON, same decoded text), so the data cannot
     contain the closing delimiter and cannot leave its block.

@@ -230,7 +230,7 @@ def suspects_b(repo: Any, game_b: str) -> list[str]:
 def test_s2_ac27_fresh_database_migrates_to_version_2(
     repo: Any, db_path: Path, conn: sqlite3.Connection
 ) -> None:
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
     objects = _user_objects(db_path)
     assert ("table", "interrogation_turns") in objects
     assert ("trigger", "turns_no_update") in objects
@@ -250,7 +250,7 @@ def test_s2_ac27_v1_database_migrates_keeping_games_and_data(
 
     migrated = _open_repo(v1_path)
 
-    assert _pragma_version(v1_path) == 2
+    assert _pragma_version(v1_path) == 3
     assert ("table", "interrogation_turns") in _user_objects(v1_path)
     assert _snapshot(v1_path) == before
     for game_id, case in (two_games[0], two_games[1]):
@@ -272,13 +272,13 @@ def test_s2_ac27_reopening_a_v2_database_changes_nothing(
 
     reopened = _open_repo(db_path)
 
-    assert _pragma_version(db_path) == 2
+    assert _pragma_version(db_path) == 3
     assert _user_objects(db_path) == before_objects
     assert _snapshot(db_path) == before_rows
     assert len(reopened.list_turns(game_a, suspects_a[0])) == 1
 
 
-@pytest.mark.parametrize("version", [3, 99])
+@pytest.mark.parametrize("version", [4, 99])
 def test_s2_ac27_newer_schema_version_is_a_controlled_startup_error(
     tmp_path: Path, version: int
 ) -> None:

@@ -296,12 +296,15 @@ def test_ac25_games_triggers_are_limited_to_protected_columns(
 
 
 # --------------------------------------------------------------------------- AC-26
-def test_ac26_location_inspections_has_no_triggers(repo: Any, conn: sqlite3.Connection) -> None:
+def test_ac26_location_inspections_has_only_the_close_trigger(
+    repo: Any, conn: sqlite3.Connection
+) -> None:
     names = conn.execute(
         "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?",
         (INSPECTIONS,),
     ).fetchall()
-    assert names == []
+    # Slice 3 (S3-D-3) adds only the close trigger; inspections stay writable while open.
+    assert names == [("inspections_closed",)]
 
 
 def test_ac26_inspection_inserts_progress_without_touching_facts(
@@ -599,7 +602,7 @@ def test_issue20_save_fails_fast_when_another_writer_holds_the_lock(
 # --------------------------------------------------------------------------- migration
 def test_r7_migration_sets_user_version(repo: Any, conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert version == 2
+    assert version == 3
 
 
 def test_r7_reopening_does_not_reapply_schema(

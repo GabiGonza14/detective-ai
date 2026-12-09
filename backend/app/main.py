@@ -21,6 +21,7 @@ from app.ai.mcp_session import GatewaySessionManager
 from app.api.errors import is_api_path, register_error_handlers
 from app.api.routes import router
 from app.config import Settings
+from app.domain.accusation_service import AccusationService
 from app.domain.catalogs import easy_v1
 from app.domain.facts_engine import CaseFactsEngine
 from app.domain.game_service import GameService, GenerationGate
@@ -72,6 +73,7 @@ def _compose(application: FastAPI, settings: Settings, provider: AiProvider | No
         gate=gate,
         clock=clock,
     )
+    application.state.accusation = AccusationService(repository=repository, gate=gate)
 
 
 def _mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -94,6 +96,7 @@ def create_app(
     *,
     service: GameService | None = None,
     interrogation: InterrogationService | None = None,
+    accusation: AccusationService | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
 
@@ -119,6 +122,8 @@ def create_app(
         app.state.service = service
     if interrogation is not None:
         app.state.interrogation = interrogation
+    if accusation is not None:
+        app.state.accusation = accusation
     register_error_handlers(app)
     app.include_router(router)
     _mount_frontend(app, settings)

@@ -9,8 +9,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.domain.accusation import AccusationInput, EvaluationBasis
 from app.domain.interrogation import InterrogationDossier, SuspectContext, Turn
 from app.domain.models import ApprovedCase, CanonicalCase, Level
+from app.domain.scoring import Evaluation, SavedAccusation
 from contracts.narrative import NarrativeDraft, NarrativeRequest
 from contracts.suspect import SuspectReplyDraft, SuspectReplyRequest
 
@@ -99,6 +101,32 @@ class InterrogationRepository(Protocol):
         suspect_reply: str,
         created_at: str,
     ) -> None: ...
+
+
+class AccusationConflict(Exception):
+    """The game already has an accusation (one per game; the game is closed)."""
+
+
+class AccusationRepository(Protocol):
+    """Synchronous persistence port of the accusation; called from a worker thread."""
+
+    def save_accusation(
+        self,
+        game_id: str,
+        accusation: AccusationInput,
+        evaluation: Evaluation,
+        created_at: str,
+    ) -> None: ...
+
+    def get_accusation(self, game_id: str) -> SavedAccusation | None: ...
+
+    def save_feedback(
+        self, game_id: str, text: str, prompt_version: str, created_at: str
+    ) -> None: ...
+
+    def get_feedback(self, game_id: str) -> str | None: ...
+
+    def load_evaluation_basis(self, game_id: str) -> EvaluationBasis | None: ...
 
 
 class NarrativeWriter(Protocol):

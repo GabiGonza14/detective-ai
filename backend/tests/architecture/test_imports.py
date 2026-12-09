@@ -263,3 +263,184 @@ def test_s2_nfr3_api_routes_use_the_interrogation_service_and_never_the_infra():
     routes = (APP / "api" / "routes.py").read_text(encoding="utf-8")
     assert "app.domain.interrogation_service" in imported_modules(routes, "app.api")
     assert violations(APP / "api", API_BANNED) == []
+
+
+# ---------------------------------------------------------------------------
+# slice 3 (task S3-T5; plan sections 0 and 1, decision P-5)
+# ---------------------------------------------------------------------------
+# Domain modules of the accusation the API may not import, except the names listed for each one.
+# `app.domain.accusation_service` (the service and its exceptions) is not restricted.
+S3_API_RESTRICTED = {
+    "app.domain.accusation": frozenset(
+        {"AccusationInput", "InvalidAccusation", "GameClosed", "GameNotClosed"}
+    ),
+    "app.domain.scoring": frozenset(),
+    "app.domain.revelation": frozenset({"InconsistentCaseData"}),
+    "app.domain.feedback_validator": frozenset(),
+    "app.domain.feedback_policy": frozenset(),
+}
+S3_MODULES = [
+    "app/domain/accusation.py",
+    "app/domain/scoring.py",
+    "app/domain/revelation.py",
+    "app/domain/accusation_service.py",
+]
+ACCUSATION_SERVICE = "app/domain/accusation_service.py"
+# P-5: the solution reaches the Evaluator only inside the closing flow of `AccusationService`.
+SOLUTION_FLOW_NAMES = frozenset({"load_evaluation_basis", "build_evaluator_input"})
+FEEDBACK_WRITER = "FeedbackWriter"
+FEEDBACK_WRITER_HOMES = frozenset({"app/domain/ports.py", ACCUSATION_SERVICE})
+PRODUCTION_ROOTS = (APP, BACKEND / "gateway", BACKEND / "contracts")
+
+
+def restricted_imports_of(
+    source: str, package: str, restricted: dict[str, frozenset[str]]
+) -> list[str]:
+    """Names imported from the `restricted` modules that are not on their allow list."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names if alias.name in restricted]
+        elif isinstance(node, ast.ImportFrom):
+            base = resolve_from(node, package)
+            if base in restricted:
+                allowed = restricted[base]
+                found += [f"{base}.{a.name}" for a in node.names if a.name not in allowed]
+            elif base == "app.domain":
+                found += [
+                    f"app.domain.{a.name}"
+                    for a in node.names
+                    if f"app.domain.{a.name}" in restricted
+                ]
+    return sorted(found)
+
+
+def referenced_names(source: str, names: frozenset[str], *, strings: bool = False) -> set[str]:
+    """Names that `source` uses: called, passed as a value, accessed as an attribute or imported.
+
+    A definition (`def name`, `class name`) is not a use. With `strings`, a string constant that
+    is exactly one of the names (for example in `__all__` or a quoted annotation) counts too.
+    """
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Name) and node.id in names:
+            found.add(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in names:
+            found.add(node.attr)
+        elif isinstance(node, ast.alias) and node.name.rsplit(".", 1)[-1] in names:
+            found.add(node.name.rsplit(".", 1)[-1])
+        elif strings and isinstance(node, ast.Constant) and node.value in names:
+            found.add(str(node.value))
+    return found
+
+
+def production_files() -> list[Path]:
+    files: list[Path] = []
+    for root in PRODUCTION_ROOTS:
+        if root.is_dir():
+            files += sorted(root.rglob("*.py"))
+    return files
+
+
+def test_s3_nfr3_restricted_import_checker_flags_everything_but_the_allowed_names():
+    source = (
+        "from app.domain.accusation import AccusationInput, EvaluationBasis, GameClosed\n"
+        "from app.domain.accusation_service import AccusationService, GameClosed\n"
+        "from app.domain.scoring import Evaluation\n"
+        "from app.domain.revelation import InconsistentCaseData, reveal\n"
+        "from app.domain import feedback_policy, game_service\n"
+        "import app.domain.feedback_validator\n"
+        "from ..domain.accusation import BasisSuspect\n"
+    )
+    assert restricted_imports_of(source, "app.api", S3_API_RESTRICTED) == [
+        "app.domain.accusation.BasisSuspect",
+        "app.domain.accusation.EvaluationBasis",
+        "app.domain.feedback_policy",
+        "app.domain.feedback_validator",
+        "app.domain.revelation.reveal",
+        "app.domain.scoring.Evaluation",
+    ]
+    clean = (
+        "from app.domain.accusation import AccusationInput, InvalidAccusation\n"
+        "from app.domain.accusation_service import AccusationService\n"
+    )
+    assert restricted_imports_of(clean, "app.api", S3_API_RESTRICTED) == []
+
+
+def test_s3_p5_checker_sees_calls_values_attributes_and_imports_but_not_definitions():
+    source = (
+        "from app.domain.accusation import build_evaluator_input\n"
+        "def load_evaluation_basis(self):\n"
+        "    return 'load_evaluation_basis'\n"
+        "class FeedbackWriter:\n"
+        "    pass\n"
+        "def f(repo):\n"
+        "    repo.load_evaluation_basis(1)\n"
+        "    return run_sync(repo.load_evaluation_basis, 1)\n"
+    )
+    assert referenced_names(source, SOLUTION_FLOW_NAMES) == {
+        "build_evaluator_input",
+        "load_evaluation_basis",
+    }
+    assert referenced_names(source, frozenset({FEEDBACK_WRITER})) == set()
+    mention = "from app.domain.ports import FeedbackWriter\nx: 'FeedbackWriter'\n__all__ = []\n"
+    assert referenced_names(mention, frozenset({FEEDBACK_WRITER})) == {FEEDBACK_WRITER}
+    quoted = "x: 'FeedbackWriter' = None\n"
+    assert referenced_names(quoted, frozenset({FEEDBACK_WRITER})) == set()
+    writer = frozenset({FEEDBACK_WRITER})
+    assert referenced_names(quoted, writer, strings=True) == {FEEDBACK_WRITER}
+    assert referenced_names("import m.FeedbackWriter\n", frozenset({FEEDBACK_WRITER})) == {
+        FEEDBACK_WRITER
+    }
+
+
+@pytest.mark.parametrize("relative", S3_MODULES)
+def test_s3_nfr3_slice3_modules_exist(relative: str):
+    assert (BACKEND / relative).is_file(), relative
+
+
+def test_s3_nfr3_api_imports_only_the_service_and_exception_types_of_the_accusation():
+    paths = sorted((APP / "api").rglob("*.py"))
+    assert paths
+    found: list[str] = []
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        for name in restricted_imports_of(source, module_package(path), S3_API_RESTRICTED):
+            found.append(f"{path.relative_to(BACKEND).as_posix()} imports {name}")
+    assert found == []
+
+
+def test_s3_nfr3_api_routes_use_the_accusation_service_and_never_the_infra():
+    routes = (APP / "api" / "routes.py").read_text(encoding="utf-8")
+    assert "app.domain.accusation_service" in imported_modules(routes, "app.api")
+    assert violations(APP / "api", API_BANNED) == []
+
+
+def test_s3_p5_only_the_accusation_service_uses_the_solution_loader_and_the_evaluator_input():
+    offenders: list[str] = []
+    for path in production_files():
+        relative = path.relative_to(BACKEND).as_posix()
+        if relative == ACCUSATION_SERVICE:
+            continue
+        used = referenced_names(path.read_text(encoding="utf-8"), SOLUTION_FLOW_NAMES)
+        offenders += [f"{relative} uses {name}" for name in sorted(used)]
+    assert offenders == []
+
+
+def test_s3_p5_only_the_ports_and_the_accusation_service_mention_the_feedback_writer():
+    offenders: list[str] = []
+    for path in production_files():
+        relative = path.relative_to(BACKEND).as_posix()
+        if relative in FEEDBACK_WRITER_HOMES:
+            continue
+        source = path.read_text(encoding="utf-8")
+        if referenced_names(source, frozenset({FEEDBACK_WRITER}), strings=True):
+            offenders.append(f"{relative} mentions {FEEDBACK_WRITER}")
+    assert offenders == []
+
+
+def test_s3_p5_the_accusation_service_reads_the_solution_only_through_the_loader():
+    path = BACKEND / ACCUSATION_SERVICE
+    assert path.is_file()
+    used = referenced_names(path.read_text(encoding="utf-8"), SOLUTION_FLOW_NAMES)
+    assert "load_evaluation_basis" in used  # not vacuous: the one allowed caller really calls it

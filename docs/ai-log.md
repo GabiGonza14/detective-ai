@@ -3744,7 +3744,61 @@
   - puerta de calidad SDD de la spec: ambigüedades críticas = 0;
   - sin código, sin inferencias y sin Ollama.
 - Evidencia: Issue #34, rama `docs/slice-3-spec`, `docs/specs/slice-3/`.
-- Estado: spec, plan y tareas aprobados; commit, push y PR autorizados.
-  Tras el merge comienza el bloque A con `FakeAiProvider`. Siguen
-  pendientes D-10, la evaluación oficial de S2, su rúbrica, los defectos
-  menores de S2 y S2-DEF-1.
+- Cierre de la etapa documental: el director integró el PR #35 (merge
+  `3b65dfb`, 09/12/2026); el Issue #34 quedó cerrado como completado y
+  `main` sincronizado.
+- **Bloque A (S3-T0 a S3-T5, Issue #36, rama
+  `feat/slice-3-accusation-fake`):**
+  - Modo: SDD + TDD con proveedor Fake; sin Ollama ni inferencias.
+  - Agentes: `qa-engineer` (Sonnet; pruebas Red), `developer` (Sonnet;
+    Green), `reviewer` (Opus 5.5; revisión independiente) y orquestador
+    (Opus 5.5; Gate A, ejecución de todos los comandos, verificación de
+    cada fase Red y ajuste de una prueba de S1).
+  - S3-T0, línea base: pytest 2701, ruff limpio, Vitest 100, `tsc`, build
+    y Playwright 16 en verde. Verificaciones: helpers de S-2..S-9 privados
+    en `reply_validator.py` (no se tocan), pruebas que fijan
+    `user_version` 2 y el conjunto de campos de `CaseFileDto`.
+  - S3-T1..T3, Red: 336 pruebas nuevas; 333 fallaban por módulos o
+    atributos ausentes y 3 eran guardas válidas. Green: `accusation.py`
+    (validación en dos pasos), `scoring.py` (`evaluate` puro, 40/30/10,
+    deduplicación, `SCORING_VERSION`), `revelation.py` (cronología con
+    plantillas fijas y retroalimentación mínima), migración v3 con 3
+    tablas inmutables, triggers de cierre y `load_evaluation_basis` sin
+    `seed` ni `suspect_private`. Suite completa: 3038 en verde.
+  - S3-T4..T5, Red: 117 fallos por servicio, rutas o DTO ausentes. Green:
+    `AccusationService` (validación antes del gate, gate compartido sin
+    cola, persistencia atómica con `BEGIN IMMEDIATE`, `get_result` comprueba
+    el cierre antes de leer la solución), `GameClosed` en mensajes e
+    inspecciones, `POST`/`GET …/accusation`, `GET /api/motives` y `closed`
+    en el expediente.
+  - Cambios en pruebas existentes: `user_version` 2 → 3 (aprobado en
+    S3-T3); `closed` en `GAME_KEYS` (S3-D-9); la prueba de S1 que exigía
+    cero triggers en `location_inspections` pasa a exigir solo
+    `inspections_closed` (S3-D-3) y se renombró
+    `test_ac26_location_inspections_has_only_the_close_trigger`.
+- Problemas detectados y resueltos (bloque A):
+  - 2 conflictos entre pruebas nuevas: la comparación de lecturas tras el
+    cierre no excluía `closed`, y el escáner AC-17 marcaba los ids del
+    catálogo de motivos, que `GET /api/motives` devuelve por diseño. El
+    qa las corrigió sin debilitar el escaneo de las demás respuestas;
+  - **defecto de carrera** (señalado por el developer): una inspección o un
+    turno que llegaba justo al cerrarse la partida producía un 500 por el
+    aborto del trigger. Se reprodujo con 6 pruebas en rojo y se corrigió
+    traduciendo `game is closed` a `GameClosed` (409 `GAME_CLOSED`);
+  - hallazgos menores del reviewer, corregidos con TDD (11 pruebas en
+    rojo): aviso fijo cuando se muestra la retroalimentación mínima
+    (S3-R-15) y `CHECK` de que la puntuación persistida es la suma de sus
+    componentes;
+  - hallazgo menor no aplicado: el servicio de interrogatorio lee la
+    acusación completa para saber si la partida está cerrada (una lectura
+    `is_closed` sería más limpia; sin impacto de seguridad).
+- Validación del bloque A (salida real, ejecutada por el orquestador):
+  pytest 3175/3175, `ruff check` limpio, Vitest 100/100, `tsc` sin
+  errores y Playwright 16/16 con el proveedor Fake. El reviewer dictaminó
+  «aprobable», sin hallazgos bloqueantes ni importantes. Sin Ollama ni
+  inferencias.
+- Estado: etapa documental cerrada. Bloque A implementado y verificado,
+  commit, push y PR autorizados por el director (09/12/2026).
+  Siguen pendientes los bloques B (IA), C (interfaz) y D, D-10, la
+  evaluación oficial de S2, su rúbrica, los defectos menores de S2 y
+  S2-DEF-1.

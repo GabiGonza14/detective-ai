@@ -17,6 +17,15 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+from app.domain.accusation import (
+    AccusationInput,
+    BasisEvent,
+    BasisEvidence,
+    BasisLocation,
+    BasisSuspect,
+    EvaluationBasis,
+    GameClosed,
+)
 from app.domain.interrogation import (
     DossierAlibi,
     DossierLocation,
@@ -25,19 +34,24 @@ from app.domain.interrogation import (
     InterrogationDossier,
     Turn,
 )
-from app.domain.models import ApprovedCase
-from app.domain.ports import TurnConflict
-from app.infra.schema_sql import SCHEMA_V1_SQL, SCHEMA_V2_SQL
+from app.domain.models import ApprovedCase, EventKind
+from app.domain.ports import AccusationConflict, TurnConflict
+from app.domain.revelation import InconsistentCaseData
+from app.domain.scoring import (
+    CULPRIT_POINTS,
+    MOTIVE_POINTS,
+    VERDICT_SOLVED,
+    VERDICT_UNSOLVED,
+    Evaluation,
+    SavedAccusation,
+)
+from app.infra.schema_sql import SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL
 
-_CURRENT_VERSION = 2
+_CURRENT_VERSION = 3
 
 
 class UnsupportedSchemaVersion(RuntimeError):
     """The database was written by a newer version of the application."""
-
-
-class InconsistentCaseData(RuntimeError):
-    """Stored case data cannot be resolved into an interrogation dossier."""
 
 
 _ID = "id"
@@ -95,8 +109,10 @@ class SqliteCaseRepository:
                 )
             if version == 0:
                 _run_script(conn, SCHEMA_V1_SQL)
-            if version < _CURRENT_VERSION:
+            if version < 2:
                 _run_script(conn, SCHEMA_V2_SQL)
+            if version < 3:
+                _run_script(conn, SCHEMA_V3_SQL)
 
     # ------------------------------------------------------------------ writes
     def save_new_case(
@@ -139,17 +155,22 @@ class SqliteCaseRepository:
 
     def inspect_location(self, game_id: str, location_id: str) -> list[dict[str, Any]]:
         """Mark a location as inspected (idempotent) and return its public evidence."""
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO location_inspections (game_id, location_id, inspected_at) "
-                "VALUES (?, ?, ?)",
-                (game_id, location_id, _now()),
-            )
-            rows = conn.execute(
-                "SELECT id, location_id, text FROM evidence_public "
-                "WHERE game_id = ? AND location_id = ? ORDER BY display_order",
-                (game_id, location_id),
-            ).fetchall()
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO location_inspections "
+                    "(game_id, location_id, inspected_at) VALUES (?, ?, ?)",
+                    (game_id, location_id, _now()),
+                )
+                rows = conn.execute(
+                    "SELECT id, location_id, text FROM evidence_public "
+                    "WHERE game_id = ? AND location_id = ? ORDER BY display_order",
+                    (game_id, location_id),
+                ).fetchall()
+        except sqlite3.IntegrityError as exc:
+            if _is_closed_abort(exc):
+                raise GameClosed from None
+            raise
         return [_evidence_dict(row) for row in rows]
 
     def append_turn(
@@ -184,11 +205,189 @@ class SqliteCaseRepository:
             except BaseException as exc:
                 if conn.in_transaction:
                     conn.execute("ROLLBACK")
+                if _is_closed_abort(exc):
+                    raise GameClosed from None
                 if _is_slot_clash(exc):
                     raise TurnConflict("turn slot already taken") from exc
                 raise
 
+    def save_accusation(
+        self,
+        game_id: str,
+        accusation: AccusationInput,
+        evaluation: Evaluation,
+        created_at: str,
+    ) -> None:
+        """Persist the accusation and its cited evidences in one transaction (closes the game).
+
+        A taken game slot raises `AccusationConflict`; any other violation (CHECK, foreign key,
+        duplicated evidence) propagates as `sqlite3.IntegrityError`. Nothing is left behind.
+        """
+        pertinent = set(evaluation.pertinent_ids)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                _insert_accusation(conn, game_id, accusation, evaluation, created_at)
+                conn.executemany(
+                    "INSERT INTO accusation_evidence (game_id, evidence_id, position, pertinent) "
+                    "VALUES (?, ?, ?, ?)",
+                    [
+                        (game_id, evidence_id, position, int(evidence_id in pertinent))
+                        for position, evidence_id in enumerate(accusation.evidence_ids)
+                    ],
+                )
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+
+    def save_feedback(self, game_id: str, text: str, prompt_version: str, created_at: str) -> None:
+        """Store the approved feedback once; a violation propagates as `sqlite3.IntegrityError`."""
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO accusation_feedback (game_id, text, prompt_version, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (game_id, text, prompt_version, created_at),
+            )
+
     # ------------------------------------------------------------------- reads
+    def get_accusation(self, game_id: str) -> SavedAccusation | None:
+        """The saved accusation with its evaluation; None for an open or unknown game."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT accused_suspect_id, motive_id, reasoning, culprit_correct, "
+                "motive_correct, evidence_points, score, scoring_version, created_at "
+                "FROM accusations WHERE game_id = ?",
+                (game_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            cited = conn.execute(
+                "SELECT evidence_id, pertinent FROM accusation_evidence "
+                "WHERE game_id = ? ORDER BY position",
+                (game_id,),
+            ).fetchall()
+        culprit_correct = bool(row[3])
+        motive_correct = bool(row[4])
+        return SavedAccusation(
+            accusation=AccusationInput(
+                suspect_id=row[0],
+                motive_id=row[1],
+                evidence_ids=tuple(item[0] for item in cited),
+                reasoning=row[2],
+            ),
+            evaluation=Evaluation(
+                culprit_correct=culprit_correct,
+                motive_correct=motive_correct,
+                culprit_points=CULPRIT_POINTS if culprit_correct else 0,
+                motive_points=MOTIVE_POINTS if motive_correct else 0,
+                evidence_points=row[5],
+                score=row[6],
+                verdict=VERDICT_SOLVED if culprit_correct else VERDICT_UNSOLVED,
+                pertinent_ids=tuple(item[0] for item in cited if item[1]),
+                not_pertinent_ids=tuple(item[0] for item in cited if not item[1]),
+                scoring_version=row[7],
+            ),
+            created_at=row[8],
+        )
+
+    def get_feedback(self, game_id: str) -> str | None:
+        """The approved feedback text, or None."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT text FROM accusation_feedback WHERE game_id = ?", (game_id,)
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def load_evaluation_basis(self, game_id: str) -> EvaluationBasis | None:
+        """Private read for the evaluation (plan 5, S3-D-2); None for an unknown game.
+
+        It never reads the narrative seed nor the private data of the suspects. Of the evidence
+        it reads the stance, the subject and the two canonical keys needed to name events.
+        """
+        with self._connect() as conn:
+            head = conn.execute(
+                "SELECT title, discovery_minute, victim_name, item_name "
+                "FROM case_public WHERE game_id = ?",
+                (game_id,),
+            ).fetchone()
+            if head is None:
+                return None
+            solution = conn.execute(
+                "SELECT culprit_suspect_id, motive_id, method_text, motive_text, timeline_json "
+                "FROM case_solution WHERE game_id = ?",
+                (game_id,),
+            ).fetchone()
+            evidence_rows = conn.execute(
+                "SELECT e.id, e.location_id, e.text, p.stance, p.subject_suspect_id, "
+                "json_extract(p.fact_json, '$.location_key'), "
+                "json_extract(p.fact_json, '$.subject_key') "
+                "FROM evidence_public e JOIN evidence_private p "
+                "ON p.game_id = e.game_id AND p.evidence_id = e.id "
+                "WHERE e.game_id = ? ORDER BY e.display_order",
+                (game_id,),
+            ).fetchall()
+            suspect_rows = conn.execute(
+                "SELECT id, name FROM suspects_public WHERE game_id = ? ORDER BY display_order",
+                (game_id,),
+            ).fetchall()
+            location_rows = conn.execute(
+                "SELECT id, name FROM locations WHERE game_id = ? ORDER BY display_order",
+                (game_id,),
+            ).fetchall()
+            inspected = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT location_id FROM location_inspections WHERE game_id = ?", (game_id,)
+                )
+            }
+        if solution is None:
+            raise InconsistentCaseData("case has no solution")
+        suspect_keys = {row[4]: row[6] for row in evidence_rows}
+        location_keys = {row[1]: row[5] for row in evidence_rows}
+        if any(row[0] not in suspect_keys for row in suspect_rows) or any(
+            row[0] not in location_keys for row in location_rows
+        ):
+            raise InconsistentCaseData("suspect or location without a resolvable key")
+        return EvaluationBasis(
+            title=head[0],
+            discovery_minute=head[1],
+            victim_name=head[2],
+            item_name=head[3],
+            suspects=tuple(
+                BasisSuspect(id=row[0], key=suspect_keys[row[0]], name=row[1])
+                for row in suspect_rows
+            ),
+            locations=tuple(
+                BasisLocation(id=row[0], key=location_keys[row[0]], name=row[1])
+                for row in location_rows
+            ),
+            evidence=tuple(
+                BasisEvidence(
+                    id=row[0],
+                    location_id=row[1],
+                    text=row[2],
+                    pertinent=row[3] == "incriminating" and row[4] == solution[0],
+                    discovered=row[1] in inspected,
+                )
+                for row in evidence_rows
+            ),
+            culprit_id=solution[0],
+            motive_id=solution[1],
+            method_text=solution[2],
+            motive_text=solution[3],
+            timeline=tuple(
+                BasisEvent(
+                    minute=event["minute"],
+                    kind=EventKind(event["kind"]),
+                    actor_key=event["actor_key"],
+                    location_key=event["location_key"],
+                )
+                for event in json.loads(solution[4])["events"]
+            ),
+        )
+
     def list_turns(self, game_id: str, suspect_id: str) -> tuple[Turn, ...]:
         """Turns of one suspect in one game, ordered by index."""
         with self._connect() as conn:
@@ -243,11 +442,15 @@ class SqliteCaseRepository:
                 return None
             suspects = _read_suspects(conn, game_id)
             locations = _read_locations(conn, game_id)
+            closed = conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM accusations WHERE game_id = ?)", (game_id,)
+            ).fetchone()[0]
         return {
             "game_id": game_id,
             "title": head[0],
             "discovery_minute": head[1],
             "origin": head[7],
+            "closed": bool(closed),
             "victim": {_NAME: head[2], "relation": head[3], _TEXT: head[4]},
             "item": {_NAME: head[5], _TEXT: head[6]},
             "suspects": suspects,
@@ -275,6 +478,42 @@ def _run_script(conn: sqlite3.Connection, script: str) -> None:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+
+
+def _insert_accusation(
+    conn: sqlite3.Connection,
+    game_id: str,
+    accusation: AccusationInput,
+    evaluation: Evaluation,
+    created_at: str,
+) -> None:
+    try:
+        conn.execute(
+            "INSERT INTO accusations (game_id, accused_suspect_id, motive_id, reasoning, "
+            "culprit_correct, motive_correct, evidence_points, score, scoring_version, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                game_id,
+                accusation.suspect_id,
+                accusation.motive_id,
+                accusation.reasoning,
+                int(evaluation.culprit_correct),
+                int(evaluation.motive_correct),
+                evaluation.evidence_points,
+                evaluation.score,
+                evaluation.scoring_version,
+                created_at,
+            ),
+        )
+    except sqlite3.IntegrityError as exc:
+        if _is_slot_clash(exc):
+            raise AccusationConflict("the game already has an accusation") from exc
+        raise
+
+
+def _is_closed_abort(exc: BaseException) -> bool:
+    """The `*_closed` trigger of the schema aborted the insert: the game has an accusation."""
+    return isinstance(exc, sqlite3.IntegrityError) and str(exc) == "game is closed"
 
 
 def _is_slot_clash(exc: BaseException) -> bool:

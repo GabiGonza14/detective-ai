@@ -134,13 +134,16 @@ class InvalidMessage(Exception):
     """The player message is not acceptable. Never carries the rejected text."""
 
 
-def validate_player_message(raw: str) -> str:
-    """NFC-normalize and trim `raw`; require 1..500 characters without control chars."""
+def normalize_player_text(raw: str, max_chars: int) -> str:
+    """NFC-normalize and trim `raw`; require 1..`max_chars` characters without control chars.
+
+    Raises `ValueError` with a fixed message (never the rejected text).
+    """
     text = unicodedata.normalize("NFC", raw).strip()
     if not text:
-        raise InvalidMessage("message is empty")
-    if len(text) > MAX_MESSAGE_CHARS:
-        raise InvalidMessage(f"message exceeds {MAX_MESSAGE_CHARS} characters")
+        raise ValueError("message is empty")
+    if len(text) > max_chars:
+        raise ValueError(f"message exceeds {max_chars} characters")
     for char in text:
         category = unicodedata.category(char)
         if (
@@ -148,8 +151,16 @@ def validate_player_message(raw: str) -> str:
             or (category == "Cc" and char != "\n")
             or char in BIDIRECTIONAL_CONTROLS
         ):
-            raise InvalidMessage("message contains invalid characters")
+            raise ValueError("message contains invalid characters")
     return text
+
+
+def validate_player_message(raw: str) -> str:
+    """NFC-normalize and trim `raw`; require 1..500 characters without control chars."""
+    try:
+        return normalize_player_text(raw, MAX_MESSAGE_CHARS)
+    except ValueError as exc:
+        raise InvalidMessage(str(exc)) from None
 
 
 def history_window(turns: Iterable[Turn]) -> tuple[Turn, ...]:

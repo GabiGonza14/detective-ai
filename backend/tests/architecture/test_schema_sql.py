@@ -94,7 +94,11 @@ def file_access_violations(source: str) -> list[str]:
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("constant", "reference"),
-    [("SCHEMA_V1_SQL", "schema.sql"), ("SCHEMA_V2_SQL", "schema_v2.sql")],
+    [
+        ("SCHEMA_V1_SQL", "schema.sql"),
+        ("SCHEMA_V2_SQL", "schema_v2.sql"),
+        ("SCHEMA_V3_SQL", "schema_v3.sql"),
+    ],
 )
 def test_s3649_schema_constant_is_identical_to_its_reference_file(
     constant: str, reference: str
@@ -106,6 +110,7 @@ def test_s3649_schema_constant_is_identical_to_its_reference_file(
 
 def test_s3649_schema_constants_are_distinct_scripts() -> None:
     assert _constant("SCHEMA_V1_SQL") != _constant("SCHEMA_V2_SQL")
+    assert _constant("SCHEMA_V2_SQL") != _constant("SCHEMA_V3_SQL")
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +124,7 @@ def test_s3649_repository_uses_the_schema_constants() -> None:
     tree = ast.parse(REPOSITORY.read_text(encoding="utf-8"))
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
-    assert {"SCHEMA_V1_SQL", "SCHEMA_V2_SQL"} <= names
+    assert {"SCHEMA_V1_SQL", "SCHEMA_V2_SQL", "SCHEMA_V3_SQL"} <= names
 
 
 # ---------------------------------------------------------------------------

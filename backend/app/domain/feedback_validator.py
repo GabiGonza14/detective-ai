@@ -41,9 +41,10 @@ _CATALOG_IDS_RE = lexicon.phrases_re(
 )
 _BREAK_RE = lexicon.phrases_re([normalize_text(m) for m in CHARACTER_BREAK_MARKERS])
 _VERDICT_RE = re.compile(r"\bcaso (?:no )?resuelto\b")
-_POINTS_RE = re.compile(
-    r"\b(\d{1,3})\s*(?:de\s+100\s+)?(?:puntos?|pts?)\b|\b(\d{1,3})\s*/\s*100\b"
-)
+_POINTS_WORDS = r"\b(\d{1,3})\s*(?:de\s+100\s+)?(?:puntos?|pts?)\b"  # "N puntos", "N de 100 pts"
+_POINTS_SLASH = r"\b(\d{1,3})\s*/\s*100\b"  # "N/100"
+# One scan with both forms (group 1: words form, group 2: slash form), so matches never overlap.
+_POINTS_RE = re.compile(f"{_POINTS_WORDS}|{_POINTS_SLASH}")
 
 # F-6 b, c: closed lists of hit and miss markers (normalized text). A verb applies to every
 # object of its list ("acertaste el culpable y el motivo"); a negation counts only right before it.

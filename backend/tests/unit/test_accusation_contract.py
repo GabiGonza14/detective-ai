@@ -355,8 +355,9 @@ def test_s3_r11_timeline_allows_at_most_eight_lines(contract: Any) -> None:
     for count in (0, 1, 6, 8):
         payload = with_value(valid_request(), ("solution", "timeline"), lines[:count])
         assert len(model.model_validate(payload).solution.timeline) == count
+    too_many_lines = with_value(valid_request(), ("solution", "timeline"), lines)
     with pytest.raises(ValidationError):
-        model.model_validate(with_value(valid_request(), ("solution", "timeline"), lines))
+        model.model_validate(too_many_lines)
 
 
 def test_s3_r11_feedback_allows_at_most_four_entries(contract: Any) -> None:
@@ -364,10 +365,12 @@ def test_s3_r11_feedback_allows_at_most_four_entries(contract: Any) -> None:
     base = valid_request()
     assert model.model_validate({**base, "feedback": None}).feedback is None
     assert len(model.model_validate({**base, "feedback": ["a", "b", "c", "d"]}).feedback) == 4
+    five_entries = {**base, "feedback": ["a", "b", "c", "d", "e"]}
+    not_text = {**base, "feedback": [1]}
     with pytest.raises(ValidationError):
-        model.model_validate({**base, "feedback": ["a", "b", "c", "d", "e"]})
+        model.model_validate(five_entries)
     with pytest.raises(ValidationError):
-        model.model_validate({**base, "feedback": [1]})
+        model.model_validate(not_text)
 
 
 def test_s3_r11_case_names_are_bounded_to_three_suspects_and_four_locations(
@@ -375,11 +378,13 @@ def test_s3_r11_case_names_are_bounded_to_three_suspects_and_four_locations(
 ) -> None:
     model = contract.AccusationFeedbackRequest
     too_many_suspects = [*valid_request()["case"]["suspects"], "Dario Ruiz"]
+    suspects_payload = with_value(valid_request(), ("case", "suspects"), too_many_suspects)
     with pytest.raises(ValidationError):
-        model.model_validate(with_value(valid_request(), ("case", "suspects"), too_many_suspects))
+        model.model_validate(suspects_payload)
     too_many_places = [*valid_request()["case"]["locations"], "Lugar 4"]
+    places_payload = with_value(valid_request(), ("case", "locations"), too_many_places)
     with pytest.raises(ValidationError):
-        model.model_validate(with_value(valid_request(), ("case", "locations"), too_many_places))
+        model.model_validate(places_payload)
 
 
 @pytest.mark.parametrize(

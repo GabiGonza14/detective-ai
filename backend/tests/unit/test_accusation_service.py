@@ -622,8 +622,9 @@ async def test_s3_ac21_ac22_an_invalid_input_is_rejected_before_any_io_and_leave
     build: Callable[[Game], Any], service: Any, repo: SpyRepository, db_path: Path,
     gate: GenerationGate, game: Game,
 ):
+    raw = build(game)
     with pytest.raises(InvalidAccusation) as err:
-        await service.submit(game.id, build(game))
+        await service.submit(game.id, raw)
     assert REASON_TAG not in f"{err.value!s} {err.value!r}"
     assert repo.calls == []  # step 1 needs no game: not even the closed check
     assert count_rows(db_path, "accusations") == 0
@@ -635,11 +636,14 @@ async def test_s3_ac21_ac22_an_invalid_input_is_rejected_before_any_io_and_leave
 async def test_s3_ac21_validation_comes_before_the_gate_and_before_the_lookup(
     service: Any, gate: GenerationGate, game: Game
 ):
+    blank = _blank_reasoning(game)
+    no_evidence = _no_evidence(game)
+    unknown_id = str(uuid.uuid4())
     async with gate.hold():
         with pytest.raises(InvalidAccusation):
-            await service.submit(game.id, _blank_reasoning(game))
+            await service.submit(game.id, blank)
         with pytest.raises(InvalidAccusation):
-            await service.submit(str(uuid.uuid4()), _no_evidence(game))  # unknown game too
+            await service.submit(unknown_id, no_evidence)  # unknown game too
         assert gate.locked() is True  # the service never releases a gate it did not take
 
 
@@ -715,8 +719,10 @@ async def test_s3_ac21_an_accusation_that_does_not_fit_the_game_saves_nothing(
 async def test_s3_ac23_an_unknown_game_is_not_found_and_nothing_is_saved(
     service: Any, repo: SpyRepository, db_path: Path, gate: GenerationGate, game: Game
 ):
+    unknown_id = str(uuid.uuid4())
+    raw = raw_for(game)
     with pytest.raises(GameNotFound):
-        await service.submit(str(uuid.uuid4()), raw_for(game))
+        await service.submit(unknown_id, raw)
     assert "save_accusation" not in repo.calls
     assert count_rows(db_path, "accusations") == 0
     assert gate.locked() is False
@@ -778,11 +784,13 @@ async def test_s3_ac25_the_gate_comes_before_the_closed_and_not_found_checks(
     service: Any, gate: GenerationGate, game: Game
 ):
     await service.submit(game.id, raw_for(game))
+    again = raw_for(game)
+    unknown_id = str(uuid.uuid4())
     async with gate.hold():
         with pytest.raises(InferenceInProgress):
-            await service.submit(game.id, raw_for(game))  # closed game, busy gate
+            await service.submit(game.id, again)  # closed game, busy gate
         with pytest.raises(InferenceInProgress):
-            await service.submit(str(uuid.uuid4()), raw_for(game))  # unknown game, busy gate
+            await service.submit(unknown_id, again)  # unknown game, busy gate
 
 
 @pytest.mark.anyio
@@ -796,8 +804,9 @@ async def test_s3_ac25_a_slow_turn_makes_the_accusation_wait_by_rejection(
     )
     turn = asyncio.create_task(slow.send_message(game.id, game.suspect_ids[0], NEUTRAL))
     await asyncio.wait_for(blocking.entered.wait(), timeout=2)
+    blocked = raw_for(game)
     with pytest.raises(InferenceInProgress):
-        await service.submit(game.id, raw_for(game))
+        await service.submit(game.id, blocked)
     assert count_rows(db_path, "accusations") == 0
     blocking.release.set()
     await asyncio.wait_for(turn, timeout=5)
@@ -860,8 +869,9 @@ async def test_s3_ac24_a_writer_that_wins_the_race_makes_the_service_answer_game
         inner.save_accusation(game_id, racer, scoring.evaluate(basis, racer), NOW)
 
     repo.before_save = racing_writer
+    loser = raw_for(game, reasoning=f"{REASON_TAG} perdedor")
     with pytest.raises(need(domain, "GameClosed")) as err:
-        await service.submit(game.id, raw_for(game, reasoning=f"{REASON_TAG} perdedor"))
+        await service.submit(game.id, loser)
     assert REASON_TAG not in f"{err.value!s} {err.value!r}"
     saved = real.get_accusation(game.id)
     assert saved is not None
@@ -934,8 +944,9 @@ async def test_s3_ac21_a_failing_save_propagates_unchanged_leaves_no_row_and_all
     service: Any, repo: SpyRepository, db_path: Path, gate: GenerationGate, game: Game
 ):
     repo.save_error = sqlite3.OperationalError(EXC_SENTINEL)
+    raw = raw_for(game)
     with pytest.raises(sqlite3.OperationalError):
-        await service.submit(game.id, raw_for(game))
+        await service.submit(game.id, raw)
     assert count_rows(db_path, "accusations") == 0
     assert count_rows(db_path, "accusation_evidence") == 0
     assert gate.locked() is False
@@ -1103,8 +1114,9 @@ async def test_s3_ac20_the_facts_of_slices_1_and_2_are_untouched_by_the_accusati
         with contextlib.suppress(InvalidAccusation):
             await service.submit(game.id, failing)
     await service.submit(game.id, raw_for(game))
+    second = raw_for(game)
     with pytest.raises(need(domain, "GameClosed")):
-        await service.submit(game.id, raw_for(game))
+        await service.submit(game.id, second)
     await service.get_result(game.id)
     assert digest(db_path, tables) == digest_before
     assert public_snapshot(real, game) == snapshot_before
@@ -1497,8 +1509,9 @@ async def test_s3_ac14_a_second_submission_after_an_approved_feedback_is_game_cl
     submitted = await fb_service.submit(game.id, raw_for(game))
     calls = len(fake.feedback_calls)
     rows = digest(db_path, V3_TABLES)
+    second = raw_for(game, accused=accused_other_than_culprit(game))
     with pytest.raises(GameClosed):
-        await fb_service.submit(game.id, raw_for(game, accused=accused_other_than_culprit(game)))
+        await fb_service.submit(game.id, second)
     assert len(fake.feedback_calls) == calls  # no regeneration (S3-R-16)
     assert len(frepo.saved_feedback) == 1
     assert digest(db_path, V3_TABLES) == rows
@@ -1573,8 +1586,9 @@ async def test_s3_ac13_a_failure_of_the_feedback_keeps_one_accusation_and_shows_
     assert gate.locked() is False
     # A resubmission is a closed game (P-4): it neither adds rows nor asks the AI again.
     calls, rows = len(fake.feedback_calls), digest(db_path, V3_TABLES)
+    resubmission = raw_for(game)
     with pytest.raises(GameClosed):
-        await service.submit(game.id, raw_for(game))
+        await service.submit(game.id, resubmission)
     assert len(fake.feedback_calls) == calls
     assert digest(db_path, V3_TABLES) == rows
     assert len(frepo.saved) == 1
@@ -1780,8 +1794,9 @@ async def test_s3_d11_the_gate_stays_taken_during_the_whole_feedback(
     await asyncio.wait_for(blocking.entered.wait(), timeout=2)
     assert gate.locked() is True
     assert count_rows(db_path, "accusations") == 1  # committed before the feedback started
+    concurrent = raw_for(game)
     with pytest.raises(InferenceInProgress):
-        await service.submit(game.id, raw_for(game))
+        await service.submit(game.id, concurrent)
     with pytest.raises(InferenceInProgress):
         await interrogation.send_message(other_game.id, other_game.suspect_ids[0], NEUTRAL)
     with pytest.raises(GenerationInProgress):

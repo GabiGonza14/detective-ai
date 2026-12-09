@@ -94,7 +94,7 @@ _LOCATION_VERB_RE = lexicon.phrases_re(list(LOCATION_VERBS))
 _ARTICLE = r"(?:(?:el|la|los|las)\s+)?"
 _MOVEMENT_LINK = r"\s*(?:a|al|hacia|hasta)\s+" + _ARTICLE
 _LOCATION_LINK = r"\s*en\s+" + _ARTICLE
-_NO_PLACE_RE = re.compile(r"(?!)")
+_NO_PLACE_RE = re.compile(r"\b\B")  # never matches: a position cannot be both boundary and not
 
 
 def _place_after(link: str, places: Sequence[str]) -> re.Pattern[str]:

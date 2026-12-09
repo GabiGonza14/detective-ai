@@ -18,6 +18,7 @@ from mcp.types import CONNECTION_CLOSED, CallToolResult, TextContent
 
 from app.ai.mcp_session import GatewaySessionManager
 from app.domain.ports import (
+    AiProvider,
     AiProviderError,
     AiTimeout,
     AiUnavailable,
@@ -52,7 +53,7 @@ def _payload(result: CallToolResult) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-class McpAiProvider:
+class McpAiProvider(AiProvider):
     def __init__(self, manager: GatewaySessionManager) -> None:
         self._manager = manager
 

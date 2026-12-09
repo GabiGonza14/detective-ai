@@ -452,8 +452,9 @@ async def test_s3_t12_ollama_down_is_ai_unavailable_and_keeps_the_session(
         assert answered.content.strip()
         pids = gateway_pids()
         fake_ollama.stop()
+        request = a_request()
         with pytest.raises(ports.AiUnavailable):
-            await provider.accusation_feedback(a_request(), timeout_s=20.0, attempt=0, seed=1)
+            await provider.accusation_feedback(request, timeout_s=20.0, attempt=0, seed=1)
         assert manager.state == "ready"
         assert gateway_pids() == pids
 

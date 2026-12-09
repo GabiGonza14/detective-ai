@@ -188,14 +188,53 @@ export interface AccusationApiOptions {
  */
 export function installAccusationApi(options: AccusationApiOptions = {}) {
   const calls: RecordedCall[] = [];
-  const inspected = new Set<string>(options.inspected ?? []);
-  let closed = options.closed ?? false;
-  const result = options.result ?? makeResult();
+  const state: ApiState = {
+    options,
+    inspected: new Set<string>(options.inspected ?? []),
+    closed: options.closed ?? false,
+    result: options.result ?? makeResult(),
+  };
 
-  const discovered = () =>
-    [...inspected].flatMap((id) => EVIDENCE_BY_LOCATION[id] ?? []);
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const path = new URL(requestUrl(input), "http://localhost").pathname;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = typeof init?.body === "string" ? init.body : null;
+      calls.push({ method, path, body });
 
-  const caseFile = () => ({
+      const routed =
+        routeGameRead(state, method, path) ??
+        routeAccusation(state, method, path, body) ??
+        routeInspection(state, method, path) ??
+        routeConversation(state, method, path) ??
+        routeMessage(method, path);
+      return routed ?? errorResponse(404, "NOT_FOUND", "Recurso no encontrado.");
+    },
+  );
+
+  vi.stubGlobal("fetch", fetchMock);
+  return { calls, fetchMock, result: state.result };
+}
+
+/** Estado mutable que comparten los manejadores del fake. */
+interface ApiState {
+  options: AccusationApiOptions;
+  inspected: Set<string>;
+  closed: boolean;
+  result: ReturnType<typeof makeResult>;
+}
+
+/** Respuesta de un manejador, o `undefined` si la ruta no es suya. */
+type Routed = Response | Promise<Response> | undefined;
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function caseFile(state: ApiState) {
+  return {
     game_id: GAME_ID,
     title: TITLE,
     discovery_time: DISCOVERY_TIME,
@@ -210,98 +249,115 @@ export function installAccusationApi(options: AccusationApiOptions = {}) {
       description: "Una joya antigua engarzada en plata vieja.",
     },
     suspects: SUSPECTS,
-    locations: LOCATIONS.map((l) => ({ ...l, inspected: inspected.has(l.id) })),
-    closed,
-  });
+    locations: LOCATIONS.map((l) => ({
+      ...l,
+      inspected: state.inspected.has(l.id),
+    })),
+    closed: state.closed,
+  };
+}
 
-  const fetchMock = vi.fn(
-    async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const raw =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input.url;
-      const path = new URL(raw, "http://localhost").pathname;
-      const method = (init?.method ?? "GET").toUpperCase();
-      const body = typeof init?.body === "string" ? init.body : null;
-      calls.push({ method, path, body });
+function discoveredEvidence(state: ApiState) {
+  return [...state.inspected].flatMap((id) => EVIDENCE_BY_LOCATION[id] ?? []);
+}
 
-      if (method === "GET" && path === "/api/motives") {
-        return options.motivesResponse
-          ? options.motivesResponse()
-          : jsonResponse(200, MOTIVES);
-      }
-      if (method === "GET" && path === `/api/games/${GAME_ID}`) {
-        return jsonResponse(200, caseFile());
-      }
-      if (method === "GET" && path === `/api/games/${GAME_ID}/evidence`) {
-        return jsonResponse(200, { evidence: discovered() });
-      }
-      if (path === `/api/games/${GAME_ID}/accusation`) {
-        if (method === "GET") {
-          return closed
-            ? jsonResponse(200, result)
-            : errorResponse(
-                409,
-                "GAME_NOT_CLOSED",
-                "Todavía no has presentado tu acusación.",
-              );
-        }
-        if (method === "POST") {
-          if (options.postAccusation) {
-            const response = await options.postAccusation(body);
-            if (response.status === 201 || response.status === 409) closed = true;
-            return response;
-          }
-          if (closed) {
-            return errorResponse(
-              409,
-              "GAME_CLOSED",
-              "La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.",
-            );
-          }
-          closed = true;
-          return jsonResponse(201, result);
-        }
-      }
-      const inspection = new RegExp(
-        `^/api/games/${GAME_ID}/locations/([^/]+)/inspection$`,
-      ).exec(path);
-      if (method === "POST" && inspection) {
-        if (closed) {
-          return errorResponse(409, "GAME_CLOSED", "La investigación está cerrada.");
-        }
-        inspected.add(inspection[1]);
-        return jsonResponse(200, {
-          location_id: inspection[1],
-          evidence: EVIDENCE_BY_LOCATION[inspection[1]] ?? [],
-        });
-      }
-      const conversation = new RegExp(
-        `^/api/games/${GAME_ID}/suspects/([^/]+)/conversation$`,
-      ).exec(path);
-      if (method === "GET" && conversation) {
-        const turns = options.turns?.[conversation[1]] ?? [];
-        return jsonResponse(200, {
-          suspect_id: conversation[1],
-          turns,
-          turn_limit: 20,
-          turns_remaining: 20 - turns.length,
-        });
-      }
-      const message = new RegExp(
-        `^/api/games/${GAME_ID}/suspects/([^/]+)/messages$`,
-      ).exec(path);
-      if (method === "POST" && message) {
-        return errorResponse(409, "GAME_CLOSED", "La investigación está cerrada.");
-      }
-      return errorResponse(404, "NOT_FOUND", "Recurso no encontrado.");
-    },
+/** GET /api/motives, GET /api/games/{id} y GET /api/games/{id}/evidence. */
+function routeGameRead(state: ApiState, method: string, path: string): Routed {
+  if (method !== "GET") return undefined;
+  if (path === "/api/motives") {
+    return state.options.motivesResponse
+      ? state.options.motivesResponse()
+      : jsonResponse(200, MOTIVES);
+  }
+  if (path === `/api/games/${GAME_ID}`) {
+    return jsonResponse(200, caseFile(state));
+  }
+  if (path === `/api/games/${GAME_ID}/evidence`) {
+    return jsonResponse(200, { evidence: discoveredEvidence(state) });
+  }
+  return undefined;
+}
+
+async function submitAccusation(
+  state: ApiState,
+  body: string | null,
+): Promise<Response> {
+  if (state.options.postAccusation) {
+    const response = await state.options.postAccusation(body);
+    if (response.status === 201 || response.status === 409) state.closed = true;
+    return response;
+  }
+  if (state.closed) {
+    return errorResponse(
+      409,
+      "GAME_CLOSED",
+      "La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.",
+    );
+  }
+  state.closed = true;
+  return jsonResponse(201, state.result);
+}
+
+function readAccusation(state: ApiState): Response {
+  if (state.closed) return jsonResponse(200, state.result);
+  return errorResponse(
+    409,
+    "GAME_NOT_CLOSED",
+    "Todavía no has presentado tu acusación.",
   );
+}
 
-  vi.stubGlobal("fetch", fetchMock);
-  return { calls, fetchMock, result };
+/** GET y POST /api/games/{id}/accusation. */
+function routeAccusation(
+  state: ApiState,
+  method: string,
+  path: string,
+  body: string | null,
+): Routed {
+  if (path !== `/api/games/${GAME_ID}/accusation`) return undefined;
+  if (method === "GET") return readAccusation(state);
+  if (method === "POST") return submitAccusation(state, body);
+  return undefined;
+}
+
+/** POST /api/games/{id}/locations/{l}/inspection. */
+function routeInspection(state: ApiState, method: string, path: string): Routed {
+  const inspection = new RegExp(
+    `^/api/games/${GAME_ID}/locations/([^/]+)/inspection$`,
+  ).exec(path);
+  if (method !== "POST" || !inspection) return undefined;
+  if (state.closed) {
+    return errorResponse(409, "GAME_CLOSED", "La investigación está cerrada.");
+  }
+  state.inspected.add(inspection[1]);
+  return jsonResponse(200, {
+    location_id: inspection[1],
+    evidence: EVIDENCE_BY_LOCATION[inspection[1]] ?? [],
+  });
+}
+
+/** GET /api/games/{id}/suspects/{s}/conversation. */
+function routeConversation(state: ApiState, method: string, path: string): Routed {
+  const conversation = new RegExp(
+    `^/api/games/${GAME_ID}/suspects/([^/]+)/conversation$`,
+  ).exec(path);
+  if (method !== "GET" || !conversation) return undefined;
+  const turns = state.options.turns?.[conversation[1]] ?? [];
+  return jsonResponse(200, {
+    suspect_id: conversation[1],
+    turns,
+    turn_limit: 20,
+    turns_remaining: 20 - turns.length,
+  });
+}
+
+/** POST /api/games/{id}/suspects/{s}/messages (siempre cerrada en este fake). */
+function routeMessage(method: string, path: string): Routed {
+  const message = new RegExp(
+    `^/api/games/${GAME_ID}/suspects/([^/]+)/messages$`,
+  ).exec(path);
+  if (method !== "POST" || !message) return undefined;
+  return errorResponse(409, "GAME_CLOSED", "La investigación está cerrada.");
 }
 
 export const accusationPosts = (calls: RecordedCall[]) =>

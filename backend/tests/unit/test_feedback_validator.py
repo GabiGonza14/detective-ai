@@ -63,9 +63,10 @@ def _accused(inp: Any) -> str:
 # ---------------------------------------------------------------------------
 def test_s3_r13_rule_codes_and_limits_are_exposed() -> None:
     module = _module()
-    assert (module.F1, module.F2, module.F3, module.F4) == CODES[:4]
-    assert (module.F5, module.F6, module.F7) == CODES[4:]
-    assert module.MAX_FEEDBACK_ENTRIES == 4
+    exposed_codes = (module.F1, module.F2, module.F3, module.F4, module.F5, module.F6, module.F7)
+    max_entries = module.MAX_FEEDBACK_ENTRIES
+    assert exposed_codes == CODES
+    assert max_entries == 4
 
 
 def test_s3_r13_clean_feedback_is_approved_with_an_empty_tuple() -> None:
@@ -98,7 +99,10 @@ def test_s3_r13_validation_is_deterministic_and_does_not_mutate_the_input() -> N
     text = fh.with_sentence(inp, "Acertaste con el culpable.")
     before = inp.model_dump_json()
 
-    assert _validate(inp, text) == _validate(inp, text)
+    first = _validate(inp, text)
+    second = _validate(inp, text)
+
+    assert second == first
     assert inp.model_dump_json() == before
 
 

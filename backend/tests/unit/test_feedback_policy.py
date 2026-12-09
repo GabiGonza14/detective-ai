@@ -712,8 +712,9 @@ async def test_s3_r15_ai_unavailable_propagates_and_is_not_retried(
 ):
     fake.push_feedback(AiUnavailable())
     fake.push_feedback(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(AiUnavailable):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.feedback_calls) == 1
 
 
@@ -724,8 +725,9 @@ async def test_s3_r15_ai_unavailable_after_an_invalid_text_stops_without_a_third
     fake.push_feedback(raw(scene.uuid_text))
     fake.push_feedback(AiUnavailable())
     fake.push_feedback(raw(scene.valid_text))
+    policy = make_policy(fake)
     with pytest.raises(AiUnavailable):
-        await run(make_policy(fake))
+        await run(policy)
     assert len(fake.feedback_calls) == 2
 
 
@@ -767,8 +769,9 @@ async def test_s3_r15_an_invalid_internal_request_is_not_retried_nor_sent_to_the
         fake.push_feedback(raw(scene.valid_text))
     agent = load("app.agents.evaluator_agent").EvaluatorAgent(provider=fake)
     counting = CountingWriter(agent)
+    policy = make_policy(writer=counting)
     with pytest.raises(error_cls):
-        await make_policy(writer=counting).run(broken, seed=SEED)
+        await policy.run(broken, seed=SEED)
     assert fake.feedback_calls == []
     assert counting.calls == 1  # no retry of an error that no new attempt can fix
 

@@ -49,8 +49,8 @@ export default function AccusationForm({
       (list) => {
         if (!cancelled) setMotives(list);
       },
-      (failure: unknown) => {
-        if (!cancelled) setMotivesError(errorMessage(failure));
+      (error_: unknown) => {
+        if (!cancelled) setMotivesError(errorMessage(error_));
       },
     );
     return () => {
@@ -90,20 +90,20 @@ export default function AccusationForm({
       evidence_ids: [...selected],
       reasoning: reasoning.trim(),
     })
-      .catch((failure: unknown) => {
-        if (failure instanceof ApiError && failure.code === "GAME_CLOSED") {
+      .catch((error_: unknown) => {
+        if (error_ instanceof ApiError && error_.code === "GAME_CLOSED") {
           return getAccusation(gameId);
         }
-        throw failure;
+        throw error_;
       })
       .then(
         (result) => {
           onResult(result);
         },
-        (failure: unknown) => {
+        (error_: unknown) => {
           inFlight.current = false;
           setSubmitting(false);
-          setError(errorMessage(failure));
+          setError(errorMessage(error_));
         },
       );
   }
@@ -208,7 +208,7 @@ export default function AccusationForm({
             setConfirmed(event.target.checked);
           }}
         />
-        Entiendo que mi acusación es única e irreversible.
+        <span> Entiendo que mi acusación es única e irreversible.</span>
       </label>
 
       {submitting && (

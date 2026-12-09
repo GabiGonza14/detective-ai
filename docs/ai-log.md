@@ -3870,8 +3870,31 @@
 - Servidor de aceptación: `.claude/launch.json` local (no versionado),
   uvicorn en `http://localhost:8780` con `AI_PROVIDER=fake` y una base
   SQLite temporal fuera del repositorio.
+- Incidencias de SonarCloud del PR #39 (Quality Gate fallido por
+  Reliability C en código nuevo; corrección autorizada por el director):
+  - 38 anotaciones leídas del check de GitHub (la API pública de
+    SonarCloud no devolvió las incidencias del PR). Reliability:
+    aserción con la misma expresión a ambos lados (prueba de
+    determinismo), grupo vacío `(?!)` en una regex de S2 y espaciado
+    ambiguo tras el checkbox de confirmación. Mantenibilidad: 23 bloques
+    `pytest.raises` con varias llamadas, complejidad cognitiva y ternario
+    anidado en `accusationHelpers.ts`, complejidad de `_POINTS_RE`,
+    parámetro `attempt` no usado, nombre del parámetro de los catch y
+    orden de operandos.
+  - Corrección sin cambio de comportamiento, por lo que no hubo fase Red:
+    `developer` (producción: `\b\B`, `_POINTS_RE` en dos subpatrones,
+    `McpAiProvider` hereda del Protocol `AiProvider`, `<span>` y
+    `error_`) y `qa-engineer` (pruebas: preparación fuera de
+    `pytest.raises`, comparaciones en variables, helper dividido), en
+    paralelo sobre archivos disjuntos. El orquestador agrupó en una tupla
+    local la comprobación de F-1..F-7.
+  - Sin reglas desactivadas, sin exclusiones, sin `NOSONAR` ni `noqa`.
+  - Revisión focalizada del reviewer: **aprobado**, sin hallazgos.
+  - Regresión: pytest 4027/4027, `ruff check` limpio, Vitest 156/156,
+    `tsc` sin errores, `vite build` correcto y Playwright 25/25.
 - Estado: bloques B y C implementados, verificados y aprobados por el
-  reviewer; commit, push y PR autorizados por el director (09/12/2026).
+  reviewer; commit, push y PR autorizados por el director (09/12/2026),
+  y commit y push de las correcciones de SonarCloud al mismo PR.
   Pendientes: la aceptación personal del director, el bloque D (smoke con
   modelo real y documentación viva), S3-AC-30, D-10, la evaluación
   oficial de S2, su rúbrica, los defectos menores de S2 y S2-DEF-1.

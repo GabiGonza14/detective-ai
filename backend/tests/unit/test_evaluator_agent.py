@@ -257,8 +257,10 @@ async def test_s3_ac11_schema_violation_raises_validation_error(content: str) ->
     provider = FakeAiProvider()
     provider.push_feedback(content)
 
+    inp = _input()
+
     with pytest.raises(ValidationError):
-        await _write(provider, _input())
+        await _write(provider, inp)
 
 
 @pytest.mark.anyio
@@ -273,19 +275,21 @@ async def test_s3_ac11_empty_or_long_text_passes_the_schema_for_rule_f1() -> Non
 
 @pytest.mark.anyio
 async def test_s3_r14_provider_errors_propagate_untouched() -> None:
+    inp = _input()
     for error in (AiUnavailable(), AiProviderError("x"), AiTimeout()):
         provider = FakeAiProvider()
         provider.push_feedback(error)
         with pytest.raises(type(error)):
-            await _write(provider, _input())
+            await _write(provider, inp)
 
 
 @pytest.mark.anyio
 async def test_s3_r14_slow_answer_times_out_without_waiting() -> None:
     provider = FakeAiProvider()
     provider.push_feedback(json.dumps({"feedback": "tarde"}), delay_s=60.0)
+    inp = _input()
     with pytest.raises(AiTimeout):
-        await _write(provider, _input(), timeout_s=5.0)
+        await _write(provider, inp, timeout_s=5.0)
 
 
 @pytest.mark.anyio
@@ -339,16 +343,18 @@ async def test_s3_r13_default_text_depends_on_the_request_only() -> None:
 @pytest.mark.anyio
 async def test_s3_d7_empty_queue_unavailable_raises_ai_unavailable() -> None:
     provider = FakeAiProvider(when_empty="unavailable")
+    inp = _input()
     with pytest.raises(AiUnavailable):
-        await _write(provider, _input())
+        await _write(provider, inp)
     assert len(provider.feedback_calls) == 1
 
 
 @pytest.mark.anyio
 async def test_s3_d7_empty_queue_error_raises_provider_error() -> None:
     provider = FakeAiProvider(when_empty="error")
+    inp = _input()
     with pytest.raises(AiProviderError):
-        await _write(provider, _input())
+        await _write(provider, inp)
     assert len(provider.feedback_calls) == 1
 
 

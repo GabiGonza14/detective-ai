@@ -1,16 +1,20 @@
-# API pública — Detective AI (Slices 1 y 2)
+# API pública — Detective AI (Slices 1, 2 y 3)
 
 - **Estado:** documentación viva. S1: T17 (Issue #24), 07/12/2026. S2:
-  S2-T16 (Issue #26), 08/12/2026. Describe el código implementado en
-  `backend/app/api/` (`routes.py`, `dto.py`, `errors.py`), contrastado con
-  `backend/tests/integration/test_api_interrogation.py`. No añade
-  requisitos ni cambia contratos.
-- **Fuentes:** specs `docs/specs/slice-1/spec.md` y
-  `docs/specs/slice-2/spec.md` (§9), planes `docs/specs/slice-1/plan.md` §9 y
-  `docs/specs/slice-2/plan.md` §6, y el código citado.
-- **Ámbito:** rutas de S1 (RF01, RF02, RF03, RF06 y RF12) y de S2 (RF04 y
-  RF05: interrogatorio con memoria), solo en el nivel fácil. Sin pistas,
-  acusación ni imágenes.
+  S2-T16 (Issue #26), 08/12/2026. S3: S3-T16, 09/12/2026. Describe el
+  código implementado en `backend/app/api/` (`routes.py`, `dto.py`,
+  `errors.py`), contrastado con
+  `backend/tests/integration/test_api_interrogation.py` y
+  `backend/tests/integration/test_api_accusation.py`. No añade requisitos ni
+  cambia contratos.
+- **Fuentes:** specs `docs/specs/slice-1/spec.md`,
+  `docs/specs/slice-2/spec.md` (§9) y `docs/specs/slice-3/spec.md` (§8),
+  planes `docs/specs/slice-1/plan.md` §9, `docs/specs/slice-2/plan.md` §6 y
+  `docs/specs/slice-3/plan.md` §6, y el código citado.
+- **Ámbito:** rutas de S1 (RF01, RF02, RF03, RF06 y RF12), de S2 (RF04 y
+  RF05: interrogatorio con memoria) y de S3 (RF08 y RF09: acusación final,
+  evaluación, retroalimentación y revelación), solo en el nivel fácil. Sin
+  pistas ni imágenes.
 
 ## 1. Convenciones
 
@@ -19,14 +23,18 @@
   `127.0.0.1`, sin autenticación (BR-12).
 - Todos los DTO heredan de `_Dto` con `extra="forbid"` y se construyen campo a
   campo desde las lecturas públicas del repositorio
-  (`get_public_case`, `inspect_location`, `list_discovered_evidence`) o desde
-  los resultados de `InterrogationService` (`Conversation`, `Turn`), nunca
-  desde modelos de dominio completos ni desde el dossier privado.
+  (`get_public_case`, `inspect_location`, `list_discovered_evidence`), desde
+  los resultados de `InterrogationService` (`Conversation`, `Turn`) o desde
+  `AccusationResult` de `AccusationService` (S3), nunca desde modelos de
+  dominio completos, desde el dossier privado ni desde la base de
+  evaluación.
 - Identificadores (`game_id`, `location_id`, `id` de sospechoso y de
   evidencia, `suspect_id`): UUID v4 aleatorios asignados al persistir. Las
   claves canónicas internas del motor no salen del repositorio.
-- Los parámetros de ruta `game_id`, `location_id` y `suspect_id` se declaran
-  como `UUID`: un valor que no es UUID devuelve 422 `INVALID_REQUEST`.
+- Los parámetros de ruta `game_id`, `location_id` y `suspect_id`, y los
+  campos `suspect_id` y `evidence_ids` del cuerpo de la acusación, se
+  declaran como `UUID`: un valor que no es UUID devuelve 422
+  `INVALID_REQUEST`.
 
 ## 2. Rutas
 
@@ -35,10 +43,13 @@
 | `GET /api/levels` | `list_levels` (síncrona) | 200 `list[LevelDto]` | 404 `NOT_FOUND` solo si la ruta o el método no existen |
 | `POST /api/games` | `create_game` | 201 `GameCreatedDto` | 422 `INVALID_REQUEST`, 422 `LEVEL_NOT_AVAILABLE`, 422 `INVALID_LEVEL`, 409 `GENERATION_IN_PROGRESS`, 503 `AI_UNAVAILABLE`, 504 `GENERATION_TIMEOUT`, 502 `GENERATION_FAILED`, 500 `GENERATION_FAILED`, 500 `INTERNAL_ERROR` |
 | `GET /api/games/{game_id}` | `get_game` | 200 `CaseFileDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 500 `INTERNAL_ERROR` |
-| `POST /api/games/{game_id}/locations/{location_id}/inspection` | `inspect_location` (idempotente) | 200 `InspectionDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 404 `LOCATION_NOT_FOUND`, 500 `INTERNAL_ERROR` |
+| `POST /api/games/{game_id}/locations/{location_id}/inspection` | `inspect_location` (idempotente mientras la partida está abierta) | 200 `InspectionDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 404 `LOCATION_NOT_FOUND`, 409 `GAME_CLOSED` (S3), 500 `INTERNAL_ERROR` |
 | `GET /api/games/{game_id}/evidence` | `list_evidence` | 200 `EvidenceListDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 500 `INTERNAL_ERROR` |
 | `GET /api/games/{game_id}/suspects/{suspect_id}/conversation` (S2) | `get_conversation` | 200 `ConversationDto` | 422 `INVALID_REQUEST`, 404 `SUSPECT_NOT_FOUND`, 500 `INTERNAL_ERROR` |
-| `POST /api/games/{game_id}/suspects/{suspect_id}/messages` (S2) | `send_message` | 201 `TurnCreatedDto` | 422 `INVALID_REQUEST`, 422 `INVALID_MESSAGE`, 404 `SUSPECT_NOT_FOUND`, 409 `INFERENCE_IN_PROGRESS`, 409 `TURN_LIMIT_REACHED`, 503 `SUSPECT_UNAVAILABLE`, 504 `REPLY_TIMEOUT`, 502 `REPLY_FAILED`, 500 `INTERNAL_ERROR` |
+| `POST /api/games/{game_id}/suspects/{suspect_id}/messages` (S2) | `send_message` | 201 `TurnCreatedDto` | 422 `INVALID_REQUEST`, 422 `INVALID_MESSAGE`, 404 `SUSPECT_NOT_FOUND`, 409 `INFERENCE_IN_PROGRESS`, 409 `GAME_CLOSED` (S3), 409 `TURN_LIMIT_REACHED`, 503 `SUSPECT_UNAVAILABLE`, 504 `REPLY_TIMEOUT`, 502 `REPLY_FAILED`, 500 `INTERNAL_ERROR` |
+| `GET /api/motives` (S3) | `list_motives` (síncrona) | 200 `list[MotiveDto]` | 404 `NOT_FOUND` solo si la ruta o el método no existen |
+| `POST /api/games/{game_id}/accusation` (S3) | `submit_accusation` | 201 `AccusationResultDto` | 422 `INVALID_REQUEST`, 422 `INVALID_ACCUSATION`, 409 `INFERENCE_IN_PROGRESS`, 409 `GAME_CLOSED`, 404 `GAME_NOT_FOUND`, 500 `INTERNAL_ERROR` |
+| `GET /api/games/{game_id}/accusation` (S3) | `get_accusation` | 200 `AccusationResultDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 409 `GAME_NOT_CLOSED`, 500 `INTERNAL_ERROR` |
 
 Detalle por ruta:
 
@@ -53,15 +64,20 @@ Detalle por ruta:
      → 422 `INVALID_LEVEL`;
   3. si no, `GameService.create_game(Level.EASY)` genera, valida y persiste
      el caso, y responde 201 con `{"game_id":"…"}`. La petición es síncrona
-     (puede durar hasta 300 s; ver `architecture.md` §7).
+     (puede durar hasta 300 s; ver `architecture.md` §8).
 
   Desde S2, el gate es compartido: si hay un turno de interrogatorio en
   curso, la respuesta es el mismo 409 `GENERATION_IN_PROGRESS` de S1, sin
-  cambios de código ni de mensaje (plan de S2, P-2 = A).
-- **`GET /api/games/{game_id}`** devuelve el expediente público.
-- **`POST …/inspection`** comprueba que el lugar pertenece a la partida,
-  registra la inspección (`INSERT OR IGNORE`, idempotente) y devuelve las
-  evidencias públicas de ese lugar en `display_order`.
+  cambios de código ni de mensaje (plan de S2, P-2 = A). Lo mismo ocurre
+  mientras una acusación espera la retroalimentación (S3-D-11).
+- **`GET /api/games/{game_id}`** devuelve el expediente público, con
+  `closed` (S3): `true` si la partida tiene acusación. Tras el cierre, el
+  resto de campos no cambia.
+- **`POST …/inspection`** comprueba que el lugar pertenece a la partida
+  (404 `LOCATION_NOT_FOUND`) y después que la partida no está cerrada (409
+  `GAME_CLOSED`, también para un lugar ya inspeccionado; S3-R-19), registra
+  la inspección (`INSERT OR IGNORE`, idempotente) y devuelve las evidencias
+  públicas de ese lugar en `display_order`. No toma el gate.
 - **`GET …/evidence`** devuelve solo las evidencias de los lugares ya
   inspeccionados, en orden de inspección y, dentro de cada lugar, por
   `display_order`.
@@ -82,9 +98,10 @@ Detalle por ruta:
   3. partida existente y sospechoso de esa partida; si no → 404
      `SUSPECT_NOT_FOUND` (el mismo para partida inexistente, sospechoso
      inexistente y sospechoso de otra partida);
-  4. gate libre; si no (turno o generación en curso) → 409
+  4. gate libre; si no (turno, generación o acusación en curso) → 409
      `INFERENCE_IN_PROGRESS`, sin cola;
-  5. menos de 20 turnos con ese sospechoso; si no → 409
+  5. partida sin acusación; si no → 409 `GAME_CLOSED` (S3);
+  6. menos de 20 turnos con ese sospechoso; si no → 409
      `TURN_LIMIT_REACHED` (el límite es por sospechoso y partida).
 
   Después obtiene y valida la respuesta del sospechoso (hasta 3 intentos
@@ -93,11 +110,67 @@ Detalle por ruta:
   `turns_remaining`. Ante 503, 504 o 502 no se guarda nada y la
   conversación queda igual. El `message` guardado y devuelto es el texto ya
   normalizado y recortado.
+- **`GET /api/motives`** (S3, Q-1) devuelve el catálogo completo
+  `easy_v1.MOTIVES` (hoy 7 motivos) como `[{"id","label"}]`, con `label` =
+  texto del catálogo. Es igual para todas las partidas y estados: no
+  depende de la solución.
+- **`POST /api/games/{game_id}/accusation`** (S3), cuerpo
+  `AccusationRequest`. Comprobaciones en este orden; ninguna llama a la IA
+  ni escribe:
+  1. cuerpo y UUID válidos y dentro de los topes del DTO; si no → 422
+     `INVALID_REQUEST`;
+  2. validación sin partida: `motive_id` del catálogo, de 1 a 5 evidencias
+     sin duplicados y `reasoning` tras normalizar a NFC y recortar de 1 a
+     1.000 caracteres, sin caracteres de control (salvo `\n`), sustitutos
+     ni controles bidireccionales; si no → 422 `INVALID_ACCUSATION`. Por
+     este orden, una acusación no válida sobre una partida inexistente
+     responde 422, no 404;
+  3. gate libre; si no (generación, turno u otra acusación en curso) → 409
+     `INFERENCE_IN_PROGRESS`, sin cola y sin guardar nada;
+  4. partida sin acusación; si no → 409 `GAME_CLOSED` (la acusación
+     original no cambia);
+  5. partida existente; si no → 404 `GAME_NOT_FOUND`;
+  6. validación con la partida: acusado entre sus sospechosos y cada
+     evidencia de la partida y ya descubierta; si no → 422
+     `INVALID_ACCUSATION`.
+
+  Después evalúa de forma determinista, guarda la acusación y sus
+  evidencias en una sola transacción (la partida queda cerrada), pide la
+  retroalimentación al Evaluador con el gate aún tomado (límite duro de
+  55 s; ver `architecture.md` §7) y responde 201 con el resultado. **Los
+  fallos de la IA no producen error HTTP:** ante cualquier fallo de la
+  retroalimentación, la respuesta es 201 con la mínima,
+  `feedback.source = "fallback"` y el aviso. El `reasoning` guardado y
+  devuelto es el texto ya normalizado y recortado.
+
+  **Límites de las evidencias citadas** (`evidence_ids`):
+
+  | Número de elementos | Respuesta |
+  |---|---|
+  | 0 | 422 `INVALID_ACCUSATION` (dominio: mínimo 1) |
+  | 1 a 5, distintos, de la partida y descubiertos | Se acepta |
+  | 1 a 5 con duplicados, de otra partida, inexistentes o no descubiertos | 422 `INVALID_ACCUSATION` |
+  | 6 a 10 | 422 `INVALID_ACCUSATION` (dominio: máximo 5, `MAX_CITED_EVIDENCE`) |
+  | 11 o más | 422 `INVALID_REQUEST` (tope del cuerpo `MAX_BODY_EVIDENCE = 10`) |
+
+  Del mismo modo, `reasoning` de más de 4.000 caracteres
+  (`MAX_BODY_REASONING`) o `motive_id` de más de 64 (`MAX_MOTIVE_ID`) son
+  422 `INVALID_REQUEST`; dentro de esos topes, un razonamiento vacío, solo
+  de espacios o de más de 1.000 caracteres tras recortar, o un motivo que no
+  es del catálogo, son 422 `INVALID_ACCUSATION`.
+- **`GET /api/games/{game_id}/accusation`** (S3): si la partida tiene
+  acusación, devuelve 200 con el mismo `AccusationResultDto` que el POST
+  (con la retroalimentación guardada o, si no la hay, la mínima con aviso).
+  Si no existe la partida → 404 `GAME_NOT_FOUND`; si está abierta → 409
+  `GAME_NOT_CLOSED`, sin leer la solución. No toma el gate ni llama a la IA
+  (S3-R-31). Si se consulta mientras el POST espera al Evaluador, devuelve
+  la mínima; tras guardarse la aprobada, devuelve esta.
 - **Sin edición ni borrado:** no existen `PUT`, `PATCH` ni `DELETE` sobre las
-  rutas de S2, ni rutas para un turno concreto o para reiniciar la
-  conversación. Esas peticiones, y un método no definido en una ruta
-  existente (por ejemplo `GET …/messages` o `POST …/conversation`),
-  responden 404 `NOT_FOUND` en JSON (nunca 405).
+  rutas de S2 ni sobre `…/accusation`, ni rutas para un turno concreto, para
+  reiniciar la conversación, para rehacer la acusación o para regenerar la
+  retroalimentación. Esas peticiones, y un método no definido en una ruta
+  existente (por ejemplo `GET …/messages`, `POST …/conversation` o
+  `POST /api/motives`), responden 404 `NOT_FOUND` en JSON (nunca 405).
 
 ### Rutas fuera de la API
 
@@ -116,7 +189,7 @@ Solo existen si `FRONTEND_DIST/index.html` existe (`main._mount_frontend`):
 | `CreateGameRequest` | `level` (`str`, máximo 32 caracteres) | Cuerpo de `POST /api/games` |
 | `LevelDto` | `id` (`str`), `label` (`str`), `available` (`bool`) | `GET /api/levels` |
 | `GameCreatedDto` | `game_id` (`str`) | Respuesta 201 de `POST /api/games` |
-| `CaseFileDto` | `game_id` (`str`), `title` (`str`), `discovery_time` (`str`, `HH:MM`), `origin` (`str`: `llm` o `template`), `victim` (`VictimDto`), `stolen_item` (`StolenItemDto`), `suspects` (`list[SuspectDto]`), `locations` (`list[LocationDto]`) | Expediente |
+| `CaseFileDto` | `game_id` (`str`), `title` (`str`), `discovery_time` (`str`, `HH:MM`), `origin` (`str`: `llm` o `template`), `victim` (`VictimDto`), `stolen_item` (`StolenItemDto`), `suspects` (`list[SuspectDto]`), `locations` (`list[LocationDto]`), `closed` (`bool`, S3) | Expediente |
 | `VictimDto` | `name`, `relation`, `description` (`str`) | Víctima o propietario |
 | `StolenItemDto` | `name`, `description` (`str`) | Objeto robado |
 | `SuspectDto` | `id`, `name`, `role`, `description` (`str`) | Sospechoso (parte pública) |
@@ -128,11 +201,22 @@ Solo existen si `FRONTEND_DIST/index.html` existe (`main._mount_frontend`):
 | `TurnDto` (S2) | `index` (`int`), `player_message` (`str`), `suspect_reply` (`str`) | Un turno guardado |
 | `TurnCreatedDto` (S2) | campos de `TurnDto` + `turns_remaining` (`int`) | Respuesta 201 de `POST …/messages` (objeto plano) |
 | `ConversationDto` (S2) | `suspect_id` (`str`), `turns` (`list[TurnDto]`), `turn_limit` (`int`, 20), `turns_remaining` (`int`) | Respuesta de `GET …/conversation` |
+| `MotiveDto` (S3) | `id` (`str`), `label` (`str`) | Elemento de `GET /api/motives` |
+| `AccusationRequest` (S3) | `suspect_id` (`UUID`), `motive_id` (`str`, máximo 64), `evidence_ids` (`list[UUID]`, máximo 10; el dominio aplica 1..5), `reasoning` (`str`, máximo 4.000; el dominio aplica 1..1.000 tras recortar) | Cuerpo de `POST …/accusation` |
+| `AccusationResultDto` (S3) | `verdict` (`str`), `score` (`int`), `culprit` (`ComponentDto`), `motive` (`ComponentDto`), `evidence` (`EvidenceResultDto`), `accusation` (`AccusedDto`), `feedback` (`FeedbackDto`), `solution` (`SolutionDto`) | Respuesta 201 de `POST …/accusation` y 200 de `GET …/accusation` |
+| `ComponentDto` (S3) | `correct` (`bool`), `points` (`int`) | Desglose del culpable (40 o 0) y del motivo (30 o 0) |
+| `EvidenceResultDto` (S3) | `points` (`int`), `pertinent` (`list[EvidenceDto]`), `not_pertinent` (`list[EvidenceDto]`) | Evidencias citadas, en orden de cita |
+| `AccusedDto` (S3) | `suspect_id` (`str`), `suspect_name` (`str`), `motive_label` (`str`), `reasoning` (`str`) | Lo que acusó el jugador |
+| `FeedbackDto` (S3) | `source` (`"llm"` o `"fallback"`), `text` (`str`), `notice` (`str` o `null`) | Retroalimentación aprobada (`notice` nulo) o mínima (`notice` = aviso fijo) |
+| `SolutionDto` (S3) | `culprit_name` (`str`), `method` (`str`), `motive` (`str`), `theft_time` (`str`, `HH:MM`), `timeline` (`list[str]`) | Solución revelada; solo existe en las respuestas de una partida cerrada |
 
 Ejemplos de forma (valores ilustrativos):
 
 - `ConversationDto` vacío: `{"suspect_id":"…","turns":[],"turn_limit":20,"turns_remaining":20}`.
 - `TurnCreatedDto` del primer turno: `{"index":0,"player_message":"…","suspect_reply":"…","turns_remaining":19}`.
+- `AccusationRequest`: `{"suspect_id":"…","motive_id":"revenge","evidence_ids":["…"],"reasoning":"…"}`.
+- `FeedbackDto` mínimo: `{"source":"fallback","text":"Caso resuelto. Puntuación: 80/100.\n…","notice":"No se pudo obtener la retroalimentación de la IA. Se muestra un resumen automático de tu resultado."}`.
+- Línea de `SolutionDto.timeline`: `"21:40 — {persona} roba {objeto} en {lugar}."` (plantillas fijas por tipo de evento).
 
 Correspondencia con el almacenamiento (ver `data-model.md`):
 
@@ -149,6 +233,15 @@ Correspondencia con el almacenamiento (ver `data-model.md`):
 | `TurnDto.index` / `player_message` / `suspect_reply` | `interrogation_turns.turn_index` / `player_message` / `suspect_reply` |
 | `ConversationDto.suspect_id` | El `suspect_id` de la ruta (ya comprobado) |
 | `turn_limit` / `turns_remaining` | Constante `TURN_LIMIT` = 20 / 20 − turnos guardados (en el 201: 20 − `index` − 1) |
+| `CaseFileDto.closed` | Existe la fila de `accusations` de la partida |
+| `MotiveDto.id` / `label` | `easy_v1.MOTIVES` (`id` / `text`); no se lee de la base |
+| `AccusationResultDto.score` / `verdict` | `accusations.score` / «Caso resuelto» si `accusations.culprit_correct`, si no «Caso no resuelto» (en el POST, la `Evaluation` que se acaba de guardar) |
+| `culprit` / `motive` | `accusations.culprit_correct` (40 o 0) / `accusations.motive_correct` (30 o 0) |
+| `evidence.points` / `pertinent` / `not_pertinent` | `accusations.evidence_points` / `accusation_evidence` (por `position`, según `pertinent`) con `evidence_public` (`id`, `location_id`, `text` → `description`) |
+| `accusation.suspect_id` / `suspect_name` / `motive_label` / `reasoning` | `accusations.accused_suspect_id` / `suspects_public.name` / texto del catálogo de `accusations.motive_id` / `accusations.reasoning` |
+| `feedback` | `accusation_feedback.text` con `source="llm"` y `notice` nulo; sin fila, `minimal_feedback` calculada al leer con `source="fallback"` y el aviso |
+| `solution.culprit_name` / `method` / `motive` | `suspects_public.name` del culpable / `case_solution.method_text` / `case_solution.motive_text` |
+| `solution.theft_time` / `timeline` | Evento `theft` y eventos de `case_solution.timeline_json`, con las claves traducidas a nombres por `reveal` |
 
 Notas:
 
@@ -160,11 +253,14 @@ Notas:
 - Las partidas con `origin` `llm` o `template` se interrogan igual, y el
   interrogatorio no cambia su `origin`.
 - `interrogation_turns.created_at` no se expone.
+- `accusations.scoring_version` y `created_at`, y
+  `accusation_feedback.prompt_version` y `created_at`, no se exponen.
 
 ## 4. Datos que la API oculta
 
-Ningún DTO contiene campos privados. La API **no** expone, en ninguna ruta ni
-en ningún error:
+Mientras la partida está abierta, ningún DTO contiene campos privados. La
+API **no** expone, en ninguna ruta ni en ningún error (salvo las
+excepciones de la revelación descritas al final de esta sección):
 
 - la solución: culpable, método, motivo, cronología y **hora real del robo**
   (`case_solution`); no existe ningún campo `theft_time`, `crime_time` o
@@ -180,20 +276,30 @@ en ningún error:
   `engine_version`, `catalog_version`, `model_id`, `attempts`) y de los
   turnos (`interrogation_turns.created_at`, número de intentos);
 - las evidencias de lugares no inspeccionados ni su número;
-- las respuestas rechazadas, los códigos de las reglas S-n o N-n que
+- las respuestas rechazadas, los códigos de las reglas S-n, N-n o F-n que
   fallaron y el feedback de reintento;
 - textos de excepciones, trazas, SQL, rutas locales, prompts o respuestas del
-  modelo sin aprobar. Ningún error repite el mensaje del jugador ni los
-  valores no válidos de la petición.
+  modelo sin aprobar. Ningún error repite el mensaje del jugador, el
+  razonamiento ni los valores no válidos de la petición.
 
 Lo único que S2 añade a las respuestas son los mensajes del jugador y las
 respuestas **aprobadas** del sospechoso, solo dentro de la conversación de
 ese sospechoso en esa partida.
 
-**Revelación:** en S1 y S2 ningún endpoint revela datos privados. La solución
-solo se revelará tras la acusación final (CLAUDE.md §10), en un slice
-posterior con su propia spec; no hay ruta de acusación. Lo único que se
-«revela» son las evidencias públicas de un lugar al inspeccionarlo.
+`GET /api/motives` expone los ids y textos del catálogo completo, iguales
+para todas las partidas: no indican cuál es el motivo real (S3-AC-17).
+
+**Revelación (S3):** solo las rutas `POST` y `GET …/accusation` de una
+partida **cerrada** revelan, en forma legible, el nombre del culpable, el
+método, el motivo, la hora real del robo y la cronología (`SolutionDto`), y
+la pertinencia de las evidencias **citadas** (`evidence.pertinent` y
+`not_pertinent`). Ni siquiera entonces se exponen la semilla, `method_id`,
+el `motive_id` de la solución, las claves canónicas, el contexto privado de
+los sospechosos, la `stance`, el sujeto ni la pertinencia de las evidencias
+no citadas, ni los metadatos de la acusación y de la retroalimentación.
+`GET …/accusation` de una partida abierta responde 409 `GAME_NOT_CLOSED`
+sin leer la solución. Además, se «revelan» las evidencias públicas de un
+lugar al inspeccionarlo (S1).
 
 ## 5. Errores (`backend/app/api/errors.py`)
 
@@ -203,13 +309,16 @@ usuario.
 
 | HTTP | Código | Mensaje | Origen en el código |
 |---|---|---|---|
-| 422 | `INVALID_REQUEST` | «Solicitud no válida.» | `RequestValidationError`: cuerpo mal formado o ausente, campos extra, `level` no texto o de más de 32 caracteres, `message` ausente, nulo, no texto o de más de 4.000 caracteres, `game_id`/`location_id`/`suspect_id` que no son UUID |
+| 422 | `INVALID_REQUEST` | «Solicitud no válida.» | `RequestValidationError`: cuerpo mal formado o ausente, campos extra, `level` no texto o de más de 32 caracteres, `message` ausente, nulo, no texto o de más de 4.000 caracteres, `game_id`/`location_id`/`suspect_id` que no son UUID; en S3, `AccusationRequest` con campos ausentes o de tipo incorrecto, `suspect_id` o algún `evidence_ids` que no son UUID, más de 10 evidencias, `reasoning` de más de 4.000 caracteres o `motive_id` de más de 64 |
 | 422 | `INVALID_LEVEL` | «Nivel no válido.» | `ApiError` en `create_game`: valor que no es un `Level` |
 | 422 | `LEVEL_NOT_AVAILABLE` | «Este nivel estará disponible próximamente.» | `ApiError` en `create_game`: `medium` o `hard` |
 | 422 | `INVALID_MESSAGE` (S2) | «Escribe un mensaje de 1 a 500 caracteres, sin caracteres especiales de control.» | `InvalidMessage`: mensaje vacío o solo espacios, de más de 500 caracteres tras recortar, o con caracteres de control (salvo `\n`), sustitutos o controles bidireccionales |
-| 409 | `GENERATION_IN_PROGRESS` | «Ya hay una generación en curso. Espera a que termine.» | `GenerationInProgress` en `POST /api/games`: gate ocupado por otra generación o por un turno; sin cola |
-| 409 | `INFERENCE_IN_PROGRESS` (S2) | «Hay una operación en curso. Espera a que termine.» | `InferenceInProgress` en `POST …/messages`: gate ocupado por otro turno o por una generación; sin cola |
+| 422 | `INVALID_ACCUSATION` (S3) | «Revisa la acusación: elige un sospechoso, un motivo y de 1 a 5 evidencias descubiertas, y explica tu razonamiento (máximo 1.000 caracteres, sin caracteres de control).» | `InvalidAccusation`: motivo fuera del catálogo; 0 o de 6 a 10 evidencias; evidencias duplicadas, de otra partida, inexistentes o no descubiertas; acusado que no es de la partida; razonamiento vacío, de más de 1.000 caracteres tras recortar o con caracteres de control (salvo `\n`), sustitutos o controles bidireccionales |
+| 409 | `GENERATION_IN_PROGRESS` | «Ya hay una generación en curso. Espera a que termine.» | `GenerationInProgress` en `POST /api/games`: gate ocupado por otra generación, por un turno o por una acusación; sin cola |
+| 409 | `INFERENCE_IN_PROGRESS` (S2) | «Hay una operación en curso. Espera a que termine.» | `InferenceInProgress` en `POST …/messages` y en `POST …/accusation` (S3): gate ocupado por un turno, una generación o una acusación; sin cola |
 | 409 | `TURN_LIMIT_REACHED` (S2) | «Has alcanzado el máximo de 20 preguntas a este sospechoso. Su conversación sigue disponible.» | `TurnLimitReached`: ya hay 20 turnos con ese sospechoso en esa partida |
+| 409 | `GAME_CLOSED` (S3) | «La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.» | `GameClosed`: segunda acusación (incluida la PK ocupada, `AccusationConflict`), mensaje o inspección en una partida cerrada, también cuando el trigger `inspections_closed` o `turns_closed` aborta la escritura |
+| 409 | `GAME_NOT_CLOSED` (S3) | «Todavía no has presentado tu acusación.» | `GameNotClosed` en `GET …/accusation` de una partida abierta |
 | 503 | `AI_UNAVAILABLE` | «El generador no está disponible. Inténtalo de nuevo.» | `AiUnavailable` en la generación (gateway u Ollama no disponibles, sesión `unconfirmed` o `closed`) |
 | 503 | `SUSPECT_UNAVAILABLE` (S2) | «El sospechoso no está disponible ahora. Inténtalo de nuevo.» | `SuspectUnavailable`: `InterrogationService` traduce `AiUnavailable` durante un turno; sin reintento |
 | 504 | `GENERATION_TIMEOUT` | «La generación tardó demasiado.» | `GenerationTimeout` (límite duro de 295 s o timeout en el último intento) |
@@ -217,22 +326,28 @@ usuario.
 | 502 | `GENERATION_FAILED` | «No se pudo generar el caso. Inténtalo de nuevo.» | `GenerationFailed(kind=narrative)`: narrativa rechazada en todos los intentos o plantilla de fallback rechazada (R-22) |
 | 502 | `REPLY_FAILED` (S2) | «El sospechoso no pudo responder. Inténtalo de nuevo.» | `ReplyFailed`: el último intento fue una respuesta inválida (esquema o validador S-1..S-10) o un error del proveedor |
 | 500 | `GENERATION_FAILED` | Mismo mensaje que el 502 | `GenerationFailed(kind=facts)`: hechos canónicos rechazados por `CoherenceValidator` (R-21) |
-| 404 | `GAME_NOT_FOUND` | «No se encontró la investigación.» | `GameNotFound` |
+| 404 | `GAME_NOT_FOUND` | «No se encontró la investigación.» | `GameNotFound` (en S3, también en `POST` y `GET …/accusation`) |
 | 404 | `LOCATION_NOT_FOUND` | «No se encontró el lugar.» | `LocationNotFound` (lugar que no pertenece a la partida) |
 | 404 | `SUSPECT_NOT_FOUND` (S2) | «No se encontró la investigación o el sospechoso.» | `SuspectNotFound`: partida inexistente o sospechoso que no pertenece a ella, sin distinguir |
 | 404 | `NOT_FOUND` | «Recurso no encontrado.» | `StarletteHTTPException` 404 o 405 en una ruta `/api` o `/api/*` |
-| 500 | `INTERNAL_ERROR` | «Se produjo un error interno. Inténtalo de nuevo.» | Middleware `_internal_error_middleware`: cualquier excepción no prevista; el log registra solo el tipo de excepción. En S2 incluye `InconsistentCaseData` (dossier no resoluble), `InvalidSuspectRequestError` (request no construible desde los datos internos) y `TurnConflict` (índice de turno ocupado; inalcanzable dentro del gate) |
+| 500 | `INTERNAL_ERROR` | «Se produjo un error interno. Inténtalo de nuevo.» | Middleware `_internal_error_middleware`: cualquier excepción no prevista; el log registra solo el tipo de excepción. En S2 incluye `InconsistentCaseData` (dossier no resoluble), `InvalidSuspectRequestError` (request no construible desde los datos internos) y `TurnConflict` (índice de turno ocupado; inalcanzable dentro del gate). En S3 incluye `InconsistentCaseData` de la base de evaluación o de la revelación y cualquier otra `sqlite3.IntegrityError` de `save_accusation` |
+
+Los fallos de la retroalimentación (IA no disponible, timeout, salidas
+inválidas, request no construible o fallo al guardarla) **no** tienen código
+de error: el POST responde 201 con la mínima y el aviso (Q-5).
 
 Fuera de `/api`, las demás `HTTPException` conservan el formato por defecto
 `{"detail": …}`.
 
 ## 6. Cliente de la interfaz
 
-`frontend/src/api.ts` consume estas siete rutas con `fetch` y
-`AbortController`: 320 s (`REQUEST_TIMEOUT_MS`) por defecto y 75 s
-(`TURN_TIMEOUT_MS`, mayor que el plazo de 60 s del servidor) en
-`sendMessage`. Las funciones de S2 son `getConversation(gameId, suspectId)`
-y `sendMessage(gameId, suspectId, message)`. Ante un error sin cuerpo válido
+`frontend/src/api.ts` consume las rutas de §2 con `fetch` y
+`AbortController`: 320 s (`REQUEST_TIMEOUT_MS`) por defecto y 75 s, mayor
+que el plazo de 60 s del servidor, en `sendMessage` (`TURN_TIMEOUT_MS`) y
+en `submitAccusation` (`ACCUSATION_TIMEOUT_MS`). Las funciones de S2 son
+`getConversation(gameId, suspectId)` y `sendMessage(gameId, suspectId,
+message)`; las de S3, `fetchMotives()`, `submitAccusation(gameId, input)` y
+`getAccusation(gameId)`. Ante un error sin cuerpo válido
 usa los códigos locales `UNKNOWN_ERROR`, `NETWORK_ERROR` o `CLIENT_TIMEOUT`,
 que **no** emite el backend. En desarrollo, el proxy de Vite reenvía `/api` a
 `127.0.0.1:8000` con `timeout` y `proxyTimeout` de 320 s.

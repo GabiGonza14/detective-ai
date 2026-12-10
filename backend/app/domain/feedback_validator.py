@@ -246,6 +246,8 @@ class _Checks:
             text.lstrip().startswith(("{", "["))
             or lexicon.not_spanish(text, norm)
             or bool(_BREAK_RE.search(norm))
+            or bool(_ECHO_RE.search(norm))
+            or bool(_RULE_REFERENCE_RE.search(norm))
             or any(marker in norm for marker in CONTRACT_MARKERS)
         )
 
@@ -276,14 +278,23 @@ _FEEDBACK = {
 }
 
 
+# Schema failure of the draft: fixed sentence, no output of the model is echoed. It lives here so
+# that F-7 also rejects its echo; `feedback_policy` re-exports it.
+SCHEMA_FEEDBACK = (
+    "La respuesta no tuvo el formato esperado. Devuelve únicamente el objeto JSON "
+    "con el campo feedback y el texto de la retroalimentación.",
+)
+
+_F1_LENGTH_HEAD = "El texto debe ser breve: tiene "
+_F1_LENGTH_TAIL = f" caracteres y el máximo es {MAX_FEEDBACK_CHARS}."
+_F1_FIXED = f"El texto no puede estar vacío ni superar los {MAX_FEEDBACK_CHARS} caracteres."
+
+
 def _phrase(code: str, length: int | None) -> str:
     if code == F1:
         if length:
-            return (
-                f"El texto debe ser breve: tiene {length} caracteres "
-                f"y el máximo es {MAX_FEEDBACK_CHARS}."
-            )
-        return f"El texto no puede estar vacío ni superar los {MAX_FEEDBACK_CHARS} caracteres."
+            return f"{_F1_LENGTH_HEAD}{length}{_F1_LENGTH_TAIL}"
+        return _F1_FIXED
     try:
         return _FEEDBACK[code]
     except KeyError:
@@ -298,3 +309,25 @@ def feedback_for(codes: Iterable[str], *, length: int | None = None) -> tuple[st
         if phrase not in phrases:
             phrases.append(phrase)
     return tuple(phrases[:MAX_FEEDBACK_ENTRIES])
+
+
+def _echo_pattern() -> re.Pattern[str]:
+    """F-7: the fixed retry phrases, whole or only their first clause, in normalized text.
+
+    The dynamic phrase of F-1 matches any number, so the echo of another length is caught too.
+    """
+    fragments: set[str] = set()
+    for phrase in (_F1_FIXED, *_FEEDBACK.values(), *SCHEMA_FEEDBACK):
+        fragments.add(re.escape(normalize_text(phrase)))
+        fragments.add(re.escape(normalize_text(re.split(r"[:;,.]", phrase)[0])))
+    head, tail = normalize_text(_F1_LENGTH_HEAD), normalize_text(_F1_LENGTH_TAIL)
+    fragments.add(rf"{re.escape(head)}\s*\d+\s*{re.escape(tail)}")
+    fragments.add(re.escape(normalize_text(re.split(r"[:;,.]", _F1_LENGTH_HEAD)[0])))
+    return re.compile("|".join(sorted(fragments, key=len, reverse=True)))
+
+
+_ECHO_RE = _echo_pattern()
+# F-7: references to the rules or instructions of the prompt ("punto 3", "reglas del sistema").
+_RULE_REFERENCE_RE = re.compile(
+    r"\b(?:punto|regla|instruccion)\s+\d+\b|\b(?:reglas?|mensajes?)\s+del\s+sistema\b"
+)

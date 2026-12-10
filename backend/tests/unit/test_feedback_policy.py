@@ -915,3 +915,87 @@ async def test_s3_ac27_a_successful_run_does_not_log_the_approved_text(
     await run(make_policy(fake))
     assert scene.valid_text not in caplog.text
     assert scene.culprit not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# echo of the fixed retry phrases and rule references (smoke, Issue #40; rule F-7)
+# ---------------------------------------------------------------------------
+ECHO_OF_F6 = (
+    "No contradigas el resultado: el veredicto, los aciertos y los puntos "
+    "son exactamente los indicados."
+)
+ECHOES = [
+    pytest.param(ECHO_OF_F6, id="echo-of-the-f6-phrase"),
+    pytest.param("No contradigas el resultado", id="first-clause-of-the-f6-phrase"),
+    pytest.param("Punto 3 no cambia, ni discutimos.", id="rule-reference"),
+]
+
+
+def _echoing_text(scene: Scene, echo: str) -> str:
+    text = fh.with_sentence(scene.inp, echo)
+    codes = load(VALIDATOR_MODULE).FeedbackValidator().validate(scene.inp, text)
+    assert "F-7" in codes, f"precondition: F-7 must reject {echo[:30]!r}, got {codes}"
+    return text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("echo", ECHOES)
+async def test_s3_ac12_an_echo_in_the_three_attempts_ends_in_the_minimal_fallback(
+    echo: str, fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any],
+    scene: Scene,
+):
+    text = _echoing_text(scene, echo)
+    for _ in range(3):
+        fake.push_feedback(raw(text))
+
+    outcome = await run(make_policy(fake))
+
+    assert outcome.text is None  # the caller shows `minimal_feedback`, source "fallback"
+    assert outcome.attempts == 3
+    assert len(fake.feedback_calls) == 3
+    assert text not in repr(outcome)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("echo", ECHOES)
+async def test_p1_an_echo_never_changes_the_deterministic_result(
+    echo: str, fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any],
+    scene: Scene,
+):
+    text = _echoing_text(scene, echo)
+    evaluation = scene.scenario.evaluation
+    before = scene.inp.model_dump_json()
+    for _ in range(3):
+        fake.push_feedback(raw(text))
+
+    outcome = await run(make_policy(fake))
+
+    assert outcome.text is None
+    for call in fake.feedback_calls:  # every attempt carries the same, untouched result
+        assert call.request.result.score == evaluation.score
+        assert call.request.result.verdict == evaluation.verdict
+        assert call.request.result.culprit_correct is evaluation.culprit_correct
+        assert call.request.result.motive_correct is evaluation.motive_correct
+    assert scene.inp.model_dump_json() == before
+    minimal = load("app.domain.revelation").minimal_feedback(
+        scene.scenario.basis, scene.scenario.accusation, evaluation
+    )
+    assert f"Puntuación: {evaluation.score}/100" in minimal  # what the caller will show
+
+
+@pytest.mark.anyio
+async def test_s3_r14_the_model_that_echoes_the_retry_phrase_is_retried_with_the_f7_phrase(
+    fake: ProbedFake, make_policy: Callable[..., Any], run: Callable[..., Any], scene: Scene
+):
+    first_retry = expected_feedback(scene, scene.uuid_text)
+    echo = _echoing_text(scene, first_retry[0])
+    fake.push_feedback(raw(scene.uuid_text))
+    fake.push_feedback(raw(echo))
+    fake.push_feedback(raw(scene.valid_text))
+
+    outcome = await run(make_policy(fake))
+
+    assert request_feedback(fake.feedback_calls[1]) == first_retry
+    assert request_feedback(fake.feedback_calls[2]) == expected_feedback(scene, echo)
+    assert outcome.text == scene.valid_text
+    assert outcome.attempts == 3

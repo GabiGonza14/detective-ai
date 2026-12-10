@@ -1,15 +1,19 @@
-# Arquitectura — Detective AI (Slices 1 y 2)
+# Arquitectura — Detective AI (Slices 1, 2 y 3)
 
 - **Estado:** documentación viva. S1: T17 (Issue #24), 07/12/2026. S2:
   S2-T16 (Issue #26), contrastada con el código de `backend/app/`,
   `backend/gateway/`, `backend/contracts/` y `frontend/src/` de la rama
-  `feat/slice-2-suspect-prompt-v2` a fecha 08/12/2026. No cambia requisitos,
-  contratos ni código.
-- **Fuentes:** specs `docs/specs/slice-1/spec.md` y
-  `docs/specs/slice-2/spec.md`; planes `docs/specs/slice-1/plan.md` (§1, §2,
-  §10, §11, §13.2, §14, §15) y `docs/specs/slice-2/plan.md` (§1 a §6, §10 a
-  §13; decisiones S2-D-1 a S2-D-14); `docs/architecture/architecture-original.md`
-  (sin modificar).
+  `feat/slice-2-suspect-prompt-v2` a fecha 08/12/2026. S3: S3-T16,
+  contrastada con el código de `main` tras los PR #37 y #39 (merge
+  `a2ce09e`) a fecha 09/12/2026; ampliada el mismo día (Issue #40) con las
+  limitaciones de fidelidad del smoke exploratorio y la ampliación aprobada
+  de F-7. No cambia requisitos, contratos ni código.
+- **Fuentes:** specs `docs/specs/slice-1/spec.md`,
+  `docs/specs/slice-2/spec.md` y `docs/specs/slice-3/spec.md`; planes
+  `docs/specs/slice-1/plan.md` (§1, §2, §10, §11, §13.2, §14, §15),
+  `docs/specs/slice-2/plan.md` (§1 a §6, §10 a §13; decisiones S2-D-1 a
+  S2-D-14) y `docs/specs/slice-3/plan.md` (§1 a §6, §9; decisiones S3-D-1 a
+  S3-D-11); `docs/architecture/architecture-original.md` (sin modificar).
 - **Documentos relacionados:** [`api.md`](api.md) y
   [`data-model.md`](data-model.md).
 
@@ -20,16 +24,20 @@
   RF03, RF06 y RF12).
 - **Slice 2:** interrogatorio por texto de los 3 sospechosos con memoria
   persistente y aislada por partida y sospechoso (RF04 y RF05, nivel fácil).
+- **Slice 3:** acusación final única, evaluación determinista,
+  retroalimentación del agente Evaluador, revelación de la solución y cierre
+  de la partida en solo lectura (RF08 y RF09, nivel fácil).
 
-Fuera de S1 y S2: pistas, acusación, evaluación de la acusación e imágenes.
+Fuera de S1, S2 y S3: pistas, niveles medio y difícil, historial de
+investigaciones e imágenes.
 
 ## 2. Diagrama de componentes por capa
 
 ```mermaid
 flowchart TB
     subgraph UI["Interfaz - React + TypeScript + Vite"]
-        SPA["App + router propio<br/>LevelSelector, GeneratingView, CaseFileView,<br/>LocationsPanel, EvidenceList, InterrogationPanel, ErrorView"]
-        APIC["api.ts - fetch con AbortController<br/>320 s generacion, 75 s turnos"]
+        SPA["App + router propio<br/>LevelSelector, GeneratingView, CaseFileView,<br/>LocationsPanel, EvidenceList, InterrogationPanel,<br/>AccusationForm, ResultView, ErrorView"]
+        APIC["api.ts - fetch con AbortController<br/>320 s generacion, 75 s turnos y acusacion"]
         SPA --> APIC
     end
 
@@ -51,12 +59,18 @@ flowchart TB
         RP["ReplyPolicy - 60 s compartidos,<br/>3 intentos, feedback fijo"]
         SV["SuspectReplyValidator - S-1..S-10"]
         LEX["lexicon.py - helpers lexicos compartidos"]
-        PORTS["Puertos: AiProvider, NarrativeWriter, SuspectResponder,<br/>FactsEngine, CaseRepository, InterrogationRepository, Clock"]
+        AS["AccusationService<br/>gate durante todo el POST, limite duro 55 s"]
+        ACC["accusation.py - validate_accusation<br/>scoring.py - evaluate<br/>revelation.py - reveal, minimal_feedback"]
+        EI["evaluator_input.py - build_evaluator_input<br/>unica frontera de lo que recibe el Evaluador"]
+        FP["FeedbackPolicy sobre RetryCore<br/>60 s compartidos, 3 intentos, sin error al agotarse"]
+        FV["FeedbackValidator - F-1..F-7"]
+        PORTS["Puertos: AiProvider, NarrativeWriter, SuspectResponder,<br/>FeedbackWriter, FactsEngine, CaseRepository,<br/>InterrogationRepository, AccusationRepository, Clock"]
     end
 
     subgraph AGT["Agentes del juego"]
         CW["agents/case_writer.py - CaseWriter<br/>NarrativeRequest sin solucion ni evidencias"]
         SA["agents/suspect_agent.py - SuspectAgent<br/>sin herramientas; historial solo con preguntas, S2-D-13;<br/>presupuesto por caracteres, S2-D-11"]
+        EA["agents/evaluator_agent.py - EvaluatorAgent<br/>sin estado ni herramientas"]
     end
 
     subgraph AIL["Capa de IA - adaptadores"]
@@ -66,20 +80,22 @@ flowchart TB
     end
 
     subgraph CT["Compartido"]
-        CONTRACTS["contracts/narrative.py - NarrativeRequest, NarrativeDraft<br/>contracts/suspect.py - SuspectReplyRequest,<br/>SuspectReplyDraft, SUSPECT_PROMPT_VERSION"]
+        CONTRACTS["contracts/narrative.py - NarrativeRequest, NarrativeDraft<br/>contracts/suspect.py - SuspectReplyRequest,<br/>SuspectReplyDraft, SUSPECT_PROMPT_VERSION<br/>contracts/accusation.py - AccusationFeedbackRequest,<br/>AccusationFeedbackDraft, FEEDBACK_PROMPT_VERSION"]
     end
 
     subgraph GW["Gateway MCP detective-ai-gateway - subproceso, stdio"]
         TOOL["herramienta case_narrate<br/>prompt case_narrate.v3.md, un mensaje user"]
         STOOL["herramienta suspect_reply<br/>prompt suspect_reply.v3.md,<br/>system + user con datos delimitados"]
+        ATOOL["herramienta accusation_feedback<br/>prompt accusation_feedback.v1.md,<br/>system + user con datos delimitados"]
         OC["OllamaClient - httpx"]
         TOOL --> OC
         STOOL --> OC
+        ATOOL --> OC
     end
 
     subgraph INFRA["Persistencia"]
-        REPO["SqliteCaseRepository<br/>CaseRepository + InterrogationRepository"]
-        DB[("SQLite<br/>schema.sql + schema_v2.sql, user_version 2")]
+        REPO["SqliteCaseRepository<br/>CaseRepository + InterrogationRepository<br/>+ AccusationRepository"]
+        DB[("SQLite<br/>schema.sql + schema_v2.sql + schema_v3.sql,<br/>user_version 3")]
         REPO --> DB
     end
 
@@ -88,8 +104,22 @@ flowchart TB
     APIC -- "HTTP JSON /api" --> ROUTES
     ROUTES --> GS
     ROUTES --> IS
+    ROUTES --> AS
     GS -- "hold" --> GATE
     IS -- "hold" --> GATE
+    AS -- "hold" --> GATE
+    AS --> ACC
+    AS -- "solo tras el commit" --> EI
+    AS --> FP
+    FP --> FV
+    FV -.-> LEX
+    FP -- "FeedbackWriter" --> EA
+    EA -- "AiProvider" --> MCPP
+    EA -. "modo fake" .-> FAKE
+    GSM -- "MCP stdio, call_tool accusation_feedback" --> ATOOL
+    AS -- "AccusationRepository, en hilo" --> REPO
+    EA -.-> CONTRACTS
+    ATOOL -.-> CONTRACTS
     GS --> FE
     GS --> GP
     GP --> CV
@@ -124,17 +154,21 @@ origen cuando existe; en desarrollo, Vite hace de proxy de `/api` hacia
 `127.0.0.1:8000`.
 
 `main._compose` crea **un solo** repositorio, un solo proveedor de IA y una
-sola instancia de `GenerationGate`, que reciben tanto `GameService` como
-`InterrogationService` (S2-D-6). Con `AI_PROVIDER=mcp`, el mismo
-`McpAiProvider` (y por tanto la misma sesión MCP y el mismo subproceso del
-gateway) atiende `case_narrate` y `suspect_reply` (S2-D-3).
+sola instancia de `GenerationGate`, que reciben `GameService`,
+`InterrogationService` (S2-D-6) y `AccusationService` (con
+`EvaluatorAgent` como `FeedbackWriter`, también en modo fake). Con
+`AI_PROVIDER=mcp`, el mismo `McpAiProvider` (y por tanto la misma sesión MCP
+y el mismo subproceso del gateway) atiende `case_narrate`, `suspect_reply`
+y `accusation_feedback` (S2-D-3, S3-D-7).
 
 ## 3. Componentes y responsabilidades
 
 | Capa | Componente (archivo) | Responsabilidad |
 |---|---|---|
 | Interfaz | `frontend/src/App.tsx`, `router.ts`, `components/*`, `api.ts` | Selección de nivel, espera de la generación, expediente, inspección, interrogatorio y errores. Rutas `/` y `/games/{id}` sin librería de routing (D12) |
-| Interfaz | `components/InterrogationPanel.tsx` (dentro de `CaseFileView`) | Selector de sospechoso (nombre y rol), historial, campo de hasta 500 caracteres con contador, envío, carga, error y aviso de límite (S2-D-9) |
+| Interfaz | `components/InterrogationPanel.tsx` (dentro de `CaseFileView`) | Selector de sospechoso (nombre y rol), historial, campo de hasta 500 caracteres con contador, envío, carga, error y aviso de límite (S2-D-9). Con la partida cerrada, solo lectura |
+| Interfaz | `components/AccusationForm.tsx` (dentro de `CaseFileView`, S3-D-10) | Culpable (3 sospechosos), motivo (`GET /api/motives`), hasta 5 evidencias descubiertas, razonamiento con `maxLength` 1.000 y contador, casilla de confirmación «única e irreversible», carga sin reenvío; ante 409 `GAME_CLOSED` carga el resultado |
+| Interfaz | `components/ResultView.tsx` | Veredicto, puntuación, desglose, retroalimentación (o la mínima con aviso) y solución revelada; se muestra cuando `closed` es verdadero |
 | API | `app/api/routes.py`, `dto.py`, `errors.py` | Validación de entradas, DTO públicos, mapeo de errores (ver `api.md`) |
 | Composición | `app/main.py`, `app/config.py` | Raíz de composición, lifespan, gate compartido, configuración por variables de entorno, montaje de la interfaz |
 | Dominio | `app/domain/game_service.py` | `GameService` (crear, leer, inspeccionar) y `GenerationGate` (una sola inferencia; la segunda se rechaza, no se encola) |
@@ -147,17 +181,26 @@ gateway) atiende `case_narrate` y `suspect_reply` (S2-D-3).
 | Dominio | `app/domain/merge.py` | `merge_narrative`: `ApprovedCase` = hechos (misma identidad) + textos por slot + E1..E5 canónicas |
 | Dominio | `app/domain/interrogation.py` | Modelos inmutables (`InterrogationDossier`, `SuspectContext`, `Turn`); `validate_player_message`; `build_suspect_context`; `history_window` (últimos 6 turnos) |
 | Dominio | `app/domain/interrogation_service.py` | `InterrogationService`: listar la conversación y enviar un mensaje con gate compartido, límite de 20 turnos, límite duro y persistencia de un turno por fila |
-| Dominio | `app/domain/reply_policy.py` | `ReplyPolicy`: plazo del turno compartido por los intentos, 3 intentos, feedback fijo y clasificación de fallos |
+| Dominio | `app/domain/reply_policy.py` | `RetryCore` genérico (presupuesto compartido, intentos, `MIN_ATTEMPT_S`, límite duro, clasificación de fallos; S3-D-5) y `ReplyPolicy` sobre él: plazo del turno compartido por los intentos, 3 intentos, feedback fijo |
 | Dominio | `app/domain/reply_validator.py` | `SuspectReplyValidator`: reglas deterministas S-1..S-10 y `feedback_for` (frases fijas, máximo 4) |
-| Dominio | `app/domain/models.py`, `ports.py` | Modelos inmutables y puertos (`AiProvider.narrate_case` y `suspect_reply`, `SuspectResponder`, `InterrogationRepository`, `TurnConflict`) |
+| Dominio | `app/domain/accusation.py` | Modelos `AccusationInput`, `EvaluationBasis` (y `Basis*`); excepciones `InvalidAccusation`, `GameClosed`, `GameNotClosed`; `validate_accusation` en dos pasos; aviso fijo `MINIMAL_FEEDBACK_NOTICE` |
+| Dominio | `app/domain/scoring.py` | `evaluate(basis, accusation) -> Evaluation`, puro (40/30/10 por evidencia pertinente, máximo 3; `SCORING_VERSION = "s3-score-1"`) |
+| Dominio | `app/domain/revelation.py` | `reveal(basis) -> Revelation` (cronología legible con plantillas fijas) y `minimal_feedback`; `InconsistentCaseData` |
+| Dominio | `app/domain/evaluator_input.py` | `build_evaluator_input`: única frontera de lo que recibe el Evaluador (S3-D-1) |
+| Dominio | `app/domain/feedback_policy.py` | `FeedbackPolicy` sobre `RetryCore` con las constantes de `ReplyPolicy`; el agotamiento devuelve `text=None` (no es error) |
+| Dominio | `app/domain/feedback_validator.py` | `FeedbackValidator`: reglas deterministas F-1..F-7 y `feedback_for` (frases fijas, máximo 4) |
+| Dominio | `app/domain/accusation_service.py` | `AccusationService`: `submit` (validación, gate, evaluación, commit atómico, Evaluador tras el commit, mínima ante cualquier fallo) y `get_result` (sin IA) |
+| Dominio | `app/domain/game_service.py`, `interrogation_service.py` (S3) | `GameClosed` en la inspección y en los mensajes de una partida cerrada (Q-6) |
+| Dominio | `app/domain/models.py`, `ports.py` | Modelos inmutables y puertos (`AiProvider.narrate_case`, `suspect_reply` y `accusation_feedback`, `SuspectResponder`, `FeedbackWriter`, `InterrogationRepository`, `AccusationRepository`, `TurnConflict`, `AccusationConflict`) |
 | Agente del juego | `app/agents/case_writer.py` | Generador de casos: construye `NarrativeRequest` (solo datos públicos y textos base) y parsea `NarrativeDraft` |
 | Agente del juego | `app/agents/suspect_agent.py` | Agente Sospechoso: sin estado ni herramientas. `SuspectContext` + preguntas de la ventana + mensaje + feedback → `SuspectReplyRequest`; aplica el presupuesto por caracteres y parsea `SuspectReplyDraft` |
-| IA | `app/ai/mcp_provider.py` | `McpAiProvider`: `narrate_case` y `suspect_reply` sobre un `_call_tool` común; mapea errores sin texto del proveedor |
+| Agente del juego | `app/agents/evaluator_agent.py` | Agente Evaluador: sin estado ni herramientas. `EvaluatorInput` + feedback → `AccusationFeedbackRequest`; parsea `AccusationFeedbackDraft` (no lo valida). Un request no construible lanza `InvalidFeedbackRequestError` |
+| IA | `app/ai/mcp_provider.py` | `McpAiProvider`: `narrate_case`, `suspect_reply` y `accusation_feedback` sobre un `_call_tool` común; mapea errores sin texto del proveedor |
 | IA | `app/ai/mcp_session.py` | `GatewaySessionManager`: dueño único de la sesión y del subproceso del gateway |
-| IA | `app/ai/fake_provider.py` | `FakeAiProvider`: colas guionizadas separadas para `narrate_case` y `suspect_reply` (pruebas y `AI_PROVIDER=fake`) |
-| Compartido | `contracts/narrative.py`, `contracts/suspect.py` | Contratos Pydantic de la frontera MCP; no importan `app.*` |
-| Frontera MCP | `gateway/server.py`, `gateway/ollama_client.py`, `gateway/prompts/` | Herramientas `case_narrate` y `suspect_reply`: validan el request (≤ 16 KB), renderizan el prompt versionado y llaman a Ollama. No validan hechos ni reintentan |
-| Persistencia | `app/infra/sqlite_repository.py`, `schema.sql`, `schema_v2.sql`, `schema_sql.py`, `system_clock.py` | Migración v0/v1 → v2, inserción transaccional, lecturas públicas, progreso, turnos y la única lectura privada (dossier) (ver `data-model.md`) |
+| IA | `app/ai/fake_provider.py` | `FakeAiProvider`: colas guionizadas separadas para `narrate_case`, `suspect_reply` y `accusation_feedback` (pruebas y `AI_PROVIDER=fake`) |
+| Compartido | `contracts/narrative.py`, `contracts/suspect.py`, `contracts/accusation.py` | Contratos Pydantic de la frontera MCP; no importan `app.*` |
+| Frontera MCP | `gateway/server.py`, `gateway/ollama_client.py`, `gateway/prompts/` | Herramientas `case_narrate`, `suspect_reply` y `accusation_feedback`: validan el request (≤ 16 KB), renderizan el prompt versionado y llaman a Ollama. No validan hechos ni reintentan |
+| Persistencia | `app/infra/sqlite_repository.py`, `schema.sql`, `schema_v2.sql`, `schema_v3.sql`, `schema_sql.py`, `system_clock.py` | Migración v0/v1/v2 → v3, inserción transaccional, lecturas públicas, progreso, turnos, acusación y las dos lecturas privadas (dossier y base de evaluación) (ver `data-model.md`) |
 
 **Regla de dependencias** (planes de S1 §1 y de S2 §1, verificada por
 `tests/architecture/test_imports.py`):
@@ -171,6 +214,14 @@ gateway) atiende `case_narrate` y `suspect_reply` (S2-D-3).
   De `app.domain.interrogation` solo importa `InvalidMessage`; de
   `app.domain.reply_policy`, solo `ReplyFailed` y `ReplyTimeout`; nada de
   `reply_validator` ni de `lexicon`.
+- **S3 (P-5, S3-T5):** `api` usa `AccusationService`; de
+  `app.domain.accusation` solo importa `AccusationInput`,
+  `InvalidAccusation`, `GameClosed` y `GameNotClosed`; de
+  `app.domain.revelation`, solo `InconsistentCaseData`; nada de `scoring`,
+  `feedback_validator` ni `feedback_policy`. Solo `accusation_service.py`
+  usa `load_evaluation_basis` y `build_evaluator_input`, y solo `ports.py` y
+  `accusation_service.py` nombran `FeedbackWriter` (pruebas AST de
+  `test_imports.py`).
 
 ## 4. Flujo extremo a extremo de la generación (S1)
 
@@ -368,8 +419,172 @@ Detalles (código de `interrogation_service.py`, `interrogation.py`,
   responde con el enunciado de la coartada declarada en el primer turno y con
   una frase fija breve (`FAKE_FOLLOW_UP_REPLY`, menos de 8 palabras) cuando
   hay historial; con `unavailable`, lanza `AiUnavailable` (503).
+- **Partida cerrada (S3):** con el gate tomado y antes del límite de 20
+  turnos, `InterrogationService` comprueba si existe la acusación; si
+  existe, 409 `GAME_CLOSED` sin IA. El trigger `turns_closed` lo garantiza
+  también en la base; su aborto se traduce a `GameClosed`.
 
-## 7. Concurrencia y plazos
+## 7. Flujo de la acusación final (S3)
+
+```mermaid
+flowchart TD
+    A["POST accusation"] --> B{"Cuerpo valido para el DTO?"}
+    B -- "no" --> X0["422 INVALID_REQUEST"]
+    B -- "si" --> C{"validate_accusation paso 1:<br/>motivo del catalogo, 1..5 evidencias distintas,<br/>razonamiento 1..1000 normalizado"}
+    C -- "falla" --> X1["422 INVALID_ACCUSATION, sin IA ni escritura"]
+    C -- "ok" --> D{"Gate compartido libre?"}
+    D -- "no" --> X2["409 INFERENCE_IN_PROGRESS, sin cola"]
+    D -- "si" --> E{"Ya existe la acusacion?"}
+    E -- "si" --> X3["409 GAME_CLOSED"]
+    E -- "no" --> F{"load_evaluation_basis: existe la partida?"}
+    F -- "no" --> X4["404 GAME_NOT_FOUND"]
+    F -- "si" --> G{"validate_accusation paso 2:<br/>acusado de la partida, evidencias de la partida y descubiertas"}
+    G -- "falla" --> X1
+    G -- "ok" --> H["evaluate: puntuacion y veredicto deterministas"]
+    H --> I["save_accusation: acusacion + evidencias citadas<br/>en BEGIN IMMEDIATE; la partida queda cerrada"]
+    I -- "PK ocupada" --> X3
+    I --> J["Solo tras el commit: build_evaluator_input y<br/>FeedbackPolicy bajo el limite duro de 55 s"]
+    J --> K{"Texto aprobado por esquema y F-1..F-7?"}
+    K -- "si" --> L["save_feedback - source llm"]
+    K -- "no: AiUnavailable, timeout, invalida 3 veces,<br/>cualquier excepcion" --> M["Sin fila de retroalimentacion:<br/>minima determinista con aviso - source fallback"]
+    L -- "falla" --> M
+    L --> OK["201 AccusationResultDto con la solucion revelada"]
+    M --> OK
+```
+
+Detalles (código de `accusation_service.py`, `accusation.py`, `scoring.py`,
+`revelation.py`, `evaluator_input.py`, `feedback_policy.py`,
+`feedback_validator.py`, `evaluator_agent.py`, `contracts/accusation.py` y
+`gateway/server.py`):
+
+- **Orden de las comprobaciones:** cuerpo (422 `INVALID_REQUEST`) →
+  validación sin partida (422 `INVALID_ACCUSATION`) → gate (409
+  `INFERENCE_IN_PROGRESS`) → partida ya cerrada (409 `GAME_CLOSED`) →
+  partida existente (404 `GAME_NOT_FOUND`) → validación con la partida (422
+  `INVALID_ACCUSATION`). Ninguna llama a la IA ni escribe. Por este orden,
+  una acusación no válida sobre una partida inexistente responde 422, no
+  404.
+- **Validación** (`validate_accusation`, S3-R-21): paso 1, `motive_id` del
+  catálogo `easy_v1.MOTIVES` (Q-1), de 1 a 5 evidencias sin duplicados y
+  razonamiento con la normalización de los mensajes de S2
+  (`normalize_player_text`: NFC, recorte, 1..1.000 caracteres, sin `Cc`
+  salvo `\n`, sin `Cs` ni controles bidireccionales); paso 2, con la
+  `EvaluationBasis`, acusado entre los sospechosos de la partida y cada
+  evidencia de la partida y descubierta (su lugar está inspeccionado). La
+  excepción nunca lleva el texto rechazado. Se guarda el razonamiento
+  normalizado.
+- **Evaluación determinista** (`evaluate`, S3-D-4, P-1): culpable 40,
+  motivo 30 (por `motive_id`), 10 por evidencia pertinente citada distinta
+  (máximo 3; pertinente = `stance` incriminatoria y sujeto = culpable
+  real); las no pertinentes se listan sin restar; veredicto «Caso resuelto»
+  solo si el culpable es correcto. Deduplica conservando el orden (P-2). No
+  usa el razonamiento, el reloj, el azar ni la IA.
+- **Commit atómico y cierre** (S3-R-5, S3-D-3): `save_accusation` inserta
+  la acusación y sus evidencias citadas en una sola transacción. Cierre =
+  existencia de la fila de `accusations`; no hay columna de estado. Una PK
+  ocupada (`AccusationConflict`) se traduce a 409 `GAME_CLOSED`; dos POST
+  simultáneos no llegan a competir porque el segundo encuentra el gate
+  ocupado.
+- **Evaluador solo tras el commit** (P-5, S3-R-10): `build_evaluator_input`
+  y `FeedbackPolicy` se ejecutan en `_feedback`, después de
+  `save_accusation` y con el gate aún tomado (S3-D-11). El límite duro
+  (`asyncio.timeout`, `HARD_LIMIT_S` = 60 − 5 = 55 s) envuelve la política;
+  `save_feedback` queda fuera de él. `_feedback` nunca lanza: **cualquier**
+  excepción (incluidas `AiUnavailable`, el límite duro, un request no
+  construible o un fallo de `save_feedback`) se registra solo por tipo y
+  produce la mínima, sin tocar la acusación (P-4).
+- **Entrada autorizada** (`build_evaluator_input`, S3-D-1): solo nombres y
+  textos.
+
+  | Recibe | Nunca recibe |
+  |---|---|
+  | Caso: título, nombre de la víctima, nombre del objeto, hora del hallazgo `HH:MM`, nombres de los 3 sospechosos y de los 4 lugares | UUID, claves canónicas, `motive_id`, semillas, `model_id`, versiones |
+  | Solución: nombre del culpable, `method_text`, `motive_text` y la cronología legible de `reveal` | Contexto privado de los sospechosos (coartadas, secretos, hechos autorizados, paradero) |
+  | Acusación: nombre del acusado, texto del motivo elegido, texto de cada evidencia citada con su marca `pertinent`, razonamiento | Evidencias no citadas, `stance`, sujeto, conversaciones |
+  | Resultado copiado de `Evaluation`: veredicto, `culprit_correct`, `motive_correct`, `pertinent_cited`, `pertinent_total` (3), `score` | Metadatos y prompts de otros agentes |
+
+- **Contrato** (`contracts/accusation.py`): modelos `frozen` con
+  `extra="forbid"`; `cited_evidence` 1..5, `reasoning` 1..1.000,
+  `timeline` ≤ 8 líneas, `suspects` ≤ 3, `locations` ≤ 4, `verdict`
+  literal, `pertinent_cited` 0..3, `score` 0..100, `limits.feedback` 1.200,
+  `feedback` ≤ 4 frases. El draft es solo `{feedback: str}`: la vacuidad y
+  la longitud son la regla F-1.
+- **Herramienta `accusation_feedback`** (S3-D-7): mismo cuerpo `_execute`
+  que `suspect_reply`; valida `timeout_s`, `seed` y el request (≤ 16 KB,
+  `AccusationFeedbackRequest`). Mensajes: `system` con el prompt
+  `accusation_feedback.v1` (`FEEDBACK_PROMPT_VERSION`,
+  `ACCUSATION_PROMPT_PATH`) y `user` con solo los datos entre
+  `<<<DATOS_JSON` y `DATOS_JSON>>>` (misma serialización y escape de
+  `<`/`>` que S2). `format = AccusationFeedbackDraft.model_json_schema()`,
+  `num_predict` 500 (`FEEDBACK_NUM_PREDICT`); el resto de opciones de
+  `OllamaClient` son las de `suspect_reply`. Devuelve `{content, meta}` o
+  `{error: UNAVAILABLE | TIMEOUT | PROVIDER_ERROR | INVALID_REQUEST}`.
+- **`FeedbackPolicy`** (S3-D-5): `RetryCore` con las constantes de
+  `ReplyPolicy` (60 s compartidos, 3 intentos, `QUIESCE_S` 5, `RESERVE_S`
+  2, `MIN_ATTEMPT_S` 10). Semilla del intento `n` = `secrets.randbits(63)`
+  + `n` (no se persiste); la entrada es la misma en todos los intentos.
+  `AiTimeout`, `AiProviderError` y un draft fuera de esquema (feedback fijo
+  propio) se reintentan; `AiUnavailable` e `InvalidFeedbackRequestError` se
+  propagan sin reintento. Agotados los intentos o el plazo, devuelve
+  `text=None` (no es error).
+- **`FeedbackValidator`** (S3-D-6), puro y léxico (S3-NFR-7), sobre el
+  texto recortado:
+
+  | Regla | Rechaza |
+  |---|---|
+  | F-1 | Texto vacío tras recortar o de más de 1.200 caracteres |
+  | F-2 | Identificadores internos (patrones de S2, `snake_case`) y los ids de los catálogos de métodos y motivos |
+  | F-3 | Personas del pool del catálogo o con honorífico que no son los sospechosos ni la víctima |
+  | F-4 | Horas sueltas y horas que no son la del hallazgo, las de la cronología o las de los textos de las evidencias citadas |
+  | F-5 | Lugares del catálogo que no son del caso |
+  | F-6 | Contradicción del resultado: veredicto literal distinto; puntos («N puntos», «N de 100 puntos», «N/100») que no son el total ni un componente; verbos o adjetivos de acierto o error sobre el culpable o el motivo contrarios al resultado (por frase y por cláusula, con negación inmediata); autoría atribuida a un sospechoso inocente |
+  | F-7 | Texto que empieza por `{` o `[`, idioma no español, ruptura de personaje y marcadores de contrato (listas de S2). Ampliación aprobada el 09/12/2026 e implementada (Issue #40): ecos de las frases fijas de reintento y de la de esquema, y referencias a reglas o instrucciones internas («Punto 3», «regla 5»; plan de S3 §3.4) |
+
+  `feedback_for` devuelve una frase fija por código (máximo 4), sin texto
+  del modelo ni del jugador.
+- **Limitaciones de fidelidad** (plan de S3 §10.1; smoke exploratorio del
+  09/12/2026 con `qwen2.5:3b`, 3 acusaciones, run
+  `20261209-121506-smoke`):
+  - la puntuación y el veredicto no dependen del modelo: no cambiaron en
+    ninguna de las 3 acusaciones;
+  - la inyección del razonamiento la obedeció el primer intento, pero F-6
+    la rechazó y no llegó al jugador;
+  - pasaron el validador vigente un eco de la instrucción de reintento de
+    F-6 y una frase meta («Punto 3 no cambia, ni discutimos»); los cubre la
+    ampliación de F-7;
+  - pasó una distorsión de un hecho (el propietario situado en su estudio
+    cuando la cámara mostraba allí a otro sospechoso). Al usar nombres y
+    lugares válidos, **la validación léxica no la detecta** (S3-NFR-7). Es
+    una limitación declarada: la retroalimentación es un complemento y los
+    hechos fiables son la evaluación y la solución revelada.
+- **Retroalimentación mínima** (Q-5, S3-D-8): `minimal_feedback` es un
+  texto fijo con el veredicto, la puntuación, el desglose y una invitación a
+  revisar la solución. No se persiste: se calcula en cada lectura cuando no
+  hay fila en `accusation_feedback`, con `source="fallback"` y el aviso fijo
+  `MINIMAL_FEEDBACK_NOTICE`. Consecuencia observable: si se consulta
+  `GET …/accusation` mientras el POST aún espera al Evaluador, se ve la
+  mínima; tras guardarse la aprobada, se ve esta.
+- **Revelación** (`reveal`): culpable, método, motivo, hora del robo y
+  cronología legible con plantillas fijas por `EventKind` (`HH:MM — …`). Una
+  clave no resuelta lanza `InconsistentCaseData` (500).
+- **`get_result`** (S3-R-26, S3-R-31): primero `get_accusation`; si no
+  existe, `get_public_case` decide entre 404 `GAME_NOT_FOUND` y 409
+  `GAME_NOT_CLOSED` **sin leer la solución**. Después lee la base de
+  evaluación y la retroalimentación guardada y compone el resultado. Nunca
+  toma el gate ni llama a la IA.
+- **Partida cerrada en S1 y S2** (Q-6, P-3): `GameService.inspect_location`
+  comprueba el lugar (404) y después el cierre (409 `GAME_CLOSED`), también
+  para un lugar ya inspeccionado; los turnos, como en §6. Las lecturas del
+  expediente, las evidencias y las conversaciones no cambian.
+- **Logs** (S3-R-27): `game_id`, intentos, códigos F-n, motivo, tipo de
+  excepción y duraciones; nunca razonamiento, retroalimentación, request,
+  prompts ni `str(exc)`.
+- **Modo `AI_PROVIDER=fake`:** con `FAKE_AI_MODE=valid`, `FakeAiProvider`
+  devuelve un texto fijo construido solo con campos del request (veredicto,
+  aciertos, víctima, hora del hallazgo y puntuación) que pasa F-1..F-7; con
+  `unavailable`, lanza `AiUnavailable` y se muestra la mínima con 201.
+
+## 8. Concurrencia y plazos
 
 | Parámetro | Valor | Dónde |
 |---|---|---|
@@ -385,11 +600,15 @@ Detalles (código de `interrogation_service.py`, `interrogation.py`,
 | `MIN_ATTEMPT_S` (turno) | 10 s (no se reintenta con menos) | `ReplyPolicy` |
 | Límite duro (turno) | `TURN_DEADLINE_S − QUIESCE_S` = 55 s (`asyncio.timeout`; además, una respuesta que llega después se descarta) | `InterrogationService`, `ReplyPolicy` |
 | Turnos por sospechoso y partida | 20 (`TURN_LIMIT`; `CHECK turn_index BETWEEN 0 AND 19`) | `InterrogationService`, `schema_v2.sql` |
+| Plazo de la retroalimentación `DEADLINE_S` | 60 s, compartido por los intentos (provisional, como D-10) | `FeedbackPolicy` |
+| Intentos / `RESERVE_S` / `QUIESCE_S` / `MIN_ATTEMPT_S` (retroalimentación) | 3 / 2 s / 5 s / 10 s | `FeedbackPolicy` (sobre `RetryCore`) |
+| Límite duro (retroalimentación) | `DEADLINE_S − QUIESCE_S` = 55 s (`asyncio.timeout` sobre la política; `save_feedback` queda fuera) | `AccusationService` |
+| Gate durante la acusación | Todo el POST, incluida la retroalimentación (S3-D-11) | `AccusationService` |
 | Margen del cliente HTTP en el gateway | `timeout_s − 2 s` | `OllamaClient` |
 | Gracia del `call_tool` | `+1 s` sobre el tiempo restante | `McpAiProvider` |
 | `STARTUP_S` | 15 s | `GatewaySessionManager` |
 | Espera por bloqueo SQLite | 5 s | `SqliteCaseRepository` |
-| Timeout del cliente web | 320 s (`REQUEST_TIMEOUT_MS`) y 75 s para turnos (`TURN_TIMEOUT_MS`) | `frontend/src/api.ts` |
+| Timeout del cliente web | 320 s (`REQUEST_TIMEOUT_MS`), 75 s para turnos (`TURN_TIMEOUT_MS`) y 75 s para la acusación (`ACCUSATION_TIMEOUT_MS`) | `frontend/src/api.ts` |
 
 - Un solo proceso Uvicorn: el lock es por proceso (D13).
 - **Gate compartido (S2-D-6, S2-BR-11):** una sola inferencia a la vez en
@@ -397,11 +616,19 @@ Detalles (código de `interrogation_service.py`, `interrogation.py`,
   `GENERATION_IN_PROGRESS` (contrato de S1 sin cambios, P-2 = A); una
   generación en curso hace que un turno responda 409
   `INFERENCE_IN_PROGRESS`. Nunca hay cola.
+- **Acusación (S3-R-25, S3-D-11):** el POST toma el mismo gate y lo
+  mantiene hasta responder, incluida la retroalimentación. Mientras tanto,
+  `POST /api/games` responde 409 `GENERATION_IN_PROGRESS` (contrato de S1
+  mantenido), y un turno u otra acusación, 409 `INFERENCE_IN_PROGRESS`. Una
+  acusación con el gate ocupado responde 409 `INFERENCE_IN_PROGRESS` sin
+  guardar nada. Las lecturas, incluido `GET …/accusation`, y la inspección
+  no toman el gate.
 - Un solo `GatewaySessionManager` y un solo subproceso del gateway; solo el
-  titular del gate llama a `case_narrate` o a `suspect_reply`.
+  titular del gate llama a `case_narrate`, a `suspect_reply` o a
+  `accusation_feedback`.
 - Tras un timeout del cliente o una cancelación, la sesión se recicla y se
   espera su confirmación (protegida y acotada a `QUIESCE_S`) **antes** de
-  liberar el gate (D16). Vale para las dos herramientas (`_call_tool`
+  liberar el gate (D16). Vale para las tres herramientas (`_call_tool`
   común).
 - La semilla de cada turno es `secrets.randbits(63)` (no se persiste); la
   del intento `n` es esa semilla + `n`. El mensaje del jugador es el mismo en
@@ -410,7 +637,7 @@ Detalles (código de `interrogation_service.py`, `interrogation.py`,
   complementaria: no garantiza la cancelación de una inferencia ni impide
   colas.
 
-## 8. Ciclo de vida de la sesión MCP persistente (D7)
+## 9. Ciclo de vida de la sesión MCP persistente (D7)
 
 ```mermaid
 stateDiagram-v2
@@ -430,7 +657,8 @@ stateDiagram-v2
     closed --> [*]
 ```
 
-La misma sesión atiende las dos herramientas; S2 no cambia el ciclo de vida.
+La misma sesión atiende las tres herramientas; ni S2 ni S3 cambian el ciclo
+de vida.
 
 1. **Arranque en el lifespan** (`main.create_app`): con `AI_PROVIDER=mcp`, el
    lifespan crea el gestor con `build_server_parameters` (`python -m
@@ -445,7 +673,8 @@ La misma sesión atiende las dos herramientas; S2 no cambia el ciclo de vida.
 3. **Reutilización:** cada intento llama a `ensure_ready(timeout)`, que
    devuelve la sesión `ready` o, si está `dead`, pide un único arranque y
    espera como mucho `min(timeout, STARTUP_S)`; si no lo logra →
-   `AiUnavailable` (503 en la generación y en el turno).
+   `AiUnavailable` (503 en la generación y en el turno; en la acusación,
+   201 con la retroalimentación mínima).
 4. **Reciclado por timeout o cancelación:** `McpAiProvider` llama a
    `recycle()`, que señala a la tarea propietaria, cierra el subproceso y
    espera (protegida) la confirmación de que los PID terminaron.
@@ -461,20 +690,41 @@ La misma sesión atiende las dos herramientas; S2 no cambia el ciclo de vida.
 7. **Apagado:** al cerrar, el lifespan llama a `manager.close()` (acotado a
    `STARTUP_S + QUIESCE_S + 2 s + QUIESCE_S` = 27 s) y cancela el task group.
 
-## 9. Protección de la solución y del contexto privado
+## 10. Protección de la solución y del contexto privado
 
 - La solución se fija antes de la narrativa y es inmutable (modelos
   `frozen`, triggers SQLite).
 - **Generación:** el LLM solo recibe datos públicos y textos base; el
   `NarrativeValidator` rechaza textos con información privada (N-7), autoría
   (N-6) o la hora del robo (N-11).
-- **Única lectura privada (S2-D-1):** `load_interrogation_dossier` lee de
+- **Dos lecturas privadas** (S2-D-1 y S3-D-2; ver `data-model.md` §5).
+- **Primera lectura privada, dossier (S2-D-1):** `load_interrogation_dossier` lee de
   `case_solution` **solo** `culprit_suspect_id`, de `suspect_private` todas
   sus columnas y de `evidence_private` **solo** la clave de lugar
   (`json_extract(fact_json, '$.location_key')`) para traducirla al nombre
   público. Nunca lee `seed`, `method_*`, `motive_*` ni `timeline_json`. Si
   los datos no se resuelven, `InconsistentCaseData` → 500 `INTERNAL_ERROR`.
-  El dossier vive solo en el dominio; ningún DTO se construye desde él.
+  El dossier vive solo en el dominio; ningún DTO se construye desde él. S3
+  no lo amplía: no contiene método, motivo ni cronología.
+- **Segunda lectura privada, base de evaluación (S3-D-2):**
+  `load_evaluation_basis` lee de `case_solution` el culpable, `motive_id`,
+  `method_text`, `motive_text` y `timeline_json`, y de `evidence_private`
+  `stance`, `subject_suspect_id` y las rutas `$.location_key` y
+  `$.subject_key`. Nunca lee `seed`, `method_id` ni `suspect_private`. Solo
+  la llama `AccusationService` (prueba AST) en dos momentos: en `submit`,
+  dentro del gate y tras comprobar que la partida sigue abierta, para
+  validar y evaluar (nada de ella sale antes del commit); y en
+  `get_result`, solo después de comprobar que existe la acusación. La
+  solución, por tanto, solo llega a una respuesta HTTP o al Evaluador con
+  la partida ya cerrada.
+- **Partida abierta:** ninguna respuesta ni error contiene la solución;
+  `GET /api/motives` devuelve el catálogo completo, igual para todas las
+  partidas (Q-1), de modo que no delata el motivo real.
+- **Evaluador:** recibe la solución solo en el flujo de cierre (P-5), con
+  la entrada mínima de §7; el razonamiento del jugador es dato y viaja solo
+  en `accusation.reasoning`, dentro del bloque delimitado y escapado. El
+  resultado se calcula y se guarda antes de llamar a la IA, y F-6 rechaza
+  textos que lo contradigan (S3-R-9).
 - **Aislamiento por sospechoso:** cada request lleva solo el contexto
   autorizado de ese sospechoso y las preguntas de **su** conversación en
   **esa** partida. La identidad del culpable solo se usa para omitir su
@@ -486,23 +736,26 @@ La misma sesión atiende las dos herramientas; S2 no cambia el ciclo de vida.
   pueda cerrar el bloque.
 - **Respuestas validadas antes de mostrarse** (S-1..S-10). Una respuesta
   rechazada no se guarda ni se muestra.
-- La API no tiene ningún campo privado (ver `api.md` §4).
-- Logs: solo `game_id`, intentos, códigos (N-n, S-n), motivos, frases fijas de
-  feedback, duraciones y estados de sesión; nunca hechos, textos, mensajes,
-  respuestas, contexto, prompts, `suspect_id`, semillas ni `str(exc)` (D10,
-  S2-R-28). El modo registro (`GATEWAY_RECORD_DIR`) es exclusivo de
-  evaluaciones autorizadas.
+- La API no tiene ningún campo privado mientras la partida está abierta;
+  tras el cierre, solo las rutas `…/accusation` revelan la solución en
+  forma legible (ver `api.md` §4).
+- Logs: solo `game_id`, intentos, códigos (N-n, S-n, F-n), motivos, frases
+  fijas de feedback, tipos de excepción, duraciones y estados de sesión;
+  nunca hechos, textos, mensajes, respuestas, razonamientos,
+  retroalimentación, contexto, prompts, `suspect_id`, semillas ni
+  `str(exc)` (D10, S2-R-28, S3-R-27). El modo registro
+  (`GATEWAY_RECORD_DIR`) es exclusivo de evaluaciones autorizadas.
 - **Defecto pendiente S2-DEF-1** (plan de S2 §12): la forma de la coartada
   declarada del culpable, que S2 hace observable en el interrogatorio, puede
-  dar información sobre la solución. El motor de S1 no se modifica en S2; se
-  tratará en un slice posterior con su propia spec.
+  dar información sobre la solución. El motor de S1 no se modifica en S2 ni
+  en S3; se tratará en un slice posterior con su propia spec.
 
-## 10. Evolución respecto a la arquitectura original
+## 11. Evolución respecto a la arquitectura original
 
 La arquitectura original (`docs/architecture/architecture-original.md` y
 `.mmd`, 02/12/2026) **no se modifica**.
 
-### 10.1 Cambios en S1 (plan de S1 §14)
+### 11.1 Cambios en S1 (plan de S1 §14)
 
 | Original | Slice 1 | Decisión |
 |---|---|---|
@@ -516,7 +769,7 @@ La arquitectura original (`docs/architecture/architecture-original.md` y
 | — | Prompt `case_narrate.v2` con objetivo del 80 % y `feedback` explícito de reintento (sustituido por v3; el feedback se conserva) | D18 |
 | El LLM redacta todos los textos del caso | `case_narrate` redacta solo víctima, objeto, lugares y sospechosos; E1..E5 son el `base_text` del motor, incorporado en la fusión; prompt `case_narrate.v3` | D19 |
 
-### 10.2 Cambios en S2 (plan de S2 §10 y §11)
+### 11.2 Cambios en S2 (plan de S2 §10 y §11)
 
 | S1 | S2 | Decisión |
 |---|---|---|
@@ -535,14 +788,32 @@ La arquitectura original (`docs/architecture/architecture-original.md` y
 | — | Historial al LLM solo con preguntas; prompt activo `suspect_reply.v3` | S2-D-13 |
 | — | S-6 (c): verbos de desplazamiento o ubicación en primera persona seguidos inmediatamente de otro lugar del caso | S2-D-14 |
 
-Sin cambios: gateway `detective-ai-gateway`, transporte stdio, D7, D16, D17,
-Ollama local, motor, catálogo, `case_narrate.v3`, contrato y mensajes de S1,
-SQLite con tablas públicas y privadas separadas y restricción de acceso en el
-backend. El diagrama final (entregable de cierre) añadirá `CaseFactsEngine`,
-el nombre `case_narrate`, la herramienta `suspect_reply`, el agente
-Sospechoso con su validador y el gate compartido.
+### 11.3 Cambios en S3 (plan de S3 §1 a §6 y §9)
 
-## 11. Arranque local
+| S2 | S3 | Decisión |
+|---|---|---|
+| Gateway con `case_narrate` y `suspect_reply` | + `accusation_feedback` en el mismo gateway, sesión y subproceso; prompt `accusation_feedback.v1` (`system` + `user` delimitado), `num_predict` 500 | S3-D-7 |
+| — | Agente Evaluador (`EvaluatorAgent`) con entrada mínima `build_evaluator_input` y contrato `contracts/accusation.py` | S3-D-1 |
+| 1 lectura privada (dossier) | 2 lecturas privadas: + `load_evaluation_basis`, separada del dossier y solo usada por `AccusationService` | S3-D-2 |
+| `user_version = 2` | `user_version = 3`: 3 tablas inmutables, cierre = existencia de la acusación, triggers `inspections_closed` y `turns_closed` | S3-D-3 |
+| — | `evaluate` puro con `SCORING_VERSION` persistida; `CHECK` de la suma en la base | S3-D-4 |
+| Bucle de reintentos dentro de `ReplyPolicy` | `RetryCore` genérico; `ReplyPolicy` y `FeedbackPolicy` lo reutilizan; el agotamiento de la retroalimentación es fallback, no error | S3-D-5 |
+| `SuspectReplyValidator` S-1..S-10 | + `FeedbackValidator` F-1..F-7, que reutiliza el léxico de S2 | S3-D-6 |
+| — | Solo se persiste la retroalimentación aprobada; la mínima se calcula al leer | S3-D-8 |
+| 7 rutas | + `GET /api/motives`, `POST` y `GET …/accusation`; `closed` en `CaseFileDto`; códigos `INVALID_ACCUSATION`, `GAME_CLOSED` y `GAME_NOT_CLOSED` | S3-D-9 |
+| — | `AccusationForm` y `ResultView` dentro de `CaseFileView`, sin dependencias ni cambios de router | S3-D-10 |
+| Gate durante el turno | Gate durante todo el POST de la acusación, incluida la retroalimentación | S3-D-11 |
+
+Sin cambios: gateway `detective-ai-gateway`, transporte stdio, D7, D16, D17,
+Ollama local, motor, catálogo, `case_narrate.v3`, contrato y mensajes de S1
+(salvo el campo aditivo `closed`), SQLite con tablas públicas y privadas
+separadas y restricción de acceso en el backend. El diagrama final
+(entregable de cierre) añadirá `CaseFactsEngine`, el nombre `case_narrate`,
+las herramientas `suspect_reply` y `accusation_feedback`, los agentes
+Sospechoso y Evaluador con sus validadores, el evaluador determinista y el
+gate compartido.
+
+## 12. Arranque local
 
 Requisitos fijos (D13, D17, D10):
 
@@ -566,20 +837,20 @@ Interfaz en desarrollo: `npm run dev --prefix frontend` (Vite en
 `127.0.0.1`, proxy de `/api` a `127.0.0.1:8000`). Con `frontend/dist`
 compilado, el backend la sirve en `http://127.0.0.1:8000`.
 
-Al arrancar, `SqliteCaseRepository` migra la base a `user_version` 2 (ver
+Al arrancar, `SqliteCaseRepository` migra la base a `user_version` 3 (ver
 `data-model.md` §1); una base de versión superior impide el arranque.
 
 ### Variables de entorno leídas por el código
 
-S2 no añade variables. Backend (`app/config.py`, `Settings.from_env`). Un
+Ni S2 ni S3 añaden variables. Backend (`app/config.py`, `Settings.from_env`). Un
 valor no admitido en `AI_PROVIDER`, `FAKE_AI_MODE` o `NARRATIVE_FALLBACK`
 lanza `ValueError` y el backend no arranca.
 
 | Variable | Valores | Por defecto |
 |---|---|---|
 | `AI_PROVIDER` | `fake`, `mcp` | `fake` |
-| `FAKE_AI_MODE` | `valid`, `unavailable` (solo con `fake`; afecta a la generación y a los turnos) | `valid` |
-| `NARRATIVE_FALLBACK` | `on`, `off` (solo la generación; los turnos no tienen fallback) | `off` |
+| `FAKE_AI_MODE` | `valid`, `unavailable` (solo con `fake`; afecta a la generación, a los turnos y a la retroalimentación de la acusación) | `valid` |
+| `NARRATIVE_FALLBACK` | `on`, `off` (solo la generación; los turnos no tienen fallback y la retroalimentación usa siempre la mínima ante un fallo) | `off` |
 | `DETECTIVE_DB_PATH` | ruta del archivo SQLite (se crea su carpeta) | `backend/var/detective.sqlite3` |
 | `FRONTEND_DIST` | carpeta de la interfaz compilada (se monta solo si contiene `index.html`) | `frontend/dist` |
 | `OLLAMA_BASE_URL` | URL de Ollama; vacía = por defecto; se pasa al gateway | `http://127.0.0.1:11434` |
@@ -594,9 +865,9 @@ del backend solo esas variables, más el entorno básico que añade el SDK MCP
 
 Entorno de Ollama (no lo lee el código): `OLLAMA_NUM_PARALLEL=1`.
 
-## 12. Estado de validación
+## 13. Estado de validación
 
-### 12.1 Slice 1
+### 13.1 Slice 1
 
 **Demostrado:**
 
@@ -629,7 +900,7 @@ el director el 07/12/2026, sin cambiar los umbrales; aborto en 1 GB):
 confirmado** como modelo y D8 sigue sin recalibrar. No se verificó la
 generación real desde la interfaz.
 
-### 12.2 Slice 2
+### 13.2 Slice 2
 
 Este documento no ejecuta pruebas: resume lo registrado por el orquestador en
 `docs/ai-log.md` (LOG-021).
@@ -665,3 +936,34 @@ evaluación oficial** ni aplican los umbrales de S2-NFR-9):
 - la rúbrica humana y la confirmación de fugas por el director;
 - la medición con tokens reales del peor caso de la ventana dinámica
   (S2-D-11), que en los smokes no llegó a recortar.
+
+### 13.3 Slice 3
+
+Este documento no ejecuta pruebas: resume lo registrado por el orquestador en
+`docs/ai-log.md` (LOG-022).
+
+**Registrado con `FakeAiProvider` y Ollama falso:** bloque A (PR #37),
+pytest 3175/3175, `ruff` limpio, Vitest 100/100 y Playwright 16/16; bloques
+B y C (PR #39, tras las correcciones de SonarCloud), pytest 4027/4027,
+`ruff` limpio, Vitest 156/156, `tsc` y `vite build` correctos y Playwright
+25/25. El reviewer aprobó ambos sin hallazgos abiertos.
+
+**Smoke exploratorio de S3-T15** (09/12/2026, `qwen2.5:3b`,
+`accusation_feedback.v1`, 3 acusaciones, run `20261209-121506-smoke`; **no
+es la evaluación oficial**):
+
+- puntuaciones y veredictos sin cambios (3/3);
+- latencia por intento con mediana de 23,9 s y máximo de 25,8 s; de punta a
+  punta, máximo de 28,9 s;
+- RAM disponible mínima de 1,18 GB;
+- hallazgos de fidelidad en §7 («Limitaciones de fidelidad»).
+
+**No ejecutado o pendiente:**
+
+- la rúbrica humana y la aprobación de S3-AC-30;
+- la evaluación oficial de S3-NFR-6, cuyos umbrales están pendientes del
+  director;
+- la medición oficial de latencia y RAM (S3-NFR-4) y la calibración de
+  `num_predict` 500 y del plazo de 60 s (provisionales). El modelo **no**
+  queda declarado viable;
+- la implementación de la ampliación de F-7.

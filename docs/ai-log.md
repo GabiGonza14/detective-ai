@@ -4201,10 +4201,22 @@
   - frontend: Vitest 242/242, `tsc` 0, build correcto y Playwright 32/32
     (25 de S1 a S3 y 7 del Slice 4), tras la última corrección;
   - cada fase Red se vio fallar por funcionalidad ausente antes de Green.
-- Evidencia: Issue #44, rama `feat/slice-4-notes-hints` (sin commit).
-- Estado: B1 y B2 implementados y revisados (reviewer: aprobable);
-  pendientes de la aceptación personal del director con el servidor Fake
-  (http://127.0.0.1:8780) y de su autorización de commit, push y PR. RF12
+- Evidencia: Issue #44, rama `feat/slice-4-notes-hints`, PR #45 (commits
+  `2c6de3f` y `33daa2a`).
+- Aceptación y SonarCloud: el director aceptó el resultado con el servidor
+  Fake y autorizó commit, push y PR. SonarCloud falló el Quality Gate en
+  `2c6de3f` por **Security Rating C en código nuevo**: dos pruebas de notas
+  contenían caracteres bidireccionales literales (comprueban que se
+  rechazan). Se sustituyeron por escapes `\N{...}` con el mismo valor y se
+  corrigieron sin cambio de comportamiento: el literal `BEGIN IMMEDIATE`
+  repetido (constante), nombres de parámetros `catch`, aserciones
+  compuestas, llamadas dentro de `pytest.raises` y tres avisos de
+  `e2e/helpers.ts`. Regresión: backend 4511/4511, ruff limpio, Vitest
+  242/242, `tsc` 0, build y Playwright 32/32. Resultado en `33daa2a`:
+  **Quality Gate superado**, con 2 avisos menores en una prueba de S3.
+- Estado: B1 y B2 implementados, revisados (reviewer: aprobable) y
+  aceptados por el director; PR #45 abierto, pendiente del merge del
+  director. RF12
   sigue **incompleto** (Medio y Difícil «Próximamente»; B3 condicionado y
   no iniciado; B4 pospuesto) y el agente Pistas es determinista, sin IA.
   Antes de B3 siguen pendientes de aprobación las ediciones de pruebas de

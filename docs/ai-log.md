@@ -4019,3 +4019,91 @@
   los umbrales de S3-NFR-6, la latencia definitiva (S3-NFR-4), D-10, la
   evaluación oficial de S2, su rúbrica, los defectos menores de S2 y
   S2-DEF-1.
+
+### LOG-023 - Especificación y diseño del Slice 4 (notas, continuar, historial, niveles y pistas)
+
+- Fecha: 10/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 4 (Specify, Clarify, Plan y
+  Tasks).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador, architect y reviewer) y Sonnet
+  (product-owner).
+- Modo: SDD con puerta de calidad, decisiones del director y revisión
+  documental independiente.
+- Agente / Rol:
+  - orquestador: verificación del merge del PR #41 (`d53752e`; Issue #40
+    cerrado como completado), sincronización de `main` por fast-forward,
+    Gate A, coordinación, corrección del código de error de los niveles no
+    implementados y del estado del plan;
+  - product-owner: `docs/specs/slice-4/spec.md`;
+  - architect: `docs/specs/slice-4/plan.md` y `tasks.md`;
+  - reviewer: revisión documental de los tres archivos y verificación
+    focalizada de las correcciones.
+- Tarea: especificar y diseñar RF07 (cuaderno de notas), RF10 (guardar y
+  continuar), RF11 (historial), RF12 (niveles medio y difícil) y RF14
+  (pistas), reutilizando la infraestructura existente y sin sobreingeniería.
+- Resultado:
+  - Gate A: Issue #42 (etiqueta `documentation`) y rama
+    `docs/slice-4-spec`;
+  - spec: 32 requisitos (S4-R-1 a S4-R-32), 11 reglas de negocio, 7 NFR y
+    41 criterios de aceptación con estado por bloque; tabla de parámetros
+    por nivel; requisitos pospuestos (§12.1) y pendientes de S1 a S3 (§13);
+  - hallazgo que acota el slice: cada cambio ya se persiste y la partida se
+    reabre por URL; RF10 añade encontrar y retomar partidas desde la lista
+    (RF11) y restaurar notas y pistas;
+  - plan: 12 decisiones (S4-D-1 a S4-D-12): migración `schema_v4` con
+    notas y pistas y triggers de partida cerrada; `GET /api/games` sin
+    gate; `levels.py` con `IMPLEMENTED_LEVELS`; pistas deterministas por
+    código a partir del progreso público, sin IA ni gate;
+  - tareas: 20 (S4-T0 a S4-T19). B1+B2 (S4-T0 a S4-T8) en un único
+    Issue, rama y PR; B3 en otro PR, condicionado; B4 conservado como
+    diseño de referencia, pospuesto. La matriz cubre los 37 AC no
+    pospuestos.
+- Problemas detectados:
+  - el encargo citaba pistas 3/2/1, pero `scope.md` dice «Sin pistas» en
+    Difícil: el director aprobó 3/1/0;
+  - el product-owner propuso rechazar los niveles no implementados con
+    `INVALID_LEVEL`, lo que cambiaba un contrato de S1: el orquestador lo
+    corrigió para reutilizar `LEVEL_NOT_AVAILABLE` sin editar pruebas de
+    S1;
+  - reviewer, primera ronda (aprobado con cambios menores, 9 hallazgos):
+    - `LevelDto.description` cambiaba un contrato de S1: las descripciones
+      pasan a una constante del frontend;
+    - añadir `level` al expediente obliga a editar `GAME_KEYS`: se
+      declara como edición derivada del cambio aprobado, junto con
+      `user_version` 4;
+    - B3 exige editar pruebas de S1 (`facts-engine-3`, Medio sin
+      `ValueError`, `MAX_OTHERS`/`MAX_SUSPECTS`): requieren aprobación
+      antes de iniciar B3;
+    - la regla del paradero real es D-2 de S2, no S2-D-1, y cambia
+      también S2-R-5 en Medio: a confirmar antes de B3;
+    - estado del plan, AC-15 en B1, cobertura de AC-24b, restos del
+      borrador y un texto de pista que orientaba hacia el método
+      (reformulado);
+  - segunda ronda: 8 de 9 resueltos; el encabezado del plan seguía en
+    borrador y lo corrigió el orquestador.
+- Intervención humana:
+  - el director integró el PR #41 y autorizó la sincronización de `main` y
+    el Gate A del Slice 4;
+  - aprobó Q-1 a Q-8 y las decisiones técnicas con alcance reducido: B1 y
+    B2 obligatorios, B3 condicionado al tiempo, B4 pospuesto; pistas
+    deterministas 3/1/0 sin penalización; evitar S2-DEF-1 en los niveles
+    nuevos; no declarar RF12 completo ni el agente Pistas con IA;
+  - autorizó commit, push y PR tras la revisión documental.
+- Validación:
+  - revisión documental independiente en dos rondas: fidelidad a la
+    decisión, trazabilidad (41 AC con estado; 37 cubiertos por tareas),
+    coherencia entre los tres documentos, seguridad (CLAUDE.md §10) y
+    ausencia de cambios no aprobados a contratos de S1 a S3;
+  - puerta de calidad SDD de la spec: ambigüedades críticas = 0;
+  - sin código, sin inferencias, sin Ollama y sin dependencias nuevas.
+- Evidencia: Issue #42, rama `docs/slice-4-spec`, `docs/specs/slice-4/`.
+- Estado: etapa documental completa; commit, push y PR autorizados por el
+  director (10/12/2026). RF12 **no** queda completo (como mucho, Medio con
+  B3) y el agente Pistas es un componente determinista; la redacción por
+  IA no se implementa. Pendientes antes de implementar: la revisión de los
+  textos fijos de las pistas por el director (antes de S4-T4); antes de
+  B3, aprobar las ediciones de pruebas de S1 y los cambios de D-2 y S2-R-5.
+  Siguen pendientes los de slices anteriores (spec §13): NFR-6 de S1; D-10,
+  la evaluación oficial, su rúbrica, los defectos menores y S2-DEF-1 de
+  S2; S3-AC-30, S3-NFR-6 y S3-NFR-4 de S3.

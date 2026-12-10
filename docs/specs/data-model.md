@@ -1,12 +1,14 @@
-# Modelo de datos — Detective AI (Slices 1, 2 y 3)
+# Modelo de datos — Detective AI (Slices 1, 2, 3 y 4)
 
 - **Estado:** documentación viva. S1: T17 (Issue #24), 07/12/2026. S2:
-  S2-T16 (Issue #26), 08/12/2026. S3: S3-T16, 09/12/2026. Coincide tabla a
-  tabla y columna a columna con `backend/app/infra/schema.sql`
-  (`PRAGMA user_version = 1`), `backend/app/infra/schema_v2.sql`
-  (`PRAGMA user_version = 2`) y `backend/app/infra/schema_v3.sql`
-  (`PRAGMA user_version = 3`). No cambia el esquema.
+  S2-T16 (Issue #26), 08/12/2026. S3: S3-T16, 09/12/2026. S4: S4-T19
+  (Issue #44, B1+B2), 10/12/2026. Coincide tabla a tabla y columna a
+  columna con `backend/app/infra/schema.sql` (`PRAGMA user_version = 1`),
+  `schema_v2.sql` (`= 2`), `schema_v3.sql` (`= 3`) y `schema_v4.sql`
+  (`= 4`). No cambia el esquema.
 - **Fuentes:** `schema.sql`, `schema_v2.sql`, `schema_v3.sql`,
+  `schema_v4.sql`, `backend/app/domain/{notes,hints,levels}.py`, plan de S4
+  §3.1 y §3.3,
   `backend/app/infra/schema_sql.py`, `backend/app/infra/sqlite_repository.py`,
   `backend/app/domain/models.py`, `backend/app/domain/interrogation.py`,
   `backend/app/domain/accusation.py`, `backend/app/domain/scoring.py`, plan
@@ -17,21 +19,23 @@
 - Motor: SQLite, un archivo local (`DETECTIVE_DB_PATH`; por defecto
   `backend/var/detective.sqlite3`).
 - **Scripts de migración:** `schema.sql` (v1, S1, sin modificar desde
-  entonces), `schema_v2.sql` (v2, S2, aditivo) y `schema_v3.sql` (v3, S3,
-  aditivo). Son la referencia versionada; el código ejecuta sus copias
-  exactas `SCHEMA_V1_SQL`, `SCHEMA_V2_SQL` y `SCHEMA_V3_SQL` de
-  `schema_sql.py` (no lee archivos en tiempo de ejecución), y
-  `tests/architecture/test_schema_sql.py` garantiza que son idénticas.
+  entonces), `schema_v2.sql` (v2, S2, aditivo), `schema_v3.sql` (v3, S3,
+  aditivo) y `schema_v4.sql` (v4, S4, aditivo). Son la referencia
+  versionada; el código ejecuta sus copias exactas `SCHEMA_V1_SQL` a
+  `SCHEMA_V4_SQL` de `schema_sql.py` (no lee archivos en tiempo de
+  ejecución), y `tests/architecture/test_schema_sql.py` garantiza que son
+  idénticas.
 - **Migración** al construir `SqliteCaseRepository` (`_migrate`), según
-  `PRAGMA user_version` (versión actual: 3):
+  `PRAGMA user_version` (versión actual: 4):
 
   | Versión encontrada | Acción |
   |---|---|
-  | 0 (base nueva) | `schema.sql`, `schema_v2.sql` y `schema_v3.sql` |
-  | 1 (base de S1) | `schema_v2.sql` y `schema_v3.sql`; las partidas existentes se conservan, abiertas |
-  | 2 (base de S2) | `schema_v3.sql`; las partidas y conversaciones existentes se conservan, abiertas |
-  | 3 | Nada |
-  | Mayor que 3 | `UnsupportedSchemaVersion`: el backend no arranca |
+  | 0 (base nueva) | `schema.sql`, `schema_v2.sql`, `schema_v3.sql` y `schema_v4.sql` |
+  | 1 (base de S1) | `schema_v2.sql` a `schema_v4.sql`; las partidas existentes se conservan, abiertas |
+  | 2 (base de S2) | `schema_v3.sql` y `schema_v4.sql`; las partidas y conversaciones se conservan, abiertas |
+  | 3 (base de S3) | `schema_v4.sql`; partidas, conversaciones y acusaciones se conservan; las partidas antiguas tienen `level = 'easy'` y quedan sin notas ni pistas |
+  | 4 | Nada |
+  | Mayor que 4 | `UnsupportedSchemaVersion`: el backend no arranca |
 
   Cada script contiene su propio `BEGIN … COMMIT` y fija `user_version`
   dentro de la transacción; si falla a mitad, se hace `ROLLBACK` y no queda
@@ -58,19 +62,30 @@
   explícito), solo con texto aprobado por el validador.
 - **Inspección de una partida cerrada:** si el trigger `inspections_closed`
   aborta el `INSERT OR IGNORE`, `inspect_location` lanza `GameClosed`.
+- **Escritura de notas (S4):** `add_note`, `update_note` y `delete_note`
+  ejecutan una sentencia en `BEGIN IMMEDIATE`, siempre filtrando por
+  `game_id` **y** `id`. El aborto `game is closed` se traduce a
+  `GameClosed` y `note limit reached` a `NoteLimitReached`; `update_note`
+  devuelve `None` y `delete_note` `False` si la nota no es de esa partida.
+- **Escritura de pistas (S4):** `append_hint` inserta una fila en
+  `BEGIN IMMEDIATE`. Una PK o `UNIQUE` ocupados lanzan `HintSlotTaken`
+  (`ports.py`); `game is closed`, `GameClosed`; cualquier otra violación se
+  propaga como `sqlite3.IntegrityError`.
 - **Sin `ON DELETE CASCADE`** en ninguna clave foránea.
 - **Hechos canónicos de solo escritura:** las tablas de hechos tienen
   triggers que abortan `UPDATE` y `DELETE` (§4). `interrogation_turns` y las
   3 tablas de la acusación son append-only con sus propios triggers.
   `location_inspections` es progreso mutable; desde S3 solo tiene el trigger
-  de cierre.
+  de cierre. En S4, `game_notes` es mutable mientras la partida está
+  abierta (identidad inmutable) y `game_hints` es append-only.
 - **Cierre de la partida (S3-D-3):** una partida está cerrada si y solo si
   existe su fila en `accusations`. No hay columna de estado en ninguna
   tabla.
 - **Lecturas privadas:** el repositorio tiene **dos** lecturas privadas:
   `load_interrogation_dossier(game_id)` (S2-D-1; §5.1) y
   `load_evaluation_basis(game_id)` (S3-D-2; §5.2). Ningún otro método lee
-  `case_solution`, `suspect_private` ni `evidence_private`.
+  `case_solution`, `suspect_private` ni `evidence_private`; tampoco las
+  lecturas nuevas de S4 (`list_games`, `list_notes`, `list_hints`; §5.3).
 
 ### Clases de dato
 
@@ -84,6 +99,8 @@
 | **Revelada al cierre** | Privada mientras la partida está abierta; tras el cierre se sirve solo en forma legible (nombres y textos, nunca identificadores ni claves) en las rutas `…/accusation` |
 | **Resultado** | Acusación, evaluación y retroalimentación aprobada; se sirven solo en las rutas `…/accusation` de una partida cerrada |
 | **Progreso** | Estado mutable de la partida |
+| **Notas del jugador** (S4) | Texto del jugador; se sirve solo en las rutas `…/notes` de su partida; nunca se envía a la IA ni a los logs |
+| **Pista** (S4) | Pista entregada; se sirve solo en las rutas `…/hints` de su partida (y su número en la lista) |
 
 ## 2. Diagrama entidad-relación
 
@@ -106,6 +123,8 @@ erDiagram
     accusations ||--|{ accusation_evidence : "game_id"
     evidence_public ||--o{ accusation_evidence : "(game_id, evidence_id)"
     accusations ||--o| accusation_feedback : "game_id"
+    games ||--o{ game_notes : "game_id"
+    games ||--o{ game_hints : "game_id"
 ```
 
 ## 3. Tablas
@@ -115,13 +134,17 @@ erDiagram
 | Columna | Tipo y restricciones | Clase | Contenido |
 |---|---|---|---|
 | `id` | `TEXT PRIMARY KEY` | Pública | UUID v4 de la partida (`game_id`) |
-| `level` | `TEXT NOT NULL` | Interna | Nivel (`easy`) |
+| `level` | `TEXT NOT NULL` (sin `CHECK`) | Pública (desde S4) | Nivel; hoy siempre `easy` (único creable). `CaseFileDto.level` y `GameSummaryDto.level` |
 | `origin` | `TEXT NOT NULL CHECK (origin IN ('llm', 'template'))` | Pública | Origen de la narrativa (`CaseFileDto.origin`) |
-| `created_at` | `TEXT NOT NULL` | Interna | Fecha ISO 8601 en UTC |
+| `created_at` | `TEXT NOT NULL` | Pública (desde S4) | Fecha ISO 8601 en UTC; `GameSummaryDto.created_at` y orden de la lista |
 | `engine_version` | `TEXT NOT NULL` | Interna | Versión del motor (hoy `facts-engine-2`) |
 | `catalog_version` | `TEXT NOT NULL` | Interna | Versión del catálogo (hoy `easy-v2`) |
 | `model_id` | `TEXT` (admite `NULL`) | Interna | `fake` con `AI_PROVIDER=fake`; si no, `OLLAMA_MODEL` (también cuando se usó el fallback por plantillas) |
 | `attempts` | `INTEGER NOT NULL` | Interna | Número de llamadas al escritor narrativo (LLM) en la generación (AC-36) |
+
+**Reclasificación (S4-D-4, S4-AC-37):** `level` y `created_at` pasan de
+«Interna» a «Pública». No son datos de la solución. El nivel es inmutable
+(`games_protect_update`, S4-BR-2).
 
 ### 3.2 `case_public` — datos públicos del caso
 
@@ -328,6 +351,39 @@ lecturas siguen `position`.
 - Los intentos, los textos rechazados, los códigos F-n y el feedback de
   reintento no se persisten.
 
+### 3.14 `game_notes` — notas del jugador (**mutable**, S4)
+
+Creada por `schema_v4.sql`.
+
+| Columna | Tipo y restricciones | Clase | Contenido |
+|---|---|---|---|
+| `id` | `TEXT PRIMARY KEY` | Notas del jugador | UUID v4 de la nota (`NoteDto.id`) |
+| `game_id` | `TEXT NOT NULL REFERENCES games (id)` | Notas del jugador | Partida |
+| `text` | `TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 500)` | Notas del jugador | Texto ya validado por `validate_note` (NFC y recortado) |
+| `created_at` | `TEXT NOT NULL` | Notas del jugador | Fecha ISO 8601 en UTC de la creación |
+| `updated_at` | `TEXT NOT NULL` | Notas del jugador | Fecha de la última edición (igual a `created_at` al crear) |
+
+Restricción: `UNIQUE (game_id, id)`. Orden de lectura: `rowid` (orden de
+creación). Como máximo 50 por partida (trigger `notes_limit`).
+
+### 3.15 `game_hints` — pistas usadas (**append-only**, S4)
+
+Creada por `schema_v4.sql`.
+
+| Columna | Tipo y restricciones | Clase | Contenido |
+|---|---|---|---|
+| `game_id` | `TEXT NOT NULL REFERENCES games (id)` | Pista | Partida |
+| `hint_index` | `INTEGER NOT NULL CHECK (hint_index BETWEEN 0 AND 2)` | Pista | Orden de entrega (`HintDto.index`); tope absoluto de 3 por partida |
+| `hint_key` | `TEXT NOT NULL` | Interna | Clave de no repetición: `inspect:<location_id>`, `interrogate:<suspect_id>` o `reason:1..3` |
+| `text` | `TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 300)` | Pista | Texto fijo entregado |
+| `created_at` | `TEXT NOT NULL` | Interna | Fecha ISO 8601 en UTC |
+
+Restricciones: `PRIMARY KEY (game_id, hint_index)` y `UNIQUE (game_id,
+hint_key)`. Orden de lectura: `hint_index`. El límite por nivel (3/1/0) lo
+aplica `HintService` con `LEVEL_RULES`; la base solo fija el tope de 3. Las
+solicitudes rechazadas (límite, «sin pista útil», partida cerrada) no dejan
+fila.
+
 ### Nota sobre los JSON privados
 
 `timeline_json`, `declared_alibi_json`, `whereabouts_json`,
@@ -360,6 +416,11 @@ dominio y contienen las **claves canónicas internas** del motor
 | `accusation_feedback_no_update` / `accusation_feedback_no_delete` (S3) | `accusation_feedback` | `BEFORE UPDATE` / `BEFORE DELETE` | `accusation is immutable` |
 | `inspections_closed` (S3) | `location_inspections` | `BEFORE INSERT … WHEN EXISTS (SELECT 1 FROM accusations WHERE game_id = NEW.game_id)` | `game is closed` |
 | `turns_closed` (S3) | `interrogation_turns` | `BEFORE INSERT … WHEN EXISTS (SELECT 1 FROM accusations WHERE game_id = NEW.game_id)` | `game is closed` |
+| `notes_limit` (S4, `schema_v4.sql`) | `game_notes` | `BEFORE INSERT … WHEN (SELECT COUNT(*) FROM game_notes WHERE game_id = NEW.game_id) >= 50 AND NOT EXISTS (… accusations …)` | `note limit reached` |
+| `notes_protect` (S4) | `game_notes` | `BEFORE UPDATE OF id, game_id, created_at` | `note identity is immutable` |
+| `notes_closed_insert` / `notes_closed_update` / `notes_closed_delete` (S4) | `game_notes` | `BEFORE INSERT` / `UPDATE` / `DELETE … WHEN EXISTS (SELECT 1 FROM accusations WHERE game_id = NEW.game_id` u `OLD.game_id)` | `game is closed` |
+| `hints_no_update` / `hints_no_delete` (S4) | `game_hints` | `BEFORE UPDATE` / `BEFORE DELETE` | `hint is immutable` |
+| `hints_closed` (S4) | `game_hints` | `BEFORE INSERT … WHEN EXISTS (SELECT 1 FROM accusations WHERE game_id = NEW.game_id)` | `game is closed` |
 
 Observaciones:
 
@@ -380,6 +441,11 @@ Observaciones:
   un trigger.
 - `location_inspections` solo tiene el trigger de cierre: mientras la
   partida está abierta, es progreso.
+- **S4:** una partida cerrada conserva sus notas y pistas tal como
+  estaban (S4-BR-9). `notes_limit` excluye las partidas cerradas para que
+  gane `notes_closed_insert`, porque SQLite no garantiza el orden de los
+  triggers: una alta en una partida cerrada con 50 notas da siempre
+  `GameClosed`. `notes_protect` permite editar solo `text` y `updated_at`.
 
 ## 5. Relación con el modelo de dominio
 
@@ -398,6 +464,10 @@ Observaciones:
 | `SavedAccusation` (`scoring.py`) | Lectura de `get_accusation`: reconstruye `culprit_points` (40 o 0), `motive_points` (30 o 0) y el veredicto desde `culprit_correct`, y `pertinent_ids` / `not_pertinent_ids` desde `accusation_evidence.pertinent` |
 | Texto de la retroalimentación aprobada | `accusation_feedback.text` (con `FEEDBACK_PROMPT_VERSION`) |
 | `EvaluationBasis` (`accusation.py`) | Lectura privada de §5.2; nunca se persiste ni se serializa hacia la interfaz |
+| `Level` (`models.py`: `easy`, `medium`, `hard`) | `games.level` (hoy solo `easy`; `IMPLEMENTED_LEVELS` de `levels.py`) |
+| Nota (`dict` `id`, `text`, `created_at`, `updated_at`; texto de `validate_note`) | `game_notes` |
+| `Hint` (`hints.py`: `key`, `kind`, `target_id`, `text`) | `game_hints` (`hint_key`, `text`; `hint_index` = pistas ya usadas). `kind` y `target_id` no se persisten |
+| `LevelRules` / `LEVEL_RULES` (`levels.py`) | No se persiste: constantes de código |
 
 Los modelos de dominio son inmutables en profundidad (`frozen=True`, solo
 tuplas). Los textos narrativos y los hechos son tipos separados
@@ -450,3 +520,17 @@ AST):
 
 Con la partida abierta, ninguna lectura pública ni el dossier contienen
 método, motivo ni cronología.
+
+### 5.3 Lecturas públicas de S4
+
+| Lectura | Tablas y columnas | Resultado |
+|---|---|---|
+| `get_public_case` (ampliada) | Añade `games.level` | Campo `level` del expediente |
+| `list_games()` | `games` (`id`, `level`, `created_at`) + `case_public.title` + `LEFT JOIN accusations` (`culprit_correct`, `score`) + `COUNT(*)` de `game_hints` | Una fila por partida, orden `created_at DESC, rowid DESC`; `closed` = existe la acusación; `verdict` («Caso resuelto» o «Caso no resuelto») y `score` solo si está cerrada, `null` si no; `hints_used` |
+| `list_notes(game_id)` | `game_notes` (`id`, `text`, `created_at`, `updated_at`) por `rowid` | Lista vacía si la partida no existe (el servicio comprueba antes la partida) |
+| `list_hints(game_id)` | `game_hints` (`hint_index`, `hint_key`, `text`, `created_at`) por `hint_index` | `hint_key` y `created_at` solo los usa el dominio; la API expone `index` y `text` |
+
+Ninguna lee `case_solution`, `suspect_private` ni `evidence_private`
+(pruebas de integración de `test_notes_repository.py` y
+`test_hints_repository.py`). `HintService` calcula el progreso con
+`get_public_case` y `list_turns` (solo el número de turnos).

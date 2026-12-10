@@ -4,7 +4,10 @@ import type { AccusationResult, CaseFile, Evidence } from "../api";
 import AccusationForm from "./AccusationForm";
 import EvidenceList from "./EvidenceList";
 import InterrogationPanel from "./InterrogationPanel";
+import HintPanel from "./HintPanel";
+import { LEVEL_LABELS } from "./LevelSelector";
 import LocationsPanel from "./LocationsPanel";
+import NotesPanel from "./NotesPanel";
 import ResultView from "./ResultView";
 
 interface Props {
@@ -29,6 +32,7 @@ export default function CaseFileView({
   onNew,
 }: Readonly<Props>) {
   const [accusing, setAccusing] = useState(false);
+  const [hintsUsed, setHintsUsed] = useState<number | undefined>(undefined);
   const closed = caseFile.closed;
   return (
     <article className="panel case-file">
@@ -37,12 +41,17 @@ export default function CaseFileView({
         <p className="meta">
           <span>Hora del hallazgo:</span> <time>{caseFile.discovery_time}</time>
         </p>
+        {caseFile.level !== undefined && (
+          <p className="meta">{`Nivel: ${LEVEL_LABELS[caseFile.level] ?? caseFile.level}`}</p>
+        )}
         {caseFile.origin === "template" && (
           <p className="badge">Caso por plantillas</p>
         )}
       </header>
 
-      {closed && result !== null && <ResultView result={result} />}
+      {closed && result !== null && (
+        <ResultView result={result} hintsUsed={hintsUsed} />
+      )}
 
       <section>
         <h3>Víctima</h3>
@@ -80,6 +89,14 @@ export default function CaseFileView({
         gameId={caseFile.game_id}
         suspects={caseFile.suspects}
         closed={closed}
+      />
+
+      <NotesPanel gameId={caseFile.game_id} closed={closed} />
+
+      <HintPanel
+        gameId={caseFile.game_id}
+        closed={closed}
+        onChange={setHintsUsed}
       />
 
       <section>

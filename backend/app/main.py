@@ -26,7 +26,9 @@ from app.domain.accusation_service import AccusationService
 from app.domain.catalogs import easy_v1
 from app.domain.facts_engine import CaseFactsEngine
 from app.domain.game_service import GameService, GenerationGate
+from app.domain.hint_service import HintService
 from app.domain.interrogation_service import InterrogationService
+from app.domain.note_service import NoteService
 from app.domain.ports import AiProvider
 from app.infra.sqlite_repository import SqliteCaseRepository
 from app.infra.system_clock import SystemClock
@@ -80,6 +82,8 @@ def _compose(application: FastAPI, settings: Settings, provider: AiProvider | No
         feedback_writer=EvaluatorAgent(provider=provider),
         clock=clock,
     )
+    application.state.notes = NoteService(repository=repository)
+    application.state.hints = HintService(repository=repository)
 
 
 def _mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -103,6 +107,8 @@ def create_app(
     service: GameService | None = None,
     interrogation: InterrogationService | None = None,
     accusation: AccusationService | None = None,
+    notes: NoteService | None = None,
+    hints: HintService | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
 
@@ -130,6 +136,10 @@ def create_app(
         app.state.interrogation = interrogation
     if accusation is not None:
         app.state.accusation = accusation
+    if notes is not None:
+        app.state.notes = notes
+    if hints is not None:
+        app.state.hints = hints
     register_error_handlers(app)
     app.include_router(router)
     _mount_frontend(app, settings)

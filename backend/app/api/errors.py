@@ -11,8 +11,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.domain.accusation import GameClosed, GameNotClosed, InvalidAccusation
-from app.domain.game_service import GameNotFound, GenerationInProgress, LocationNotFound
+from app.domain.game_service import (
+    GameNotFound,
+    GenerationInProgress,
+    LevelNotAvailable,
+    LocationNotFound,
+)
 from app.domain.generation_policy import FailureKind, GenerationFailed, GenerationTimeout
+from app.domain.hint_service import HintLimitReached, NoUsefulHint
 from app.domain.interrogation import InvalidMessage
 from app.domain.interrogation_service import (
     InferenceInProgress,
@@ -22,6 +28,7 @@ from app.domain.interrogation_service import (
     SuspectUnavailable,
     TurnLimitReached,
 )
+from app.domain.notes import InvalidNote, NoteLimitReached, NoteNotFound
 from app.domain.ports import AiUnavailable
 
 HTTP_NOT_FOUND = 404
@@ -69,6 +76,20 @@ _GAME_CLOSED = (
     "La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.",
 )
 _GAME_NOT_CLOSED = ("GAME_NOT_CLOSED", "Todavía no has presentado tu acusación.")
+_INVALID_NOTE = (
+    "INVALID_NOTE",
+    "Escribe una nota de 1 a 500 caracteres, sin caracteres especiales de control.",
+)
+_NOTE_LIMIT = (
+    "NOTE_LIMIT_REACHED",
+    "Has alcanzado el máximo de 50 notas en esta investigación.",
+)
+_NO_NOTE = ("NOTE_NOT_FOUND", "No se encontró la nota.")
+_HINT_LIMIT = ("HINT_LIMIT_REACHED", "No quedan pistas en esta investigación.")
+_NO_USEFUL_HINT = (
+    "NO_USEFUL_HINT",
+    "Ahora no hay ninguna pista nueva. Repasa tus notas y las evidencias.",
+)
 INTERNAL_ERROR = ("INTERNAL_ERROR", "Se produjo un error interno. Inténtalo de nuevo.")
 
 _LOGGER = logging.getLogger(__name__)
@@ -167,6 +188,30 @@ def _game_not_closed(_request: Request, _exc: Exception) -> JSONResponse:
     return error_response(HTTP_CONFLICT, _GAME_NOT_CLOSED)
 
 
+def _level_not_available(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNPROCESSABLE, LEVEL_NOT_AVAILABLE)
+
+
+def _invalid_note(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_UNPROCESSABLE, _INVALID_NOTE)
+
+
+def _note_limit(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _NOTE_LIMIT)
+
+
+def _no_note(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_NOT_FOUND, _NO_NOTE)
+
+
+def _hint_limit(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _HINT_LIMIT)
+
+
+def _no_useful_hint(_request: Request, _exc: Exception) -> JSONResponse:
+    return error_response(HTTP_CONFLICT, _NO_USEFUL_HINT)
+
+
 def _http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     unknown = exc.status_code in (HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED)
@@ -209,4 +254,10 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(InvalidAccusation, _invalid_accusation)
     app.add_exception_handler(GameClosed, _game_closed)
     app.add_exception_handler(GameNotClosed, _game_not_closed)
+    app.add_exception_handler(LevelNotAvailable, _level_not_available)
+    app.add_exception_handler(InvalidNote, _invalid_note)
+    app.add_exception_handler(NoteLimitReached, _note_limit)
+    app.add_exception_handler(NoteNotFound, _no_note)
+    app.add_exception_handler(HintLimitReached, _hint_limit)
+    app.add_exception_handler(NoUsefulHint, _no_useful_hint)
     app.add_exception_handler(StarletteHTTPException, _http_error)

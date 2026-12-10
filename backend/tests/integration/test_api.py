@@ -72,6 +72,7 @@ GAME_KEYS = {
     "suspects",
     "locations",
     "closed",
+    "level",
 }
 EVIDENCE_KEYS = {"id", "location_id", "description"}
 

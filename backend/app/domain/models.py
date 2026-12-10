@@ -25,6 +25,8 @@ class Frozen(BaseModel):
 
 class Level(StrEnum):
     EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
 
 
 class EventKind(StrEnum):

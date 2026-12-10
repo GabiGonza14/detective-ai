@@ -2,19 +2,21 @@ import type { AccusationResult } from "../api";
 
 interface Props {
   result: AccusationResult;
+  hintsUsed?: number;
 }
 
 function verdictLabel(correct: boolean): string {
   return correct ? "correcto" : "incorrecto";
 }
 
-export default function ResultView({ result }: Readonly<Props>) {
+export default function ResultView({ result, hintsUsed }: Readonly<Props>) {
   const { culprit, motive, evidence, accusation, feedback, solution } = result;
   return (
     <section aria-label="Resultado de la acusación" className="result">
       <h3>Resultado de la acusación</h3>
       <h4>{result.verdict}</h4>
       <p>{`Puntuación: ${String(result.score)}/100`}</p>
+      {hintsUsed !== undefined && <p>{`Pistas usadas: ${String(hintsUsed)}`}</p>}
 
       <section aria-labelledby="result-accusation-title">
         <h4 id="result-accusation-title">Tu acusación</h4>

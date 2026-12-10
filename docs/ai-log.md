@@ -4107,3 +4107,120 @@
   Siguen pendientes los de slices anteriores (spec §13): NFR-6 de S1; D-10,
   la evaluación oficial, su rúbrica, los defectos menores y S2-DEF-1 de
   S2; S3-AC-30, S3-NFR-6 y S3-NFR-4 de S3.
+
+### LOG-024 - Slice 4, bloques B1 y B2 (notas, historial, reanudación y pistas deterministas)
+
+- Fecha: 10/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 4 (Implement y Verify).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador, architect y reviewer) y Sonnet
+  (qa-engineer y developer).
+- Modo: SDD + TDD con proveedor Fake; sin Ollama, sin inferencias y sin
+  dependencias nuevas.
+- Agente / Rol:
+  - orquestador: verificación del merge del PR #43 (`914b765`; Issue #42
+    cerrado como completado), sincronización de `main`, Gate A, ejecución
+    de todos los comandos, verificación de cada fase Red, decisiones dentro
+    del alcance aprobado, correcciones menores de pruebas y documentación,
+    servidor Fake de aceptación y este registro;
+  - qa-engineer: pruebas Red de S4-T1 a S4-T8, refactor de duplicación de
+    las pruebas y guarda de arquitectura;
+  - developer: implementación Green de S4-T1 a S4-T7;
+  - architect: documentación viva (S4-T19 para B1+B2);
+  - reviewer: revisión independiente en tres rondas.
+- Tarea: implementar juntos B1 (cuaderno de notas, guardado automático,
+  historial y reanudación) y B2 (pistas deterministas 3/1/0 sin
+  penalización) según la spec, el plan y las tareas aprobados.
+- Resultado:
+  - Gate A: Issue #44 (etiqueta `enhancement`) y rama
+    `feat/slice-4-notes-hints`;
+  - S4-T0, línea base: ruff limpio, pytest 4138, `tsc`, build y
+    Playwright 25 en verde (pytest corrió mientras se escribían las
+    primeras pruebas nuevas; sin fallos);
+  - el director **aprobó los textos fijos de las pistas** (10/12/2026)
+    antes de S4-T4;
+  - dominio: `levels.py` (`LEVEL_RULES` con límite de pistas 3/1/0 e
+    `IMPLEMENTED_LEVELS = {Fácil}`), `notes.py`, `note_service.py`,
+    `hints.py` (`select_hint` puro sobre el progreso público) y
+    `hint_service.py` (lock propio; sin gate, IA ni lecturas privadas);
+  - persistencia: migración `schema_v4` con `game_notes` y `game_hints`,
+    triggers de partida cerrada, límite de 50 notas e inmutabilidad de las
+    pistas; `list_games` y `level` en el expediente;
+  - API: `GET /api/games`, notas (`GET`, `POST`, `PUT`, `DELETE`) y pistas
+    (`GET`, `POST`) con los códigos y mensajes del plan. El contrato de S1
+    no cambia: `LEVEL_NOT_AVAILABLE` para Medio y Difícil e
+    `INVALID_LEVEL` para valores desconocidos;
+  - interfaz: `GameList`, `NotesPanel`, `HintPanel`, descripciones de
+    nivel en el selector, nivel en el expediente y pistas usadas en el
+    resultado; E2E `slice4.spec.ts` (7 escenarios);
+  - documentación viva: `architecture.md` (§8 nueva; RF12 incompleto y
+    agente Pistas sin IA), `data-model.md` (v4) y `api.md`.
+- Problemas detectados y resueltos:
+  - `hint_service.py` importaba `sqlite3` en el dominio: el repositorio
+    traduce ahora el conflicto a `HintSlotTaken` (`ports.py`);
+  - una prueba nueva esperaba `INVALID_LEVEL` para `{"level": 3}`; se
+    corrigió a `INVALID_REQUEST`, el contrato de S1;
+  - el falso servidor de Vitest mutaba una constante de la prueba de
+    notas: el helper clona las notas sembradas;
+  - duplicación estimada del código nuevo por encima del 3 % del Quality
+    Gate de SonarCloud: refactor de las pruebas sin cambiar aserciones ni
+    conteos (estimación local posterior: 2,2 % de los archivos cambiados,
+    incluido código antiguo). El refactor introdujo dos `noqa` y 103
+    avisos F811; el orquestador los sustituyó por fixtures registradas por
+    asignación, sin `noqa`;
+  - reviewer, primera ronda (aprobable con cambios): la lista no tenía
+    estado de carga y ocultaba los errores distintos de 404 (importante);
+    el contador de pistas no se refrescaba tras un 409; los botones de
+    cada nota no tenían nombre accesible propio. Corregidos con TDD (Red:
+    8 fallos por aserción);
+  - la suite completa de Playwright mostró 22 fallos en las E2E de S1 a
+    S3: el nombre accesible de las filas de la lista incluía «Fácil». Se
+    corrigió en `GameList` (`aria-labelledby` con solo el título) sin
+    editar esas E2E;
+  - reviewer, segunda ronda (aprobable): tras un 409 `GAME_CLOSED` el
+    botón de pista seguía activo. Corregido con TDD (Red: 2 fallos);
+  - la guarda de dependencias de `test_imports.py` prevista en S4-T6 no se
+    había ampliado: se añadió para los 5 módulos de dominio nuevos;
+  - reviewer, tercera ronda (aprobable): la documentación no describía los
+    estados de carga y error de la lista; lo completó el orquestador.
+- Ediciones de pruebas existentes: las aprobadas en el plan (`user_version`
+  3 → 4 y `level` en `GAME_KEYS`) y una derivada de la migración v4: la
+  versión «futura» `[4, 99]` → `[5, 99]` en
+  `test_accusation_repository.py` y `test_interrogation_repository.py`.
+  Las pruebas y E2E de S1 a S3 restantes no se editaron.
+- Intervención humana:
+  - el director integró el PR #43 y autorizó el Gate A y la implementación
+    conjunta de B1 y B2 con TDD, regresión y revisión independiente;
+  - aprobó los textos fijos de las pistas antes de S4-T4;
+  - pidió no comenzar B3, no cargar Ollama, no instalar dependencias y no
+    hacer commit, push ni PR todavía.
+- Validación (resultados reales):
+  - backend: pytest 4500/4500 con ruff limpio (regresión completa); después,
+    pruebas de arquitectura 90/90 con la guarda nueva. El código de
+    producción del backend no cambió tras la regresión completa;
+  - frontend: Vitest 242/242, `tsc` 0, build correcto y Playwright 32/32
+    (25 de S1 a S3 y 7 del Slice 4), tras la última corrección;
+  - cada fase Red se vio fallar por funcionalidad ausente antes de Green.
+- Evidencia: Issue #44, rama `feat/slice-4-notes-hints`, PR #45 (commits
+  `2c6de3f` y `33daa2a`).
+- Aceptación y SonarCloud: el director aceptó el resultado con el servidor
+  Fake y autorizó commit, push y PR. SonarCloud falló el Quality Gate en
+  `2c6de3f` por **Security Rating C en código nuevo**: dos pruebas de notas
+  contenían caracteres bidireccionales literales (comprueban que se
+  rechazan). Se sustituyeron por escapes `\N{...}` con el mismo valor y se
+  corrigieron sin cambio de comportamiento: el literal `BEGIN IMMEDIATE`
+  repetido (constante), nombres de parámetros `catch`, aserciones
+  compuestas, llamadas dentro de `pytest.raises` y tres avisos de
+  `e2e/helpers.ts`. Regresión: backend 4511/4511, ruff limpio, Vitest
+  242/242, `tsc` 0, build y Playwright 32/32. Resultado en `33daa2a`:
+  **Quality Gate superado**, con 2 avisos menores en una prueba de S3.
+- Estado: B1 y B2 implementados, revisados (reviewer: aprobable) y
+  aceptados por el director; PR #45 abierto, pendiente del merge del
+  director. RF12
+  sigue **incompleto** (Medio y Difícil «Próximamente»; B3 condicionado y
+  no iniciado; B4 pospuesto) y el agente Pistas es determinista, sin IA.
+  Antes de B3 siguen pendientes de aprobación las ediciones de pruebas de
+  S1 (plan §5.6) y los cambios de D-2 y S2-R-5. Siguen pendientes los de
+  slices anteriores (spec §13): NFR-6 de S1; D-10, la evaluación oficial,
+  su rúbrica, los defectos menores y S2-DEF-1 de S2; S3-AC-30, S3-NFR-6 y
+  S3-NFR-4 de S3.

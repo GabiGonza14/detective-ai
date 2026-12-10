@@ -9,10 +9,19 @@ import {
   getGame,
   inspectLocation,
   listEvidence,
+  isNotFound,
+  listGames,
 } from "./api";
-import type { AccusationResult, CaseFile, Evidence, Level } from "./api";
+import type {
+  AccusationResult,
+  CaseFile,
+  Evidence,
+  GameSummary,
+  Level,
+} from "./api";
 import CaseFileView from "./components/CaseFileView";
 import ErrorView from "./components/ErrorView";
+import GameList from "./components/GameList";
 import GeneratingView from "./components/GeneratingView";
 import LevelSelector from "./components/LevelSelector";
 import { navigate, useRoute } from "./router";
@@ -46,6 +55,9 @@ function HomeView() {
   const [levels, setLevels] = useState<Level[] | null>(null);
   const [levelsError, setLevelsError] = useState<Failure | null>(null);
   const [loadKey, setLoadKey] = useState(0);
+  const [games, setGames] = useState<GameSummary[] | null>(null);
+  const [gamesLoading, setGamesLoading] = useState(true);
+  const [gamesError, setGamesError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const mounted = useRef(true);
@@ -75,6 +87,26 @@ function HomeView() {
       cancelled = true;
     };
   }, [loadKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // The saved list is optional: a failure leaves it hidden and never blocks the levels.
+    listGames().then(
+      (result) => {
+        if (cancelled) return;
+        setGames(result);
+        setGamesLoading(false);
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setGamesLoading(false);
+        if (!isNotFound(error)) setGamesError(toFailure(error).message);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const start = useCallback((levelId: string) => {
     lastLevel.current = levelId;
@@ -128,7 +160,25 @@ function HomeView() {
 
   if (levels === null) return <GeneratingView message="Cargando niveles…" />;
 
-  return <LevelSelector levels={levels} onSelect={start} />;
+  return (
+    <>
+      {gamesLoading && <p className="muted">Cargando investigaciones…</p>}
+      {gamesError !== null && (
+        <p role="alert" className="error-message">
+          {gamesError}
+        </p>
+      )}
+      {games !== null && (
+        <GameList
+          games={games}
+          onOpen={(gameId) => {
+            navigate(`/games/${encodeURIComponent(gameId)}`);
+          }}
+        />
+      )}
+      <LevelSelector levels={levels} onSelect={start} />
+    </>
+  );
 }
 
 interface LoadedGame {

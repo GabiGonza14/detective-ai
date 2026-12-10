@@ -17,6 +17,7 @@ MAX_BODY_MESSAGE = 4000
 MAX_BODY_REASONING = 4000
 MAX_BODY_EVIDENCE = 10
 MAX_MOTIVE_ID = 64
+MAX_BODY_NOTE = 4000
 
 
 class _Dto(BaseModel):
@@ -72,6 +73,49 @@ class CaseFileDto(_Dto):
     suspects: list[SuspectDto]
     locations: list[LocationDto]
     closed: bool
+    level: str
+
+
+class GameSummaryDto(_Dto):
+    game_id: str
+    title: str
+    level: str
+    created_at: str
+    closed: bool
+    verdict: str | None
+    score: int | None
+    hints_used: int
+
+
+class NoteRequest(_Dto):
+    text: str = Field(max_length=MAX_BODY_NOTE)
+
+
+class NoteDto(_Dto):
+    id: str
+    text: str
+    created_at: str
+    updated_at: str
+
+
+class NotesDto(_Dto):
+    notes: list[NoteDto]
+    limit: int
+
+
+class HintDto(_Dto):
+    index: int
+    text: str
+
+
+class HintsDto(_Dto):
+    hints: list[HintDto]
+    limit: int
+    remaining: int
+
+
+class HintCreatedDto(HintDto):
+    remaining: int
 
 
 class EvidenceDto(_Dto):
@@ -194,6 +238,29 @@ def case_file_dto(public: dict[str, Any]) -> CaseFileDto:
             for loc in public["locations"]
         ],
         closed=public["closed"],
+        level=public["level"],
+    )
+
+
+def game_summary_dto(row: dict[str, Any]) -> GameSummaryDto:
+    return GameSummaryDto(
+        game_id=row["game_id"],
+        title=row["title"],
+        level=row["level"],
+        created_at=row["created_at"],
+        closed=row["closed"],
+        verdict=row["verdict"],
+        score=row["score"],
+        hints_used=row["hints_used"],
+    )
+
+
+def note_dto(row: dict[str, Any]) -> NoteDto:
+    return NoteDto(
+        id=row["id"],
+        text=row["text"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
     )
 
 

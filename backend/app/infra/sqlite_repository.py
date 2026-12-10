@@ -35,7 +35,8 @@ from app.domain.interrogation import (
     Turn,
 )
 from app.domain.models import ApprovedCase, EventKind
-from app.domain.ports import AccusationConflict, TurnConflict
+from app.domain.notes import NoteLimitReached
+from app.domain.ports import AccusationConflict, HintSlotTaken, TurnConflict
 from app.domain.revelation import InconsistentCaseData
 from app.domain.scoring import (
     CULPRIT_POINTS,
@@ -45,9 +46,10 @@ from app.domain.scoring import (
     Evaluation,
     SavedAccusation,
 )
-from app.infra.schema_sql import SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL
+from app.infra.schema_sql import SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL
 
-_CURRENT_VERSION = 3
+_CURRENT_VERSION = 4
+_BEGIN_IMMEDIATE = "BEGIN IMMEDIATE"
 
 
 class UnsupportedSchemaVersion(RuntimeError):
@@ -113,6 +115,8 @@ class SqliteCaseRepository:
                 _run_script(conn, SCHEMA_V2_SQL)
             if version < 3:
                 _run_script(conn, SCHEMA_V3_SQL)
+            if version < 4:
+                _run_script(conn, SCHEMA_V4_SQL)
 
     # ------------------------------------------------------------------ writes
     def save_new_case(
@@ -121,7 +125,7 @@ class SqliteCaseRepository:
         """Persist the whole case atomically and return its public game id."""
         game_id = str(uuid.uuid4())
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BEGIN_IMMEDIATE)
             try:
                 self._insert_case(conn, game_id, approved, seed, model_id, attempts)
                 conn.execute("COMMIT")
@@ -187,7 +191,7 @@ class SqliteCaseRepository:
         Any other violation (CHECK, foreign key) propagates as `sqlite3.IntegrityError`.
         """
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BEGIN_IMMEDIATE)
             try:
                 conn.execute(
                     "INSERT INTO interrogation_turns (game_id, suspect_id, turn_index, "
@@ -225,7 +229,7 @@ class SqliteCaseRepository:
         """
         pertinent = set(evaluation.pertinent_ids)
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BEGIN_IMMEDIATE)
             try:
                 _insert_accusation(conn, game_id, accusation, evaluation, created_at)
                 conn.executemany(
@@ -251,7 +255,109 @@ class SqliteCaseRepository:
                 (game_id, text, prompt_version, created_at),
             )
 
+    def add_note(self, game_id: str, text: str, created_at: str) -> dict[str, Any]:
+        """Insert one note. The 51st raises `NoteLimitReached`, a closed game `GameClosed`.
+
+        Any other violation (foreign key, CHECK) propagates as `sqlite3.IntegrityError`.
+        """
+        note_id = str(uuid.uuid4())
+        with self._connect() as conn, _immediate(conn):
+            conn.execute(
+                "INSERT INTO game_notes (id, game_id, text, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (note_id, game_id, text, created_at, created_at),
+            )
+        return _note_dict((note_id, text, created_at, created_at))
+
+    def update_note(
+        self, game_id: str, note_id: str, text: str, updated_at: str
+    ) -> dict[str, Any] | None:
+        """Change the text of a note of that game; None if it does not exist there."""
+        with self._connect() as conn:
+            with _immediate(conn):
+                changed = conn.execute(
+                    "UPDATE game_notes SET text = ?, updated_at = ? WHERE id = ? AND game_id = ?",
+                    (text, updated_at, note_id, game_id),
+                ).rowcount
+            if not changed:
+                return None
+            row = conn.execute(
+                "SELECT id, text, created_at, updated_at FROM game_notes WHERE id = ?", (note_id,)
+            ).fetchone()
+        return None if row is None else _note_dict(row)
+
+    def delete_note(self, game_id: str, note_id: str) -> bool:
+        """Delete a note of that game; False if it does not exist there."""
+        with self._connect() as conn, _immediate(conn):
+            return bool(
+                conn.execute(
+                    "DELETE FROM game_notes WHERE id = ? AND game_id = ?", (note_id, game_id)
+                ).rowcount
+            )
+
+    def append_hint(self, game_id: str, index: int, key: str, text: str, created_at: str) -> None:
+        """Insert one hint. A closed game raises `GameClosed`; a taken slot, `HintSlotTaken`.
+
+        Any other violation (CHECK, foreign key) propagates as `sqlite3.IntegrityError`.
+        """
+        try:
+            with self._connect() as conn, _immediate(conn):
+                conn.execute(
+                    "INSERT INTO game_hints (game_id, hint_index, hint_key, text, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (game_id, index, key, text, created_at),
+                )
+        except sqlite3.IntegrityError as exc:
+            if _is_slot_clash(exc):
+                raise HintSlotTaken from exc
+            raise
+
     # ------------------------------------------------------------------- reads
+    def list_notes(self, game_id: str) -> list[dict[str, Any]]:
+        """Notes of a game in creation order; empty for an unknown game."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, text, created_at, updated_at FROM game_notes "
+                "WHERE game_id = ? ORDER BY rowid",
+                (game_id,),
+            ).fetchall()
+        return [_note_dict(row) for row in rows]
+
+    def list_hints(self, game_id: str) -> list[dict[str, Any]]:
+        """Hints used by a game in the order they were given; empty for an unknown game."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT hint_index, hint_key, text, created_at FROM game_hints "
+                "WHERE game_id = ? ORDER BY hint_index",
+                (game_id,),
+            ).fetchall()
+        return [{"index": r[0], "key": r[1], _TEXT: r[2], "created_at": r[3]} for r in rows]
+
+    def list_games(self) -> list[dict[str, Any]]:
+        """Summary of every game, newest first. Reads only public data and the result columns."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT g.id, c.title, g.level, g.created_at, a.game_id IS NOT NULL, "
+                "a.culprit_correct, a.score, "
+                "(SELECT COUNT(*) FROM game_hints h WHERE h.game_id = g.id) "
+                "FROM games g JOIN case_public c ON c.game_id = g.id "
+                "LEFT JOIN accusations a ON a.game_id = g.id "
+                "ORDER BY g.created_at DESC, g.rowid DESC"
+            ).fetchall()
+        return [
+            {
+                "game_id": r[0],
+                "title": r[1],
+                "level": r[2],
+                "created_at": r[3],
+                "closed": bool(r[4]),
+                "verdict": (VERDICT_SOLVED if r[5] else VERDICT_UNSOLVED) if r[4] else None,
+                "score": r[6],
+                "hints_used": r[7],
+            }
+            for r in rows
+        ]
+
     def get_accusation(self, game_id: str) -> SavedAccusation | None:
         """The saved accusation with its evaluation; None for an open or unknown game."""
         with self._connect() as conn:
@@ -434,7 +540,7 @@ class SqliteCaseRepository:
         with self._connect() as conn:
             head = conn.execute(
                 "SELECT c.title, c.discovery_minute, c.victim_name, c.victim_relation, "
-                "c.victim_text, c.item_name, c.item_text, g.origin "
+                "c.victim_text, c.item_name, c.item_text, g.origin, g.level "
                 "FROM case_public c JOIN games g ON g.id = c.game_id WHERE c.game_id = ?",
                 (game_id,),
             ).fetchone()
@@ -450,6 +556,7 @@ class SqliteCaseRepository:
             "title": head[0],
             "discovery_minute": head[1],
             "origin": head[7],
+            "level": head[8],
             "closed": bool(closed),
             "victim": {_NAME: head[2], "relation": head[3], _TEXT: head[4]},
             "item": {_NAME: head[5], _TEXT: head[6]},
@@ -514,6 +621,32 @@ def _insert_accusation(
 def _is_closed_abort(exc: BaseException) -> bool:
     """The `*_closed` trigger of the schema aborted the insert: the game has an accusation."""
     return isinstance(exc, sqlite3.IntegrityError) and str(exc) == "game is closed"
+
+
+def _is_limit_abort(exc: BaseException) -> bool:
+    """The `notes_limit` trigger of the schema aborted the insert: the game has 50 notes."""
+    return isinstance(exc, sqlite3.IntegrityError) and str(exc) == "note limit reached"
+
+
+@contextmanager
+def _immediate(conn: sqlite3.Connection) -> Iterator[None]:
+    """One write transaction. Closing and note-limit aborts become domain errors."""
+    conn.execute(_BEGIN_IMMEDIATE)
+    try:
+        yield
+        conn.execute("COMMIT")
+    except BaseException as exc:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        if _is_closed_abort(exc):
+            raise GameClosed from None
+        if _is_limit_abort(exc):
+            raise NoteLimitReached from None
+        raise
+
+
+def _note_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {_ID: row[0], _TEXT: row[1], "created_at": row[2], "updated_at": row[3]}
 
 
 def _is_slot_clash(exc: BaseException) -> bool:

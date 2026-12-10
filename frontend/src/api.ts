@@ -38,9 +38,39 @@ export interface CaseLocation {
   inspected: boolean;
 }
 
+export interface GameSummary {
+  game_id: string;
+  title: string;
+  level: string;
+  created_at: string;
+  closed: boolean;
+  verdict: string | null;
+  score: number | null;
+  hints_used: number;
+}
+
+export interface Note {
+  id: string;
+  text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Hint {
+  index: number;
+  text: string;
+}
+
+export interface HintsState {
+  hints: Hint[];
+  limit: number;
+  remaining: number;
+}
+
 export interface CaseFile {
   game_id: string;
   title: string;
+  level?: string;
   discovery_time: string;
   origin: "llm" | "template";
   victim: Victim;
@@ -132,6 +162,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A 404 on an optional panel: the panel stays hidden instead of alerting. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -172,6 +207,9 @@ async function request<T>(
     }
     if (!response.ok) {
       throw await toApiError(response);
+    }
+    if (response.status === 204) {
+      return undefined as T;
     }
     try {
       return (await response.json()) as T;
@@ -258,6 +296,63 @@ export function submitAccusation(
 export function getAccusation(gameId: string): Promise<AccusationResult> {
   return request<AccusationResult>(
     `/api/games/${encodeURIComponent(gameId)}/accusation`,
+  );
+}
+
+export function listGames(): Promise<GameSummary[]> {
+  return request<GameSummary[]>("/api/games");
+}
+
+function notesPath(gameId: string): string {
+  return `/api/games/${encodeURIComponent(gameId)}/notes`;
+}
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+export function listNotes(
+  gameId: string,
+): Promise<{ notes: Note[]; limit: number }> {
+  return request<{ notes: Note[]; limit: number }>(notesPath(gameId));
+}
+
+export function createNote(gameId: string, text: string): Promise<Note> {
+  return request<Note>(notesPath(gameId), {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ text }),
+  });
+}
+
+export function updateNote(
+  gameId: string,
+  noteId: string,
+  text: string,
+): Promise<Note> {
+  return request<Note>(`${notesPath(gameId)}/${encodeURIComponent(noteId)}`, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ text }),
+  });
+}
+
+export function deleteNote(gameId: string, noteId: string): Promise<void> {
+  return request<void>(`${notesPath(gameId)}/${encodeURIComponent(noteId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function listHints(gameId: string): Promise<HintsState> {
+  return request<HintsState>(
+    `/api/games/${encodeURIComponent(gameId)}/hints`,
+  );
+}
+
+export function requestHint(
+  gameId: string,
+): Promise<Hint & { remaining: number }> {
+  return request<Hint & { remaining: number }>(
+    `/api/games/${encodeURIComponent(gameId)}/hints`,
+    { method: "POST" },
   );
 }
 

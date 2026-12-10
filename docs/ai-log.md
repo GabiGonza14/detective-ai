@@ -4010,6 +4010,10 @@
     backend 4135/4135 (ejecución anterior a las 3 últimas pruebas del
     arnés) y `ruff check` limpio. El frontend no cambió desde la regresión
     completa anterior (Vitest 156, `tsc`, build y Playwright 25).
+  - SonarCloud tras el refactor (`acfeca9`): Quality Gate superado, con 1
+    aviso menor (aserción compuesta en el fixture del arnés), que el
+    orquestador dividió en dos aserciones (`2870623`; S3 51/51). Resultado
+    final: Quality Gate superado y 0 anotaciones.
 - Estado: bloque D completo; commit, push y PR autorizados por el director
   (09/12/2026). Pendientes: el merge del director, la rúbrica de S3-AC-30,
   los umbrales de S3-NFR-6, la latencia definitiva (S3-NFR-4), D-10, la

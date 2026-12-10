@@ -149,7 +149,8 @@ async def test_s4_ac37_the_list_of_open_games_never_carries_a_result(open_api: A
     for e in (x for x in out if x.label in ("list", "list_empty")):
         for row in e.payload:
             assert set(row) == h.SUMMARY_KEYS
-            assert row["verdict"] is None and row["score"] is None
+            assert row["verdict"] is None
+            assert row["score"] is None
             assert row["closed"] is False
 
 

@@ -49,6 +49,7 @@ from app.domain.scoring import (
 from app.infra.schema_sql import SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL
 
 _CURRENT_VERSION = 4
+_BEGIN_IMMEDIATE = "BEGIN IMMEDIATE"
 
 
 class UnsupportedSchemaVersion(RuntimeError):
@@ -124,7 +125,7 @@ class SqliteCaseRepository:
         """Persist the whole case atomically and return its public game id."""
         game_id = str(uuid.uuid4())
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BEGIN_IMMEDIATE)
             try:
                 self._insert_case(conn, game_id, approved, seed, model_id, attempts)
                 conn.execute("COMMIT")
@@ -190,7 +191,7 @@ class SqliteCaseRepository:
         Any other violation (CHECK, foreign key) propagates as `sqlite3.IntegrityError`.
         """
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BEGIN_IMMEDIATE)
             try:
                 conn.execute(
                     "INSERT INTO interrogation_turns (game_id, suspect_id, turn_index, "
@@ -228,7 +229,7 @@ class SqliteCaseRepository:
         """
         pertinent = set(evaluation.pertinent_ids)
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_BEGIN_IMMEDIATE)
             try:
                 _insert_accusation(conn, game_id, accusation, evaluation, created_at)
                 conn.executemany(
@@ -630,7 +631,7 @@ def _is_limit_abort(exc: BaseException) -> bool:
 @contextmanager
 def _immediate(conn: sqlite3.Connection) -> Iterator[None]:
     """One write transaction. Closing and note-limit aborts become domain errors."""
-    conn.execute("BEGIN IMMEDIATE")
+    conn.execute(_BEGIN_IMMEDIATE)
     try:
         yield
         conn.execute("COMMIT")

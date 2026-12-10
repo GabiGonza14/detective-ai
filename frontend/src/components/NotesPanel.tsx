@@ -43,13 +43,13 @@ export default function NotesPanel({ gameId, closed = false }: Readonly<Props>) 
         setNotes(result.notes);
         setLoad("ready");
       },
-      (failure: unknown) => {
+      (error_: unknown) => {
         if (cancelled) return;
-        if (isNotFound(failure)) {
+        if (isNotFound(error_)) {
           setLoad("hidden");
           return;
         }
-        setError(errorMessage(failure));
+        setError(errorMessage(error_));
         setLoad("failed");
       },
     );
@@ -64,8 +64,8 @@ export default function NotesPanel({ gameId, closed = false }: Readonly<Props>) 
     setBusy(true);
     setError(null);
     action()
-      .catch((failure: unknown) => {
-        setError(errorMessage(failure));
+      .catch((error_: unknown) => {
+        setError(errorMessage(error_));
       })
       .finally(() => {
         inFlight.current = false;

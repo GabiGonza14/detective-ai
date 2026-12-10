@@ -48,13 +48,13 @@ export default function HintPanel({
         setLoad("ready");
         onChangeRef.current?.(result.hints.length);
       },
-      (failure: unknown) => {
+      (error_: unknown) => {
         if (cancelled) return;
-        if (isNotFound(failure)) {
+        if (isNotFound(error_)) {
           setLoad("hidden");
           return;
         }
-        setError(errorMessage(failure));
+        setError(errorMessage(error_));
         setLoad("failed");
       },
     );
@@ -74,15 +74,15 @@ export default function HintPanel({
         setState({ ...state, hints, remaining: hint.remaining });
         onChangeRef.current?.(hints.length);
       })
-      .catch(async (failure: unknown) => {
-        setError(errorMessage(failure));
-        if (failure instanceof ApiError && failure.code === "GAME_CLOSED") {
+      .catch(async (error_: unknown) => {
+        setError(errorMessage(error_));
+        if (error_ instanceof ApiError && error_.code === "GAME_CLOSED") {
           setClosedLocally(true);
         }
         if (
-          failure instanceof ApiError &&
-          (failure.code === "HINT_LIMIT_REACHED" ||
-            failure.code === "GAME_CLOSED")
+          error_ instanceof ApiError &&
+          (error_.code === "HINT_LIMIT_REACHED" ||
+            error_.code === "GAME_CLOSED")
         ) {
           // The counter was stale: reload it and keep the 409 message.
           try {

@@ -549,9 +549,10 @@ def test_s3_ac2_an_evidence_of_another_game_aborts_the_whole_accusation(
     foreign = other.ids.evidence[_h().pertinent_keys(other.case)[0]]
     valid = _h().make_accusation(game.case, game.ids, evidence=[_h().pertinent_keys(game.case)[0]])
     broken = valid.model_copy(update={"evidence_ids": (own, foreign)})
+    evaluation = _evaluate(game, valid)
 
     with pytest.raises(sqlite3.IntegrityError) as excinfo:
-        repo.save_accusation(game.id, broken, _evaluate(game, valid), NOW)
+        repo.save_accusation(game.id, broken, evaluation, NOW)
 
     assert not isinstance(excinfo.value, conflict)
     assert _count(conn, "accusations") == 0
@@ -570,9 +571,10 @@ def test_s3_ac2_a_duplicated_evidence_is_an_integrity_error_not_a_conflict(
     key = _h().pertinent_keys(game.case)[0]
     valid = _h().make_accusation(game.case, game.ids, evidence=[key])
     twice = valid.model_copy(update={"evidence_ids": (game.ids.evidence[key],) * 2})
+    evaluation = _evaluate(game, valid)
 
     with pytest.raises(sqlite3.IntegrityError) as excinfo:
-        repo.save_accusation(game.id, twice, _evaluate(game, valid), NOW)
+        repo.save_accusation(game.id, twice, evaluation, NOW)
 
     assert not isinstance(excinfo.value, conflict)
     assert _count(conn, "accusations") == 0
@@ -625,9 +627,10 @@ def test_s3_ac2_check_constraints_reject_out_of_range_values(
         "created_at": NOW,
     }
     row[column] = value
+    params = tuple(row.values())
 
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(INSERT_ACCUSATION, tuple(row.values()))
+        conn.execute(INSERT_ACCUSATION, params)
     conn.rollback()
 
     assert _count(conn, "accusations") == 0
@@ -837,12 +840,14 @@ def test_s3_ac19_inspecting_after_the_close_aborts_even_for_an_inspected_locatio
     repo.inspect_location(game.id, _location(game, 0))
     inspected = conn.execute("SELECT * FROM location_inspections").fetchall()
     _accuse(repo, game)
+    new_location = _location(game, 1)
+    inspected_location = _location(game, 0)
 
     # Defense in depth: the repository turns the trigger abort into `GameClosed` (not a 500).
     with pytest.raises(game_closed):
-        repo.inspect_location(game.id, _location(game, 1))  # new location
+        repo.inspect_location(game.id, new_location)
     with pytest.raises(game_closed):
-        repo.inspect_location(game.id, _location(game, 0))  # already inspected: INSERT OR IGNORE
+        repo.inspect_location(game.id, inspected_location)  # INSERT OR IGNORE case
 
     assert conn.execute("SELECT * FROM location_inspections").fetchall() == inspected
     assert repo.inspect_location(other.id, _location(other, 0))  # another game is unaffected
@@ -856,10 +861,11 @@ def test_s3_ac19_appending_a_turn_after_the_close_aborts(
     _accuse(repo, game)
 
     game_closed = _attr("app.domain.accusation", "GameClosed")
+    suspect = _suspect(game)
     for index in (1, 0):  # a free slot and an already taken slot: the close wins in both
         # The repository translates the trigger abort into `GameClosed` (not IntegrityError).
         with pytest.raises(game_closed) as excinfo:
-            repo.append_turn(game.id, _suspect(game), index, "otra", "otra respuesta", NOW)
+            repo.append_turn(game.id, suspect, index, "otra", "otra respuesta", NOW)
         assert not isinstance(excinfo.value, turn_conflict)
 
     assert _count(conn, "interrogation_turns") == 1
@@ -871,16 +877,18 @@ def test_s3_ac19_raw_inserts_after_the_close_abort_in_the_database_itself(
     repo: Any, game: SimpleNamespace, conn: sqlite3.Connection
 ) -> None:
     _accuse(repo, game)
+    inspection_params = (game.id, _location(game, 2), NOW)
+    turn_params = (game.id, _suspect(game), 0, "m", "r", NOW)
 
     with pytest.raises(sqlite3.IntegrityError, match="game is closed"):
         conn.execute(
             "INSERT INTO location_inspections (game_id, location_id, inspected_at) "
             "VALUES (?, ?, ?)",
-            (game.id, _location(game, 2), NOW),
+            inspection_params,
         )
     conn.rollback()
     with pytest.raises(sqlite3.IntegrityError, match="game is closed"):
-        conn.execute(INSERT_TURN, (game.id, _suspect(game), 0, "m", "r", NOW))
+        conn.execute(INSERT_TURN, turn_params)
     conn.rollback()
 
     assert _count(conn, "location_inspections") == 0

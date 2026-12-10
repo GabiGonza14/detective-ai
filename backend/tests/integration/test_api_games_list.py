@@ -52,7 +52,8 @@ async def test_s4_ac7_the_list_is_newest_first_with_title_level_date_and_state(o
         assert set(row) == h.SUMMARY_KEYS
         assert row["title"] == file["title"]
         assert row["level"] == "easy"
-        assert isinstance(row["created_at"], str) and row["created_at"]
+        assert isinstance(row["created_at"], str)
+        assert row["created_at"]
         assert row["closed"] is False
         assert row["hints_used"] == 0
 
@@ -152,11 +153,13 @@ async def test_s4_ac14_a_database_of_slices_1_to_3_is_listed_and_opened(
     assert s4.pragma_version(old) == 4
     assert set(rows) == {open_game.id, closed_game.id}
     assert {r["level"] for r in rows.values()} == {"easy"}
-    assert rows[open_game.id]["verdict"] is None and rows[open_game.id]["score"] is None
+    assert rows[open_game.id]["verdict"] is None
+    assert rows[open_game.id]["score"] is None
     assert rows[closed_game.id]["closed"] is True
     assert rows[closed_game.id]["score"] == evaluation.score
     assert rows[open_game.id]["hints_used"] == 0
-    assert opened.status_code == 200 and opened.json()["level"] == "easy"
+    assert opened.status_code == 200
+    assert opened.json()["level"] == "easy"
     assert result.status_code == 200
     assert notes.json() == {"notes": [], "limit": 50}
     assert hints.status_code == 200

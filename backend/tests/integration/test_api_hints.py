@@ -47,11 +47,13 @@ async def test_s4_ac23_four_requests_give_three_distinct_hints_and_then_the_limi
         assert set(hint) == h.HINT_CREATED_KEYS
         assert hint["index"] == expected
         assert hint["remaining"] == 2 - expected
-        assert isinstance(hint["text"], str) and hint["text"]
+        assert isinstance(hint["text"], str)
+        assert hint["text"]
     assert len({hint["text"] for hint in given}) == 3
     assert fourth.status_code == 409
     assert fourth.json() == h.error_body(h.MSG_HINT_LIMIT)
-    assert listed["limit"] == 3 and listed["remaining"] == 0
+    assert listed["limit"] == 3
+    assert listed["remaining"] == 0
     assert listed["hints"] == [{"index": g["index"], "text": g["text"]} for g in given]
     assert count == 3
 

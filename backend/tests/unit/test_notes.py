@@ -29,8 +29,22 @@ from app.domain.interrogation import normalize_player_text
 
 MODULE = "app.domain.notes"
 SENTINEL = "ZORGNAK-NOTA-5521"
-BIDI = ("‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨", "⁩")
-MARKS = ("‎", "‏", "؜")
+BIDI = (
+    "\N{LEFT-TO-RIGHT EMBEDDING}",
+    "\N{RIGHT-TO-LEFT EMBEDDING}",
+    "\N{POP DIRECTIONAL FORMATTING}",
+    "\N{LEFT-TO-RIGHT OVERRIDE}",
+    "\N{RIGHT-TO-LEFT OVERRIDE}",
+    "\N{LEFT-TO-RIGHT ISOLATE}",
+    "\N{RIGHT-TO-LEFT ISOLATE}",
+    "\N{FIRST STRONG ISOLATE}",
+    "\N{POP DIRECTIONAL ISOLATE}",
+)
+MARKS = (
+    "\N{LEFT-TO-RIGHT MARK}",
+    "\N{RIGHT-TO-LEFT MARK}",
+    "\N{ARABIC LETTER MARK}",
+)
 
 
 @pytest.fixture
@@ -135,12 +149,13 @@ def test_s4_ac3_an_invalid_note_raises_invalid_note_without_the_text(
     notes: Any, raw: str
 ) -> None:
     error = need(notes, "InvalidNote")
+    validate = need(notes, "validate_note")
     candidates = [raw]
     if raw.strip():  # a blank note stays blank: the sentinel would make it valid
         candidates.append(raw.replace("a", SENTINEL, 1) if "a" in raw else raw + SENTINEL)
     for candidate in candidates:
         with pytest.raises(error) as excinfo:
-            need(notes, "validate_note")(candidate)
+            validate(candidate)
         shown = " ".join(
             [str(excinfo.value), repr(excinfo.value), *map(str, excinfo.value.args)]
         )
@@ -154,8 +169,11 @@ def test_s4_ac3_an_invalid_note_raises_invalid_note_without_the_text(
 def test_s4_ac3_a_note_with_a_control_character_far_from_the_start_is_rejected(
     notes: Any,
 ) -> None:
-    with pytest.raises(need(notes, "InvalidNote")):
-        need(notes, "validate_note")("n" * 300 + "\x00" + "n" * 100)
+    error = need(notes, "InvalidNote")
+    validate = need(notes, "validate_note")
+    text = "n" * 300 + "\x00" + "n" * 100
+    with pytest.raises(error):
+        validate(text)
 
 
 # ---------------------------------------------------------------------------

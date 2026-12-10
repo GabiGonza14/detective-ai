@@ -82,7 +82,7 @@ export function collectKeys(value: unknown, into: Set<string>): void {
 }
 
 export function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
 
 export function waitForPost(page: Page, suffix: string): Promise<Response> {
@@ -131,9 +131,9 @@ export async function inspectOne(page: Page): Promise<{ done: number; total: num
 }
 
 export async function discoverEvidence(page: Page, min = 1): Promise<void> {
-  while ((await evidenceCards(page).count()) < min) {
-    await inspectOne(page);
-  }
+  if ((await evidenceCards(page).count()) >= min) return;
+  await inspectOne(page);
+  await discoverEvidence(page, min);
 }
 
 export async function selectSuspect(page: Page, name: string): Promise<void> {
@@ -158,7 +158,7 @@ export async function accuse(page: Page): Promise<ResultDto> {
   const f = accusationForm(page);
   await expect(f).toBeVisible();
   await expect
-    .poll(async () => f.getByRole("combobox", { name: "Motivo" }).locator("option").count())
+    .poll(() => f.getByRole("combobox", { name: "Motivo" }).locator("option").count())
     .toBeGreaterThan(1);
   await f.getByRole("group", { name: "Culpable" }).getByRole("radio").first().check();
   await f.getByRole("combobox", { name: "Motivo" }).selectOption({ index: 1 });

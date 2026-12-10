@@ -346,7 +346,8 @@ def test_s4_ac25_same_public_progress_with_two_different_solutions_gives_same_hi
     assert progress_a == progress_b
     hint_a = select_hint(progress_a, NO_USED)
     hint_b = select_hint(progress_b, NO_USED)
-    assert hint_a is not None and hint_b is not None
+    assert hint_a is not None
+    assert hint_b is not None
     assert hint_a.kind == hint_b.kind
     assert hint_a.target_id == hint_b.target_id
     assert hint_a.key == hint_b.key

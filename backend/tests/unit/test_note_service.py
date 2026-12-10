@@ -231,7 +231,7 @@ INVALID_TEXTS = [
     pytest.param("n" * 501, id="501"),
     pytest.param(f"{TAG}\x00", id="control"),
     pytest.param(f"{TAG}\ud800", id="surrogate"),
-    pytest.param(f"{TAG}‮", id="bidi"),
+    pytest.param(f"{TAG}\N{RIGHT-TO-LEFT OVERRIDE}", id="bidi"),
 ]
 
 
@@ -432,13 +432,15 @@ async def test_s4_ac5_a_game_closed_during_the_write_makes_the_write_fail_and_ch
     repo.before_write = lambda inner, name: s4.close_game(inner, game)
     before = rows(db_path)
 
+    if operation == "add":
+        call = service.add_note(game.id, f"{TAG} tarde")
+    elif operation == "update":
+        call = service.update_note(game.id, kept["id"], f"{TAG} tarde")
+    else:
+        call = service.delete_note(game.id, kept["id"])
+
     with pytest.raises(GameClosed):
-        if operation == "add":
-            await service.add_note(game.id, f"{TAG} tarde")
-        elif operation == "update":
-            await service.update_note(game.id, kept["id"], f"{TAG} tarde")
-        else:
-            await service.delete_note(game.id, kept["id"])
+        await call
 
     assert rows(db_path) == before
     assert real.list_notes(game.id) == [kept]
@@ -453,11 +455,14 @@ async def test_s4_ac2_a_note_deleted_during_the_write_is_reported_as_not_found(
     gone, kept = seed_notes(real, game, 2)
     repo.before_write = lambda inner, name: inner.delete_note(game.id, gone["id"])
 
-    with pytest.raises(need(notes_mod, "NoteNotFound")):
-        if operation == "update":
-            await service.update_note(game.id, gone["id"], "tarde")
-        else:
-            await service.delete_note(game.id, gone["id"])
+    not_found = need(notes_mod, "NoteNotFound")
+    if operation == "update":
+        call = service.update_note(game.id, gone["id"], "tarde")
+    else:
+        call = service.delete_note(game.id, gone["id"])
+
+    with pytest.raises(not_found):
+        await call
 
     assert real.list_notes(game.id) == [kept]
 

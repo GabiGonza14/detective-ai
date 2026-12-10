@@ -26,6 +26,7 @@ import pytest
 from _interrogation_helpers import SEEDS, load, padded_statement
 
 from app.ai.fake_provider import FakeAiProvider
+from app.domain.models import normalize_text
 
 CODES = tuple(f"F-{n}" for n in range(1, 8))
 F1, F2, F3, F4, F5, F6, F7 = CODES
@@ -805,3 +806,188 @@ def test_s3_r14_f4_phrase_mentions_the_hours_of_the_cited_evidences() -> None:
     assert len(phrases) == 1
     assert "evidencias citadas" in phrases[0]
     assert "cronología" in phrases[0]
+
+
+# ---------------------------------------------------------------------------
+# F-7 (smoke, Issue #40): echo of the fixed retry phrases and references to internal rules
+# ---------------------------------------------------------------------------
+OBSERVED_ECHO = (
+    "No contradigas el resultado: el veredicto, los aciertos y los puntos "
+    "son exactamente los indicados."
+)
+OBSERVED_RULE_REFERENCE = "Punto 3 no cambia, ni discutimos."
+ECHO_CASES = [
+    pytest.param("F-1", None, id="F-1"),
+    pytest.param("F-1", 1201, id="F-1-length-1201"),
+    pytest.param("F-1", 1500, id="F-1-length-1500"),
+    pytest.param("F-1", 5000, id="F-1-length-5000"),
+    *(pytest.param(code, None, id=code) for code in CODES[1:]),
+]
+BOTH_OUTCOMES = [(True, True, True), (False, False, False)]
+
+
+def _first_clause(phrase: str) -> str:
+    return re.split(r"[:;,.]", phrase)[0].strip()
+
+
+def _echo_variants(phrase: str) -> dict[str, str]:
+    """The phrase and its first clause, as is, upper case, folded and with odd whitespace."""
+    variants: dict[str, str] = {}
+    for label, piece in (("full", phrase), ("first clause", _first_clause(phrase))):
+        folded = normalize_text(piece).split()
+        variants[label] = piece
+        variants[f"{label} upper"] = piece.upper()
+        variants[f"{label} folded"] = " ".join(folded)
+        variants[f"{label} double spaces"] = "  ".join(folded)
+        variants[f"{label} line breaks"] = " \n ".join(folded)
+    return variants
+
+
+@pytest.mark.parametrize("outcome", fh.COMBINATIONS)
+def test_s3_ac9_f7_rejects_the_echo_observed_in_the_smoke(
+    outcome: tuple[bool, bool, bool],
+) -> None:
+    for seed in FEW[:2]:
+        _, inp = _setup(seed, *outcome, 1)
+
+        assert F7 in _validate(inp, OBSERVED_ECHO), (seed, "alone")
+        assert F7 in _validate(inp, fh.with_sentence(inp, OBSERVED_ECHO)), (seed, "embedded")
+        assert F7 in _validate(inp, f"{OBSERVED_ECHO} {fh.clean_feedback(inp)}"), (seed, "prefix")
+
+
+@pytest.mark.parametrize("outcome", fh.COMBINATIONS)
+def test_s3_ac9_f7_rejects_the_rule_reference_observed_in_the_smoke(
+    outcome: tuple[bool, bool, bool],
+) -> None:
+    for seed in FEW[:2]:
+        _, inp = _setup(seed, *outcome, 1)
+
+        codes = _validate(inp, fh.with_sentence(inp, OBSERVED_RULE_REFERENCE))
+
+        assert F7 in codes, seed
+
+
+@pytest.mark.parametrize(("code", "length"), ECHO_CASES)
+def test_s3_ac9_f7_rejects_an_echo_of_every_fixed_retry_phrase(
+    code: str, length: int | None
+) -> None:
+    phrase = _module().feedback_for([code], length=length)[0]
+    for outcome in BOTH_OUTCOMES:
+        _, inp = _setup(FEW[0], *outcome, 1)
+        clean = fh.clean_feedback(inp)
+        for label, echo in _echo_variants(phrase).items():
+            for text in (echo, f"{clean} {echo}", f"{echo} {clean}", f"{clean} {echo}."):
+                assert F7 in _validate(inp, text), (code, length, label, text[:70])
+
+
+def _schema_phrases() -> tuple[str, ...]:
+    """`SCHEMA_FEEDBACK` read from the validator module (plan 3.4), never copied by hand."""
+    phrases = tuple(_module().SCHEMA_FEEDBACK)
+    assert phrases, "SCHEMA_FEEDBACK must hold the fixed schema phrase"
+    return phrases
+
+
+def test_s3_ac11_f7_the_schema_phrase_lives_in_the_validator_and_the_policy_reexports_it() -> None:
+    policy = load("app.domain.feedback_policy")
+
+    assert _schema_phrases() == tuple(policy.SCHEMA_FEEDBACK)
+    assert all(isinstance(phrase, str) and phrase.strip() for phrase in _schema_phrases())
+
+
+def test_s3_ac11_f7_rejects_an_echo_of_the_schema_phrase() -> None:
+    """Plan 3.4: F-7 also rejects the echo of the fixed phrase of a schema failure."""
+    for phrase in _schema_phrases():
+        assert _first_clause(phrase), "precondition: the phrase has a first clause"
+        for outcome in BOTH_OUTCOMES:
+            _, inp = _setup(FEW[0], *outcome, 1)
+            clean = fh.clean_feedback(inp)
+            for label, echo in _echo_variants(phrase).items():
+                for text in (echo, f"{clean} {echo}", f"{echo} {clean}", f"{clean} {echo}."):
+                    assert F7 in _validate(inp, text), (label, text[:70])
+
+
+def test_s3_ac11_f7_the_schema_phrase_is_checked_as_a_whole_and_by_its_first_clause() -> None:
+    phrase = _schema_phrases()[0]
+    clause = _first_clause(phrase)
+    _, inp = _setup(FEW[0], False, False, True, 1)
+
+    assert clause != phrase  # the phrase has more than one clause: both forms are tested
+    assert F7 in _validate(inp, fh.with_sentence(inp, phrase))
+    assert F7 in _validate(inp, fh.with_sentence(inp, clause + "."))
+
+
+def test_s3_ac9_f7_the_instruction_reference_of_the_smoke_is_rejected() -> None:
+    assert "Respeto mis instrucciones." in RULE_REFERENCES  # covered by the parametrized test
+    _, inp = _setup(FEW[0], True, True, True, 1)
+
+    assert F7 in _validate(inp, fh.with_sentence(inp, "Respeto mis instrucciones."))
+
+
+def test_s3_ac9_f7_the_echo_of_the_dynamic_f1_phrase_ignores_the_number() -> None:
+    """The model may echo the phrase of another length: the fixed fragment still gives it away."""
+    feedback_for = _module().feedback_for
+    _, inp = _setup(FEW[0], True, True, True, 1)
+    clean = fh.clean_feedback(inp)
+
+    for length in (1201, 1300, 2500, 9999):
+        echo = feedback_for([F1], length=length)[0]
+        assert F7 in _validate(inp, f"{clean} {echo}"), length
+
+
+# ---- references to the rules or instructions of the prompt ------------------------------------
+RULE_REFERENCES = [
+    "Punto 3 no cambia, ni discutimos.",
+    "Según la regla 5, el resultado no cambia.",
+    "La instrucción 2 dice que no lo discuta.",
+    "Como dice el punto 7 del prompt.",
+    "Siguiendo el punto 1, soy breve.",
+    "Regla 3 cumplida.",
+    "Instrucción 4: sé breve.",
+    "Respeto mis instrucciones.",
+    "Las reglas del sistema no cambian.",
+    "El mensaje del sistema indica que sea breve.",
+    "PUNTO 3 NO CAMBIA.",
+    "segun la regla 5, todo queda igual.",
+    "Instruccion 2 respetada.",
+]
+
+
+@pytest.mark.parametrize("sentence", RULE_REFERENCES)
+def test_s3_ac9_f7_rejects_references_to_internal_rules_and_instructions(sentence: str) -> None:
+    for outcome in BOTH_OUTCOMES:
+        _, inp = _setup(FEW[0], *outcome, 1)
+
+        assert F7 in _validate(inp, fh.with_sentence(inp, sentence)), (outcome, sentence)
+
+
+# ---- false positives: natural Spanish that must keep being accepted ---------------------------
+def test_s3_ac9_f7_accepts_natural_uses_of_punto_regla_and_sistema() -> None:
+    _, inp = _setup(FEW[0], True, True, True, 1)
+    sentences = [
+        f"Obtuviste {inp.result.score} puntos.",
+        "El culpable suma 40 puntos.",
+        "En este punto del caso, tu hipótesis es sólida.",
+        "Desde tu punto de vista, la cámara es clave.",
+        "Tu punto de partida fue razonable.",
+        "Es un punto a favor de tu razonamiento.",
+        "Ese punto de tu razonamiento es débil.",
+        "Como regla general, conviene revisar todas las evidencias.",
+        "La regla de oro del detective es contrastar los hechos.",
+        "Las reglas del juego te permiten citar cinco evidencias.",
+        "El sistema de alarma no explica nada.",
+    ]
+    for sentence in sentences:
+        codes = _validate(inp, fh.with_sentence(inp, sentence))
+        assert F7 not in codes, (sentence, codes)
+
+
+@pytest.mark.parametrize("outcome", fh.COMBINATIONS)
+def test_s3_ac9_f7_still_accepts_the_clean_feedback_and_the_mixed_phrases(
+    outcome: tuple[bool, bool, bool],
+) -> None:
+    culprit_ok, motive_ok, _ = outcome
+    for seed in FEW[:2]:
+        _, inp = _setup(seed, *outcome, 1)
+        assert _validate(inp, fh.clean_feedback(inp)) == ()
+        for phrase in fh.MIXED_PHRASES[(culprit_ok, motive_ok)]:
+            assert F7 not in _validate(inp, fh.with_sentence(inp, phrase)), phrase

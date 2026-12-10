@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.domain.evaluator_input import EvaluatorInput
-from app.domain.feedback_validator import FeedbackValidator, feedback_for
+from app.domain.feedback_validator import SCHEMA_FEEDBACK, FeedbackValidator, feedback_for
 from app.domain.ports import Clock
 from app.domain.reply_policy import AttemptCall, Failure, FailureReason, RetryCore
 from contracts.accusation import AccusationFeedbackDraft
@@ -40,13 +40,6 @@ class _Attempt(Protocol):
         seed: int,
         feedback: Sequence[str] = (),
     ) -> AccusationFeedbackDraft: ...
-
-
-# Schema failure of the draft: fixed sentence, no output of the model is echoed.
-SCHEMA_FEEDBACK = (
-    "La respuesta no tuvo el formato esperado. Devuelve únicamente el objeto JSON "
-    "con el campo feedback y el texto de la retroalimentación.",
-)
 
 
 @dataclass(frozen=True)

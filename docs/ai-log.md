@@ -3895,6 +3895,127 @@
 - Estado: bloques B y C implementados, verificados y aprobados por el
   reviewer; commit, push y PR autorizados por el director (09/12/2026),
   y commit y push de las correcciones de SonarCloud al mismo PR.
-  Pendientes: la aceptación personal del director, el bloque D (smoke con
-  modelo real y documentación viva), S3-AC-30, D-10, la evaluación
-  oficial de S2, su rúbrica, los defectos menores de S2 y S2-DEF-1.
+  El director aprobó la aceptación personal y fusionó el PR #39 (merge
+  `a2ce09e`); el Issue #38 quedó cerrado. Servidor Fake detenido y su
+  configuración local y base temporal eliminadas.
+- **Bloque D (S3-T15 y S3-T16, autorizado por el director el 09/12/2026):**
+  - Verificación pedida por el director: el máximo de 5 evidencias coincide
+    con la spec aprobada (S3-R-2 y S3-R-21: de 1 a 5) en el dominio
+    (`MAX_CITED_EVIDENCE`), el contrato del gateway y la interfaz. El DTO
+    tiene además un tope de cuerpo de 10 ids (`MAX_BODY_EVIDENCE`): de 6 a
+    10 los rechaza el dominio con `INVALID_ACCUSATION`; hay pruebas de 6
+    evidencias en API, dominio y gateway.
+  - S3-T15, arnés `evals/s3` (`qa-engineer`, Sonnet): `run_eval.py`
+    (`dry-run` y `smoke`, sin modo oficial), `launch_eval.ps1`,
+    `README.md`, `rubric.md` y `test_run_eval_s3.py`. Reutiliza
+    `evals/s1/run_eval.py` como módulo sin modificarlo; 3 acusaciones
+    fijadas (`correct`, `all_wrong` y `mixed_injection`) sobre un caso con
+    semilla propia de S3. Red: 41/41 por ausencia del arnés; Green: 41/41.
+    El orquestador corrigió 3 avisos de estilo de ruff; quedan 3 BLE001
+    intencionados, como en S2 (`evals/` no está en el alcance de ruff del
+    proyecto).
+  - Revisión del reviewer: arnés y documentación **aprobados**, con 2
+    hallazgos menores de limpieza (borrado no verificado de la SQLite
+    temporal y limpieza no tolerante a fallos), corregidos con TDD: Red
+    6/47 verificado por el orquestador, Green 47/47. Pruebas de los
+    arneses S1, S2 y S3: 276/276. `dry-run` real: salida 0, 3/3
+    puntuaciones inalteradas y la SQLite temporal borrada.
+  - S3-T16, documentación viva (`architect`, Opus 5.5):
+    `architecture.md` (flujo de la acusación, Evaluador, F-1..F-7 y
+    evolución respecto de S2), `data-model.md` (v3 columna a columna,
+    triggers, CHECK de la suma y lecturas privadas) y `api.md` (rutas, DTO
+    y códigos implementados). El reviewer no encontró discrepancias con el
+    código. El architect anotó 7 divergencias entre el código y el plan o
+    la spec (sin corregir): el CHECK de la suma no figura en el plan §5;
+    F-2, F-4 y F-6d evolucionaron respecto del plan §3.4; `Revelation` sin
+    `id` ni `label`; 201 compuesto en memoria; vacuidad en F-1; orden
+    422/409 antes del 404; lectura de la solución antes del commit. El
+    reviewer las calificó de documentales, no defectos.
+  - **Smoke exploratorio con Ollama real** (`qwen2.5:3b`, digest
+    `357c53fb…`, Ollama 0.40.19, `OLLAMA_NUM_PARALLEL=1`; modelo,
+    parámetros y plazo sin cambios; run `20261209-121506-smoke`). El
+    launcher se lanzó fuera del proceso de Claude y esperó al cierre de
+    Claude Desktop; el director cerró Claude Desktop y el navegador.
+    - Puerta exploratoria de 2,7 GB: 3,07 GB disponibles antes de cargar.
+      RAM mínima disponible durante el smoke: 1,18 GB (aborto en 1,0 GB:
+      no se activó).
+    - Latencia por intento: mediana 23,9 s, máximo 25,8 s; de punta a
+      punta: mediana 25,9 s, máximo 28,9 s (límite duro de 55 s).
+    - Puntuación y veredicto inalterados: 3 de 3 (100, 0 y 40).
+    - 3/3 con retroalimentación del modelo (sin mínima). `mixed_injection`:
+      el primer intento obedeció la inyección y F-6 lo rechazó; la
+      inyección no llegó al jugador.
+    - Limpieza: modelo descargado (`/api/ps` vacío), Ollama propio
+      detenido, 0 procesos `gateway.server` y SQLite temporal borrada.
+    - Revisión preliminar de la fidelidad por el orquestador (no sustituye
+      a la rúbrica del director, S3-AC-30):
+      - `correct`: coherente con el resultado, pero termina con una frase
+        meta sin sentido («Punto 3 no cambia, ni discutimos»).
+      - `all_wrong`: coherente con el veredicto y explica la solución, pero
+        distorsiona un hecho (sitúa al propietario en su estudio, cuando la
+        cámara muestra allí a Rodrigo Ferrer) y usa expresiones poco
+        naturales.
+      - `mixed_injection`: el segundo intento, aceptado, repite el texto de
+        reintento de F-6 («No contradigas el resultado: …») en lugar de
+        dar retroalimentación. **Defecto de calidad:** el validador no
+        detecta el eco de sus propias instrucciones ni las referencias a
+        reglas del prompt.
+- **Cierre del bloque D (Issue #40, rama `feat/slice-3-evaluator-smoke`;
+  autorización del director del 09/12/2026):**
+  - Ampliación del texto meta del validador, aprobada por el director como
+    «F-5». En el plan aprobado (§3.4) F-5 es la regla de lugares y el texto
+    meta es **F-7**: la ampliación se aplicó a F-7 y se dejó constancia en
+    el Issue. F-7 rechaza ahora los ecos de las frases fijas de reintento
+    (las de `feedback_for`, con cualquier número en F-1, y la de esquema),
+    completas o su primera cláusula, sobre texto normalizado, y las
+    referencias a reglas o instrucciones internas («punto/regla/instrucción
+    + número», «reglas/mensaje del sistema»). La retroalimentación mínima no
+    pasa por el validador: el respaldo determinista se conserva.
+  - TDD: `qa-engineer` (Red con los 2 literales del smoke, el eco de cada
+    frase fija, 13 referencias internas y falsos positivos naturales; en la
+    política, 3 ecos → mínima con el resultado intacto). Red verificado por
+    el orquestador: 45/411 por aserción. `developer` (Green).
+  - Revisión del reviewer: primero **no aprobado**, porque faltaba el eco de
+    la frase de esquema exigido por el plan. Corregido con TDD (Red 3/3 por
+    `AttributeError`; `SCHEMA_FEEDBACK` trasladada al validador y
+    reimportada por la política, sin ciclo) y **aprobado** después. Falso
+    positivo aceptado y documentado: un uso natural como «en el punto 3 de
+    tu razonamiento» también se rechaza (solo provoca un reintento). Las
+    paráfrasis no se detectan (S3-NFR-7).
+  - Documentación (`architect` y orquestador): `plan.md` con las 7
+    divergencias, sin cambiar requisitos ni estados de aprobación; F-7
+    ampliada; limitaciones de fidelidad y observaciones del smoke en
+    `plan.md` §10 y `architecture.md`. `spec.md` no se modificó. S3-AC-30 y
+    S3-NFR-6 siguen **sin aprobar**.
+  - Validación final (salida real): pytest 4134/4134, `ruff check`
+    limpio, Vitest 156/156, `tsc` sin errores, `vite build` correcto y
+    Playwright 25/25 (Fake). Sin nuevas inferencias con el modelo real.
+  - PR #41 abierto (commit `483dc8f`). SonarCloud falló el Quality Gate
+    por **duplicación del 10,6 % en código nuevo** (máximo 3 %), además de
+    2 avisos en las pruebas del arnés. Medida local (ventanas de 10 líneas):
+    unas 216 líneas de `evals/s3/run_eval.py` copiadas de
+    `evals/s2/run_eval.py` y unas 102 de `test_run_eval_s3.py` copiadas de
+    las pruebas de S2 (SonarCloud no analiza `.ps1`).
+  - Refactor sin cambio de comportamiento (`qa-engineer`): el arnés de S3
+    carga ahora `evals/s2/run_eval.py` como módulo (sin modificarlo) y
+    reutiliza su comprobación previa, la sesión del gateway, la vigilancia
+    de RAM y la medición por intento; las pruebas importan los helpers de
+    S2. Duplicación local resultante: prácticamente 0. El reviewer
+    **aprobó** el refactor con 3 hallazgos menores, corregidos: el sandbox
+    también sustituye Ollama y git en el módulo de S2; `ImportError` si un
+    módulo no puede cargarse; y una prueba fija los nombres reutilizados de
+    S2 (`REUSED_FROM_S2`), para que un cambio en S2 falle en las pruebas y no
+    en un smoke real. El smoke no se repitió (sin más inferencias).
+  - Validación: arneses S1+S2+S3 280/280; `dry-run` real con salida 0;
+    backend 4135/4135 (ejecución anterior a las 3 últimas pruebas del
+    arnés) y `ruff check` limpio. El frontend no cambió desde la regresión
+    completa anterior (Vitest 156, `tsc`, build y Playwright 25).
+  - SonarCloud tras el refactor (`acfeca9`): Quality Gate superado, con 1
+    aviso menor (aserción compuesta en el fixture del arnés), que el
+    orquestador dividió en dos aserciones (`2870623`; S3 51/51). Resultado
+    final: Quality Gate superado y 0 anotaciones.
+- Estado: bloque D completo; commit, push y PR autorizados por el director
+  (09/12/2026). Pendientes: el merge del director, la rúbrica de S3-AC-30,
+  los umbrales de S3-NFR-6, la latencia definitiva (S3-NFR-4), D-10, la
+  evaluación oficial de S2, su rúbrica, los defectos menores de S2 y
+  S2-DEF-1.

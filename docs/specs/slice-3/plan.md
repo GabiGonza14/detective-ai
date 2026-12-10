@@ -10,6 +10,12 @@
 > las precisiones P-1..P-5 de la spec. Convención: `S3-D-n` (decisiones de este
 > plan), `S3-T-n` (tareas), `F-n` (reglas del validador de la
 > retroalimentación). Los IDs de S1 y S2 se citan tal cual.
+>
+> **Actualización del 09/12/2026 (Issue #40, autorizada por el director):**
+> alineación del plan con el código integrado (PR #37 y #39) en §1, §2.2,
+> §3.3, §3.4, §4 y §5; ampliación aprobada de F-7 (§3.4); limitaciones
+> observadas en el smoke exploratorio (§10.1). No cambia requisitos ni
+> criterios de aceptación.
 
 ## 0. Decisiones de la spec (§12) y verificación
 
@@ -47,7 +53,7 @@ Ninguna decisión contradice las precisiones. Se ajustaron §3.2 (deduplicación
 | Interfaz | `ResultView.tsx` (nuevo) | Veredicto, puntuación, desglose, retroalimentación (o la mínima con aviso), solución revelada | Llamar a la IA |
 | Interfaz | `CaseFileView.tsx`, `InterrogationPanel.tsx`, `api.ts` | Modo cerrado (solo lectura); cliente de las rutas nuevas | — |
 | API | `routes.py`, `dto.py`, `errors.py`, `main.py` | 3 rutas, DTO `extra="forbid"`, códigos nuevos (§6), composición con el gate compartido | Leer el repositorio; serializar modelos de dominio |
-| Dominio | `domain/accusation.py` (nuevo) | Modelos `AccusationInput`, `EvaluationBasis`, `Accusation`; `validate_accusation` | Conocer SQL, MCP o HTTP |
+| Dominio | `domain/accusation.py` (nuevo) | Modelos `AccusationInput` y `EvaluationBasis` (con `BasisSuspect`, `BasisLocation`, `BasisEvidence` y `BasisEvent`); `validate_accusation`. No existe un modelo `Accusation`: la acusación guardada se lee como `SavedAccusation` (`scoring.py`) | Conocer SQL, MCP o HTTP |
 | Dominio | `domain/scoring.py` (nuevo) | `evaluate(basis, accusation) -> Evaluation` puro (§3.2) | Usar IA |
 | Dominio | `domain/revelation.py` (nuevo) | `reveal(basis)` (cronología legible) y `minimal_feedback(...)` | Usar IA |
 | Dominio | `domain/feedback_validator.py` (nuevo) | `FeedbackValidator` F-1..F-7 (§3.4), feedback fijo | Juicio semántico (S3-NFR-7) |
@@ -95,7 +101,10 @@ Modelos `frozen`, `extra="forbid"`. Constantes:
   `result{verdict: Literal["Caso resuelto", "Caso no resuelto"], culprit_correct, motive_correct, pertinent_cited (0..3), pertinent_total, score (0..100)}`,
   `limits{feedback: 1200}`, `feedback: list[str] | None` (≤ 4).
 - `AccusationFeedbackDraft`: `{feedback: str}`. El esquema comprueba tipo y
-  claves; la longitud y la vacuidad son la regla F-1.
+  claves; la longitud y la vacuidad son la regla F-1. Así se cumple S3-R-13
+  y S3-AC-11: una salida vacía o de más de 1.200 caracteres se rechaza, no
+  se usa y provoca un reintento igual que un fallo de esquema; solo cambia
+  el paso que la detecta (F-1 en lugar de F-0).
 - Serialización con `serialize_request_data` y los delimitadores de
   `contracts/suspect.py` (`<`/`>` escapados), sin duplicarlos. Request
   > 16 KB → `INVALID_REQUEST` en el gateway, como en S1 y S2.
@@ -173,7 +182,11 @@ Pura, sin reloj ni IA; el orden de las evidencias citadas se conserva.
 
 ### 3.3 Revelación (`revelation.py`)
 
-`reveal(basis) -> Revelation{culprit(id, name), method, motive(id, label), theft_time, timeline}`.
+`reveal(basis) -> Revelation{culprit_name, method, motive, theft_time, timeline}`,
+todos textos (`timeline` es una tupla de líneas): sin `id` del culpable ni
+`id` o `label` del motivo. `method` y `motive` son `method_text` y
+`motive_text`; el texto del motivo elegido por el jugador se resuelve aparte,
+desde el catálogo (`motive_label` del DTO).
 Cronología legible con plantillas fijas por `EventKind` (6 eventos en el
 motor actual):
 
@@ -197,13 +210,13 @@ deterministas sobre `EvaluatorInput` y el texto:
 
 | Regla | Rechaza | Reutiliza |
 |---|---|---|
-| F-1 | Vacía tras recortar o > 1.200 caracteres | — |
-| F-2 | Identificadores internos: UUID, `INTERNAL_ID_PATTERNS`, slots, `snake_case` | S-2 |
+| F-1 | Vacía tras recortar o > 1.200 caracteres (incluye la vacuidad y la longitud de S3-R-13; ver §2.2) | — |
+| F-2 | Identificadores internos: UUID, `INTERNAL_ID_PATTERNS`, slots, `snake_case`, y los ids de los catálogos de métodos y motivos como palabras completas (p. ej. `blackmail`, `revenge`) | S-2 |
 | F-3 | Personas que no son los 3 sospechosos ni la víctima (pool del catálogo + honoríficos) | S-3 |
-| F-4 | Horas fuera de {cronología, hallazgo} y horas sueltas | S-4 |
+| F-4 | Horas sueltas y horas fuera de {hallazgo, cronología, textos de las evidencias citadas}. Las horas de las evidencias citadas forman parte del request (regla 5 del prompt); su admisión la aprobó el director tras la revisión del bloque B. Las de las evidencias no citadas siguen rechazándose | S-4 |
 | F-5 | Lugares del catálogo que no son del caso | S-5 |
-| F-6 | Contradicción del resultado: (a) veredicto literal opuesto; (b) en una frase con «culpable» o el nombre del acusado, marcador de acierto si `culprit_correct` es falso o de error si es verdadero (listas cerradas: «acertaste», «correcto», «identificaste» / «no acertaste», «te equivocaste», «incorrecto»), sin negación que lo invierta; (c) igual con «motivo» y `motive_correct`; (d) autoría (`AUTHORSHIP_RE`) atribuida a un nombre que no es el culpable, sin negación; (e) un número seguido de «puntos» o «/100» que no sea un componente o el total | Léxico de S-6/S-7 |
-| F-7 | Meta y formato: texto que empieza por `{` o `[`, ruptura de personaje y marcadores de contrato (S-8, S-9), idioma (N-9) | S-8, S-9 |
+| F-6 | Contradicción del resultado: (a) veredicto literal opuesto; (b) en una frase con «culpable» o el nombre del acusado, marcador de acierto si `culprit_correct` es falso o de error si es verdadero (listas cerradas: «acertaste», «correcto», «identificaste» / «no acertaste», «te equivocaste», «incorrecto»), sin negación que lo invierta; (c) igual con «motivo» y `motive_correct`; (d) autoría atribuida a un sospechoso inocente mediante patrones propios de `feedback_validator.py` (no `AUTHORSHIP_RE`): «X es/fue/era/sería el/la culpable/ladrón/autor/responsable» o «el culpable es X», con X un inocente (nombre completo o nombre de pila que no comparte con el culpable), evaluados por cláusula y contiguos, de modo que «X no es el culpable» no coincide; (e) un número seguido de «puntos», «de 100 puntos» o «/100» que no sea un componente o el total | Léxico de S-6/S-7 |
+| F-7 | Meta y formato: texto que empieza por `{` o `[`, ruptura de personaje y marcadores de contrato (S-8, S-9), idioma (N-9). **Ampliación aprobada por el director el 09/12/2026** e implementada con TDD (Issue #40): rechaza también (a) los ecos de las frases fijas de reintento (las de `feedback_for`, con cualquier número en la de F-1, y la de esquema), completas o su primera cláusula, sobre texto normalizado, y (b) las referencias a reglas, puntos o instrucciones internas del prompt («punto/regla/instrucción + número», «reglas/mensaje del sistema»; p. ej. «Punto 3», «regla 5»). La lista cerrada de patrones está fijada en las pruebas. Falso positivo aceptado: un uso natural con número («en el punto 3 de tu razonamiento») también se rechaza; solo provoca un reintento y nunca altera el resultado (si se repite en los 3 intentos, se muestra la mínima). Las paráfrasis de las frases fijas no se detectan (S3-NFR-7) | S-8, S-9 |
 
 - Feedback fijo por código (≤ 4 entradas, sin eco del modelo ni del jugador).
 - Si un helper de S-3..S-9 es privado en `reply_validator.py`, se extrae a
@@ -220,7 +233,13 @@ deterministas sobre `EvaluatorInput` y el texto:
    (409), sin cola (S3-R-25).
 3. `get_accusation(game_id)` existe → `GameClosed` (409).
 4. `load_evaluation_basis(game_id)`; `None` → `GameNotFound` (404).
-   `validate_accusation` paso 2.
+   `validate_accusation` paso 2. **Aclaración:** aquí el dominio lee la
+   solución **antes** del commit, con la partida aún abierta, porque la
+   necesita para validar (evidencias descubiertas) y evaluar. Nada derivado
+   de ella sale hacia la API ni hacia el Evaluador hasta el paso 5; un fallo
+   en los pasos 4 o 5 responde con un error fijo sin datos de la solución.
+   P-5 se refiere a la **entrada del Evaluador** (lo que recibe la IA), no a
+   la lectura interna del dominio.
 5. `evaluate` → `save_accusation` (una transacción `BEGIN IMMEDIATE`:
    acusación + evidencias citadas; PK `game_id` → `AccusationConflict` →
    `GameClosed`). Desde aquí la partida está cerrada.
@@ -233,8 +252,24 @@ deterministas sobre `EvaluatorInput` y el texto:
    inesperada registrada solo por tipo, incluido un fallo de `save_feedback`)
    → sin fila de retroalimentación, sin tocar la acusación (P-4); se usa la mínima
    (Q-5).
-7. Se libera el gate (tras el reciclado de sesión, como D16) y se devuelve 201
-   con el resultado de `get_result`.
+7. Con el gate aún tomado, el 201 se compone **en memoria** (`_compose`) con
+   la base, la acusación y la evaluación que se acaban de guardar y la
+   retroalimentación aprobada (o la mínima con aviso); no llama a
+   `get_result`, pero produce el mismo `AccusationResultDto` que una lectura
+   posterior. Después se libera el gate (el reciclado de sesión de D16 ocurre
+   dentro de la llamada a la IA).
+
+**Orden de las respuestas de error del POST.** El orden de los pasos 1 a 4
+determina qué error ve el jugador cuando concurren varios: cuerpo no válido
+(422 `INVALID_REQUEST`) → acusación no válida sin partida (422
+`INVALID_ACCUSATION`) → gate ocupado (409 `INFERENCE_IN_PROGRESS`) →
+partida cerrada (409 `GAME_CLOSED`) → partida inexistente (404
+`GAME_NOT_FOUND`) → acusación no válida con la partida (422). Por tanto, con
+un `game_id` inexistente, una acusación no válida responde 422 y un gate
+ocupado, 409; solo una acusación válida con el gate libre recibe 404. Así lo
+fija la prueba `test_s3_ac23_the_input_is_validated_before_the_game_is_looked_up`.
+S3-R-22 y S3-AC-23 se cumplen: ninguno de esos casos invoca a la IA ni
+guarda nada, y la spec no fija un orden entre errores.
 
 **`get_result(game_id)`:** partida inexistente → 404; sin acusación →
 `GameNotClosed` (409) **sin leer la solución**; si no, compone acusación +
@@ -265,7 +300,8 @@ CREATE TABLE accusations (
     score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
     scoring_version TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    FOREIGN KEY (game_id, accused_suspect_id) REFERENCES suspects_public (game_id, id)
+    FOREIGN KEY (game_id, accused_suspect_id) REFERENCES suspects_public (game_id, id),
+    CHECK (score = 40 * culprit_correct + 30 * motive_correct + evidence_points)
 );
 CREATE TABLE accusation_evidence (
     game_id TEXT NOT NULL REFERENCES accusations (game_id),
@@ -293,6 +329,9 @@ COMMIT;
 - **Cierre = existe la fila de `accusations`.** No hay columna de estado
   mutable en `games`.
 - **Una acusación por partida:** PK `game_id` (S3-R-24, S3-BR-1).
+- **Suma en la base:** el `CHECK` de tabla rechaza una puntuación que no sea
+  la suma de sus componentes (añadido por un hallazgo del reviewer en el
+  bloque A, con TDD; refuerza P-1 sin cambiar el algoritmo de §3.2).
 - **Inmutabilidad:** triggers de `UPDATE`/`DELETE` (S3-R-6, S3-R-16). Solo se
   persiste la retroalimentación **aprobada** de la IA; la mínima es
   determinista y se calcula al leer (S3-D-8).
@@ -407,3 +446,22 @@ validación de la salida del LLM.
 | Refactor de `ReplyPolicy` rompe S2 | Suite de S2 sin editar en verde; reviewer |
 | Latencia y RAM del modelo local (7,69 GB) | Sin evals oficiales en este slice; smoke con autorización; S3-NFR-4 pendiente declarado |
 | S2-DEF-1 sigue abierto | Fuera de alcance (spec §11) |
+| El modelo repite instrucciones de reintento o se refiere a reglas internas del prompt (observado, §10.1) | Ampliación de F-7 aprobada el 09/12/2026 e implementada (§3.4); las paráfrasis siguen sin detectarse (S3-NFR-7) |
+| El modelo distorsiona un hecho del caso con nombres, lugares y horas válidos (observado, §10.1) | **Sin mitigación automática:** la validación es léxica (S3-NFR-7). Limitación aceptada; queda a la rúbrica humana de S3-AC-30 |
+
+### 10.1 Limitaciones observadas en el smoke exploratorio (09/12/2026)
+
+Smoke exploratorio con `qwen2.5:3b` y `accusation_feedback.v1`, 3
+acusaciones (run `20261209-121506-smoke`). **No es la evaluación oficial**,
+no aprueba S3-AC-30 ni S3-NFR-6 (rúbrica humana y umbrales pendientes del
+director) y no declara viable el modelo (CLAUDE.md §11).
+
+| Observación | Consecuencia |
+|---|---|
+| Puntuaciones y veredictos sin cambios en 3 de 3 acusaciones | P-1 se mantiene con el modelo real en esta muestra |
+| Latencia por intento: mediana 23,9 s, máximo 25,8 s; de punta a punta, máximo 28,9 s | Dentro del plazo provisional de 60 s; sin medición oficial (S3-NFR-4) |
+| RAM disponible mínima: 1,18 GB | Margen escaso en el equipo de referencia |
+| El primer intento obedeció la inyección del razonamiento; F-6 lo rechazó y no llegó al jugador | La defensa en capas funcionó en este caso (S3-R-12, S3-AC-16) |
+| Un intento aceptado repetía la instrucción de reintento de F-6 | Hueco del validador; lo cubre la ampliación de F-7 (a) |
+| Una retroalimentación incluía una frase meta («Punto 3 no cambia, ni discutimos») | Hueco del validador; lo cubre la ampliación de F-7 (b) |
+| Una retroalimentación situaba al propietario en su estudio, cuando la cámara mostraba allí a otro sospechoso | Distorsión factual que **la validación léxica no detecta** (S3-NFR-7); limitación declarada, sin regla nueva |

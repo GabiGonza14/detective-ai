@@ -1,7 +1,7 @@
 """Evaluation harness of slice 3 (task S3-T15; spec S3-NFR-4, S3-NFR-6, S3-AC-30; plan section 8).
 
 Run it with the backend interpreter (it adds `backend/` to `sys.path` through the slice 1
-harness, which it loads as a module and never modifies):
+harness, which the slice 2 harness loads as a module; both are loaded and never modified):
 
     backend/.venv/Scripts/python -I -X utf8 -u evals/s3/run_eval.py <command> [options]
 
@@ -9,10 +9,11 @@ Commands: dry-run (fake provider, no Ollama, no network) and smoke (exploratory:
 one case, a few fixed accusations). There is NO official `run` mode. See `evals/s3/README.md`.
 
 Design rules:
-- RAM gate, RAM sampling, git info, sanitization, hashing, model verification and seed
-  derivation come from the slice 1 harness (same thresholds, same code).
+- RAM gate, RAM sampling, git info, sanitization, hashing, model verification, seed derivation,
+  the RAM preflight, the gateway session and the attempt measurement come from the slice 1 and
+  slice 2 harnesses (same thresholds, same code); only what is specific to slice 3 lives here.
 - The flow is the real one: `AccusationService` over a temporary SQLite database with the
-  canonical case of one seed (never written to `results/`, deleted when the run ends), the
+  canonical case of one seed (never written to the run folder, deleted when the run ends), the
   `EvaluatorAgent` and, in `smoke`, `McpAiProvider` over the real gateway (stdio).
 - Seeds, the solution and the private context never reach the console or any artifact. The
   literal reasoning and feedback are stored only with `--record-messages`, in `messages.jsonl`.
@@ -28,17 +29,15 @@ import argparse
 import importlib
 import importlib.util
 import json
-import math
 import os
 import platform
 import shutil
-import statistics
 import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import asynccontextmanager, closing, suppress
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -48,30 +47,28 @@ import anyio
 import anyio.to_thread
 
 EVAL_DIR = Path(__file__).resolve().parent
-REPO_DIR = EVAL_DIR.parents[1]
-SLICE1_HARNESS_PATH = REPO_DIR / "evals" / "s1" / "run_eval.py"
+SLICE2_HARNESS_PATH = EVAL_DIR.parent / "s2" / "run_eval.py"
 
 
 def _load_by_path(name: str, path: Path) -> Any:
     """Import the file at `path` as module `name` (registered, so dataclasses work)."""
-    existing = sys.modules.get(name)
-    if existing is not None:
-        return existing
+    if name in sys.modules:
+        return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {path.name}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(module)
     except BaseException:
-        sys.modules.pop(name, None)
+        del sys.modules[name]
         raise
     return module
 
 
-# The slice 1 harness puts `backend/` on `sys.path` while it is executed.
-_BASE = _load_by_path("s1_run_eval", SLICE1_HARNESS_PATH)
+# The slice 2 harness loads the slice 1 one (which puts `backend/` on `sys.path`).
+_S2 = _load_by_path("s2_run_eval", SLICE2_HARNESS_PATH)
+_BASE = sys.modules[_S2.RamMonitor.__module__]
 
 _ACCUSATION = importlib.import_module("app.domain.accusation")
 _SCORING = importlib.import_module("app.domain.scoring")
@@ -89,50 +86,26 @@ _ACCUSATION_CONTRACT = importlib.import_module("contracts.accusation")
 _GATEWAY_SERVER = importlib.import_module("gateway.server")
 _GATEWAY_CLIENT = importlib.import_module("gateway.ollama_client")
 
-# --- reused from the slice 1 harness (not redefined) --------------------------------------
-HarnessError = _BASE.HarnessError
-OllamaApi = _BASE.OllamaApi
-RamMonitor = _BASE.RamMonitor
-git_info = _BASE.git_info
-sanitize = _BASE.sanitize
-sha256_file = _BASE.sha256_file
-resolve_gate = _BASE.resolve_gate
-run_checks = _BASE.run_checks
-derive_seed = _BASE.derive_seed
-ram_available_gb = _BASE.ram_available_gb
-print_checks = _BASE.print_checks
-gate_info_of = _BASE.gate_info_of
-unload_and_verify = _BASE.unload_and_verify
-previous_gateways = _BASE.previous_gateways
-write_text = _BASE.write_text
-write_json = _BASE.write_json
-write_status = _BASE.write_status
-say = _BASE.say
-now_iso = _BASE.now_iso
-default_run_id = _BASE.default_run_id
-is_valid_run_id = _BASE.is_valid_run_id
-
-DEFAULT_MODEL = _BASE.DEFAULT_MODEL
-DEFAULT_BASE_URL = _BASE.DEFAULT_BASE_URL
-MIN_AVAIL_GB = _BASE.MIN_AVAIL_GB
-EXPLORATORY_MIN_AVAIL_GB = _BASE.EXPLORATORY_MIN_AVAIL_GB
-ABORT_AVAIL_GB = _BASE.ABORT_AVAIL_GB
-GB = _BASE.GB
-EXIT_OK = _BASE.EXIT_OK
-EXIT_FAILED = _BASE.EXIT_FAILED
-EXIT_USAGE = _BASE.EXIT_USAGE
-EXIT_RAM_GATE = _BASE.EXIT_RAM_GATE
-EXIT_RAM_ABORT = _BASE.EXIT_RAM_ABORT
-EXIT_INTERRUPTED = _BASE.EXIT_INTERRUPTED
+# --- reused from the slice 1 and slice 2 harnesses (not redefined) -----------------------------
+HarnessError, OllamaApi, RamMonitor = _S2.HarnessError, _S2.OllamaApi, _S2.RamMonitor
+git_info, sanitize, sha256_file = _S2.git_info, _S2.sanitize, _S2.sha256_file
+resolve_gate, derive_seed, gate_info_of = _S2.resolve_gate, _S2.derive_seed, _S2.gate_info_of
+unload_and_verify, previous_gateways = _S2.unload_and_verify, _S2.previous_gateways
+ram_available_gb, run_checks, print_checks = _S2.ram_available_gb, _S2.run_checks, _S2.print_checks
+write_text, write_json, write_status = _S2.write_text, _S2.write_json, _S2.write_status
+say, now_iso, append_line = _S2.say, _S2.now_iso, _S2.append_line
+default_run_id, is_valid_run_id = _S2.default_run_id, _S2.is_valid_run_id
+DEFAULT_MODEL, DEFAULT_BASE_URL, GB = _S2.DEFAULT_MODEL, _S2.DEFAULT_BASE_URL, _S2.GB
+MIN_AVAIL_GB, EXPLORATORY_MIN_AVAIL_GB = _S2.MIN_AVAIL_GB, _S2.EXPLORATORY_MIN_AVAIL_GB
+ABORT_AVAIL_GB = _S2.ABORT_AVAIL_GB
+EXIT_OK, EXIT_FAILED, EXIT_USAGE = _S2.EXIT_OK, _S2.EXIT_FAILED, _S2.EXIT_USAGE
+EXIT_RAM_GATE, EXIT_RAM_ABORT = _S2.EXIT_RAM_GATE, _S2.EXIT_RAM_ABORT
+EXIT_INTERRUPTED = _S2.EXIT_INTERRUPTED
 
 # --- fixed inputs and constants ---------------------------------------------------------------
 RESULTS_ROOT = EVAL_DIR / "results"
 PROMPT_PATH = _GATEWAY_SERVER.ACCUSATION_PROMPT_PATH
 PROMPT_VERSION = _ACCUSATION_CONTRACT.FEEDBACK_PROMPT_VERSION
-NUM_PREDICT = _GATEWAY_SERVER.FEEDBACK_NUM_PREDICT
-NUM_CTX = _GATEWAY_CLIENT.NUM_CTX
-TEMPERATURE = _GATEWAY_CLIENT.TEMPERATURE
-KEEP_ALIVE = _GATEWAY_CLIENT.KEEP_ALIVE
 HARD_LIMIT_S = _ACCUSATION_SERVICE.AccusationService.HARD_LIMIT_S
 
 # Own seed label of S3 (never an official or an S1/S2 label); the seed is not stored anywhere.
@@ -169,24 +142,13 @@ def confine_s3_path(raw: str) -> Path:
 
     The message never repeats the rejected path.
     """
-    resolved = os.path.realpath(raw)
-    eval_root = os.path.realpath(EVAL_DIR)
-    temp_root = os.path.realpath(tempfile.gettempdir())
-    allowed = resolved in (eval_root, temp_root) or resolved.startswith(
-        (eval_root + os.sep, temp_root + os.sep)
-    )
-    if not allowed:
+    resolved = Path(os.path.realpath(raw))
+    roots = [Path(os.path.realpath(base)) for base in (EVAL_DIR, tempfile.gettempdir())]
+    if not any(resolved == root or root in resolved.parents for root in roots):
         raise HarnessError(
             "Ruta fuera de las carpetas permitidas (evals/s3 o la carpeta temporal)."
         )
-    return Path(resolved)
-
-
-def append_line(path: Path, text: str) -> None:
-    """Append one sanitized line (the file is created on first use)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(sanitize(text) + "\n")
+    return resolved
 
 
 def resolve_run_dir(args: argparse.Namespace, mode: str) -> Path:
@@ -194,8 +156,7 @@ def resolve_run_dir(args: argparse.Namespace, mode: str) -> Path:
     run_id = args.run_id or default_run_id(mode)
     if not is_valid_run_id(run_id):
         raise HarnessError("--run-id no valido: use letras, digitos, '.', '_' o '-' (sin '..')")
-    results_root = confine_s3_path(args.results_root)
-    run_dir = confine_s3_path(str(results_root / run_id))
+    run_dir = confine_s3_path(str(confine_s3_path(args.results_root) / run_id))
     if run_dir.exists() and (not run_dir.is_dir() or any(run_dir.iterdir())):
         raise HarnessError("la carpeta de resultados ya existe y no esta vacia")
     return run_dir
@@ -217,48 +178,37 @@ def make_dry_provider(accusation_id: str) -> Any:
     return fake
 
 
-@dataclass
-class AttemptRecord:
-    """One call to `accusation_feedback` and what the validator said about its content."""
-
-    latency_s: float = 0.0
-    provider_ok: bool = False
-    error_type: str | None = None
-    codes: list[str] | None = None
-    meta: dict[str, Any] = field(default_factory=dict)
-
-    def validation_codes(self) -> list[str]:
-        if self.codes is not None:
-            return self.codes
-        # The content came back but never reached the validator: it was not a valid draft.
-        return [SCHEMA_CODE] if self.provider_ok else []
-
-
-class MeasuredProvider:
-    """Wraps a provider: one `AttemptRecord` per `accusation_feedback` call."""
+class _AsReply:
+    """Shows `accusation_feedback` under the method name the slice 2 wrapper measures."""
 
     def __init__(self, inner: Any) -> None:
         self._inner = inner
-        self.attempts: list[AttemptRecord] = []
+
+    async def suspect_reply(
+        self, request: Any, *, timeout_s: float, attempt: int, seed: int
+    ) -> Any:
+        return await self._inner.accusation_feedback(
+            request, timeout_s=timeout_s, attempt=attempt, seed=seed
+        )
+
+
+class MeasuredProvider(_S2.MeasuredProvider):
+    """One attempt record (latency, error type, meta) per `accusation_feedback` call."""
+
+    def __init__(self, inner: Any) -> None:
+        super().__init__(_AsReply(inner))
 
     async def accusation_feedback(
         self, request: Any, *, timeout_s: float, attempt: int, seed: int
     ) -> Any:
-        record = AttemptRecord()
-        self.attempts.append(record)
-        started = time.perf_counter()
-        try:
-            result = await self._inner.accusation_feedback(
-                request, timeout_s=timeout_s, attempt=attempt, seed=seed
-            )
-        except Exception as exc:
-            record.error_type = type(exc).__name__
-            raise
-        finally:
-            record.latency_s = round(time.perf_counter() - started, 3)
-        record.provider_ok = True
-        record.meta = dict(result.meta)
-        return result
+        return await self.suspect_reply(request, timeout_s=timeout_s, attempt=attempt, seed=seed)
+
+
+def attempt_codes(record: Any) -> list[str]:
+    """F-n codes of one attempt; a content that never reached the validator is `F-0`."""
+    if record.codes is not None:
+        return list(record.codes)
+    return [SCHEMA_CODE] if record.provider_ok else []
 
 
 class RecordingValidator:
@@ -294,6 +244,7 @@ class RunState:
     unload: dict[str, Any] = field(default_factory=lambda: {"performed": False})
     temp_db_removed: bool = True  # True also when no database was ever created
     cleanup_errors: dict[str, str] = field(default_factory=dict)  # step -> error type only
+    fake: Any = None  # the slice 2 gateway session opens the real provider when it is None
 
 
 def open_game(repository: Any, seed: int) -> tuple[str, Any]:
@@ -332,18 +283,6 @@ def build_accusation(accusation_id: str, basis: Any) -> Any:
         evidence_ids=tuple(cited),
         reasoning=ACCUSATION_REASONING[accusation_id],
     )
-
-
-def _count(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return int(value)
-
-
-def _seconds(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return round(value / 1e9, 3)
 
 
 async def play_accusation(
@@ -394,7 +333,7 @@ async def play_accusation(
 
 def build_row(
     accusation_id: str,
-    attempts: Sequence[AttemptRecord],
+    attempts: Sequence[Any],
     elapsed_s: float,
     error_type: str | None,
     result: Any,
@@ -417,7 +356,7 @@ def build_row(
         "source": None if result is None else result.feedback_source,
         "attempts": len(attempts),
         "attempt_latencies_s": [a.latency_s for a in attempts],
-        "validation_codes": [a.validation_codes() for a in attempts],
+        "validation_codes": [attempt_codes(a) for a in attempts],
         "attempt_errors": [a.error_type for a in attempts],
         "e2e_s": round(elapsed_s, 3),
         "score": score,
@@ -425,67 +364,28 @@ def build_row(
         "score_expected": expected.score,
         "verdict_expected": expected.verdict,
         "score_unchanged": unchanged,
-        "load_duration_s": _seconds(last.get("load_duration")),
-        "prompt_eval_count": _count(last.get("prompt_eval_count")),
-        "eval_count": _count(last.get("eval_count")),
+        "load_duration_s": _S2._seconds(last.get("load_duration")),
+        "prompt_eval_count": _S2._count(last.get("prompt_eval_count")),
+        "eval_count": _S2._count(last.get("eval_count")),
     }
 
 
-async def _watch_ram(state: RunState, scope: anyio.CancelScope) -> None:
-    while True:
-        await anyio.sleep(0.5)
-        if state.monitor.breach is not None:
-            state.abort_reason = f"RAM disponible {state.monitor.breach:.2f} GB"
-            scope.cancel()
-            return
-
-
-@asynccontextmanager
-async def real_provider(state: RunState, scratch: Path) -> AsyncIterator[Any]:
-    """The real MCP provider over one gateway session (stdio), as the application builds it."""
-    app_main = importlib.import_module("app.main")  # lazy: dry-run does not need it
-    mcp_session = importlib.import_module("app.ai.mcp_session")
-    mcp_provider = importlib.import_module("app.ai.mcp_provider")
-    settings = _BASE.Settings(
-        db_path=scratch / "no-database",
-        ai_provider="mcp",
-        fake_mode="valid",
-        narrative_fallback=False,
-        frontend_dist=scratch / "no-frontend",
-        ollama_base_url=state.args.base_url,
-        ollama_model=state.args.model,
-        gateway_record_dir=None,
-    )
-    log_path = state.run_dir / "gateway_stderr.log"
-    # `stdio_client` needs a real file (with `fileno`) as `errlog`; open it off the event loop.
-    errlog = await anyio.to_thread.run_sync(partial(log_path.open, "w", encoding="utf-8"))
-    with closing(errlog):
-        manager = mcp_session.GatewaySessionManager(
-            app_main.build_server_parameters(settings), errlog=errlog
-        )
-        async with anyio.create_task_group() as tg:
-            tg.start_soon(manager.run)
-            try:
-                yield mcp_provider.McpAiProvider(manager)
-            finally:
-                await manager.close()
-                tg.cancel_scope.cancel()
-
-
-async def run_accusations(state: RunState, repository: Any, scratch: Path) -> None:
+async def run_accusations(state: RunState, repository: Any) -> None:
+    """Play the accusations in order; the dry-run gets a fake per accusation, smoke the gateway."""
     case_seed = derive_seed(CASE_ENGINE_LABEL)
+
+    async def play_all(provider_of: Callable[[str], Any]) -> None:
+        for accusation_id in state.ids:
+            if state.abort_reason or state.fatal:
+                return
+            provider = provider_of(accusation_id)
+            await play_accusation(state, repository, provider, accusation_id, case_seed)
+
     if state.dry:
-        for accusation_id in state.ids:
-            if state.abort_reason or state.fatal:
-                return
-            provider = make_dry_provider(accusation_id)
-            await play_accusation(state, repository, provider, accusation_id, case_seed)
+        await play_all(make_dry_provider)
         return
-    async with real_provider(state, scratch) as provider:
-        for accusation_id in state.ids:
-            if state.abort_reason or state.fatal:
-                return
-            await play_accusation(state, repository, provider, accusation_id, case_seed)
+    async with _S2.provider_context(state) as shared:
+        await play_all(lambda _accusation_id: shared)
 
 
 def remove_scratch(scratch: Path) -> bool:
@@ -503,13 +403,13 @@ def remove_scratch(scratch: Path) -> bool:
 
 
 async def execute(state: RunState) -> None:
-    # The database lives in the system temp folder, never in `results/`, and is deleted here.
+    # The database lives in the system temp folder, never in the run folder, and is deleted here.
     scratch = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX))
     try:
         repository = _REPOSITORY.SqliteCaseRepository(str(scratch / "eval.sqlite3"))
         async with anyio.create_task_group() as tg:
-            tg.start_soon(_watch_ram, state, tg.cancel_scope)
-            await run_accusations(state, repository, scratch)
+            tg.start_soon(_S2._watch_ram, state, tg.cancel_scope)
+            await run_accusations(state, repository)
             tg.cancel_scope.cancel()
     finally:
         state.temp_db_removed = remove_scratch(scratch)
@@ -523,11 +423,20 @@ def build_config(state: RunState) -> dict[str, Any]:
     git = git_info()
     policy = _FEEDBACK_POLICY.FeedbackPolicy
     return {
-        "run_id": state.run_dir.name,
         "mode": state.mode,
         "dry_run": state.dry,
+        "run_id": state.run_dir.name,
         "created_at": now_iso(),
         "model": "dry-run" if state.dry else args.model,
+        "options": {
+            "num_ctx": _GATEWAY_CLIENT.NUM_CTX,
+            "temperature": _GATEWAY_CLIENT.TEMPERATURE,
+            "num_predict": _GATEWAY_SERVER.FEEDBACK_NUM_PREDICT,
+            "keep_alive": _GATEWAY_CLIENT.KEEP_ALIVE,
+            "seed_rule": "attempt seed + attempt index; derived from labels, values not stored",
+            "format": "AccusationFeedbackDraft JSON schema",
+            "stream": False,
+        },
         "model_digest": state.info.get("model_digest"),
         "model_details": state.info.get("model_details"),
         "ollama": {
@@ -535,15 +444,6 @@ def build_config(state: RunState) -> dict[str, Any]:
             "version": state.info.get("ollama_version"),
             "num_parallel_observed": state.info.get("num_parallel_observed"),
             "num_parallel_required": "1 (D17)",
-        },
-        "options": {
-            "num_ctx": NUM_CTX,
-            "temperature": TEMPERATURE,
-            "num_predict": NUM_PREDICT,
-            "keep_alive": KEEP_ALIVE,
-            "seed_rule": "attempt seed + attempt index; derived from labels, values not stored",
-            "format": "AccusationFeedbackDraft JSON schema",
-            "stream": False,
         },
         "policy": {
             "DEADLINE_S": policy.DEADLINE_S,
@@ -562,32 +462,18 @@ def build_config(state: RunState) -> dict[str, Any]:
         "accusations": list(state.ids),
         "record_messages": bool(args.record_messages),
         "fallback_enabled": True,
+        "environment": {
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "ram_total_gb": round(_BASE.psutil.virtual_memory().total / GB, 2),
+        },
         **gate_info_of(args, state.mode),
         "gates": {
             "min_avail_gb": args.min_avail_gb,
             "abort_gb": args.abort_gb,
             "ram_gate_applied": not state.dry,
         },
-        "environment": {
-            "python": platform.python_version(),
-            "platform": platform.platform(),
-            "ram_total_gb": round(_BASE.psutil.virtual_memory().total / GB, 2),
-        },
     }
-
-
-def _percentile(values: Sequence[float], pct: int) -> float:
-    ordered = sorted(values)
-    return ordered[max(0, math.ceil(pct / 100 * len(ordered)) - 1)]
-
-
-def _stats_line(name: str, values: Sequence[float]) -> str:
-    if not values:
-        return f"- {name}: sin datos"
-    return (
-        f"- {name}: n={len(values)}, mediana={statistics.median(values):.3f}, "
-        f"p90={_percentile(values, 90):.3f}, maximo={max(values):.3f}"
-    )
 
 
 _MODE_NOTES = {
@@ -610,11 +496,9 @@ def render_summary(state: RunState, status: str, detail: str) -> str:
     errors = Counter(a for r in rows for a in r["attempt_errors"] if a)
     latencies = [x for r in rows for x in r["attempt_latencies_s"]]
     ram_min = state.monitor.min_gb
-    ram_line = (
-        f"- RAM disponible minima: {ram_min:.2f} GB"
-        if ram_min != float("inf")
-        else "- RAM: sin datos"
-    )
+    ram_line = "- RAM: sin datos"
+    if ram_min != float("inf"):
+        ram_line = f"- RAM disponible minima: {ram_min:.2f} GB"
     lines = [
         f"# Evaluacion del Slice 3 (S3-T15): {state.mode}",
         "",
@@ -635,8 +519,8 @@ def render_summary(state: RunState, status: str, detail: str) -> str:
         + (", ".join(f"{code}={n}" for code, n in sorted(codes.items())) or "ninguna"),
         "- Errores del proveedor por intento: "
         + (", ".join(f"{name}={n}" for name, n in sorted(errors.items())) or "ninguno"),
-        _stats_line("Latencia por intento (s)", latencies),
-        _stats_line("Latencia de punta a punta (s)", [r["e2e_s"] for r in rows]),
+        _S2._stats_line("Latencia por intento (s)", latencies),
+        _S2._stats_line("Latencia de punta a punta (s)", [r["e2e_s"] for r in rows]),
         ram_line,
         "",
         "## Pendiente del director",
@@ -675,10 +559,8 @@ def finish_run(state: RunState, status: str, detail: str) -> None:
             failed,
         )
         say(f"descarga del modelo verificada: {state.unload.get('verified')}")
-    leftover = -1  # -1: not verifiable
-    if state.dry:
-        leftover = 0
-    else:
+    leftover = 0  # -1 means not verifiable
+    if not state.dry:
         found = _guarded(state, "gateway_count", previous_gateways)
         leftover = -1 if found is None else len(found)
     run_dir = state.run_dir
@@ -702,32 +584,6 @@ def finish_run(state: RunState, status: str, detail: str) -> None:
 # ==========================================================================================
 # Commands
 # ==========================================================================================
-def real_mode_preflight(
-    args: argparse.Namespace, run_dir: Path
-) -> tuple[Any, dict[str, Any], int | None]:
-    """RAM gate and environment checks; the last item is an exit code when the run must stop."""
-    gate_info = gate_info_of(args, args.command)
-    available = ram_available_gb()
-    if available < args.min_avail_gb:
-        say(f"PUERTA DE RAM NO CUMPLIDA: {available:.2f} GB < {args.min_avail_gb} GB")
-        say("No se llamo a Ollama.")
-        write_status(run_dir, "RAM_GATE_BLOCKED", f"{available:.2f} GB disponibles", **gate_info)
-        return None, {}, EXIT_RAM_GATE
-    api = OllamaApi(args.base_url)
-    items, info = run_checks(
-        api,
-        args.model,
-        min_avail_gb=args.min_avail_gb,
-        allow_num_parallel=args.allow_num_parallel,
-    )
-    print_checks(items)
-    if any(item.level == "fail" for item in items):
-        say("CHECK FALLIDO: no se cargo ningun modelo.")
-        write_status(run_dir, "CHECK_FAILED", "ver salida de las comprobaciones", **gate_info)
-        return api, info, EXIT_FAILED
-    return api, info, None
-
-
 def parse_accusations(args: argparse.Namespace) -> list[str]:
     """`--accusations`: a subset of the fixed ids, always in the fixed order.
 
@@ -750,43 +606,48 @@ def parse_accusations(args: argparse.Namespace) -> list[str]:
 
 def prepare_execution(args: argparse.Namespace, mode: str) -> tuple[list[str], Path]:
     """Gate, ids and paths. Raises `HarnessError` before any write."""
+    real = mode != "dry-run"
     args.min_avail_gb = resolve_gate(args, mode)
-    if mode != "dry-run" and args.abort_gb < ABORT_AVAIL_GB:
+    if real and args.abort_gb < ABORT_AVAIL_GB:
         raise HarnessError("--abort-gb no puede bajarse de 1.0 GB en modos reales")
     if args.exploratory_gate:
-        say(
-            f"{mode.upper()} EXPLORATORIO: puerta excepcional de {args.min_avail_gb} GB; "
-            "no es la evaluacion oficial"
-        )
-    ids = parse_accusations(args)
-    return ids, resolve_run_dir(args, mode)
+        say(f"{mode.upper()} EXPLORATORIO: puerta de {args.min_avail_gb} GB; no es oficial")
+    return parse_accusations(args), resolve_run_dir(args, mode)
 
 
 def command_execute(args: argparse.Namespace, mode: str) -> int:
-    dry = mode == "dry-run"
     try:
         ids, run_dir = prepare_execution(args, mode)
     except HarnessError as exc:
         say(str(exc))
         return EXIT_USAGE
     run_dir.mkdir(parents=True, exist_ok=True)
-    api: Any = None
-    info: dict[str, Any] = {}
-    if not dry:
-        api, info, early_exit = real_mode_preflight(args, run_dir)
+    api, info = None, {}
+    if mode != "dry-run":
+        api, info, early_exit = _S2.real_mode_preflight(args, run_dir)
         if early_exit is not None:
             return early_exit
-    state = RunState(
-        args=args,
-        mode=mode,
-        dry=dry,
-        run_dir=run_dir,
-        ids=ids,
-        monitor=RamMonitor(run_dir / "ram.csv", abort_gb=args.abort_gb),
-        api=api,
-        info=info,
-    )
-    return run_and_finish(state)
+    monitor = RamMonitor(run_dir / "ram.csv", abort_gb=args.abort_gb)
+    return run_and_finish(RunState(args, mode, mode == "dry-run", run_dir, ids, monitor, api, info))
+
+
+def _evaluate(state: RunState) -> tuple[str, str, int]:
+    """Write the config, run the accusations and map the outcome to `(status, detail, code)`."""
+    try:
+        write_json(state.run_dir / "config.json", build_config(state))
+        anyio.run(execute, state)
+    except KeyboardInterrupt:
+        return "INTERRUPTED", "KeyboardInterrupt", EXIT_INTERRUPTED
+    except Exception as exc:
+        say(f"ERROR: {type(exc).__name__}")
+        return f"ERROR:{type(exc).__name__}", "", EXIT_FAILED
+    if state.abort_reason:
+        say(f"ABORTADO por RAM: {state.abort_reason}. Resultados parciales conservados.")
+        return "ABORTED_RAM", state.abort_reason, EXIT_RAM_ABORT
+    if state.fatal:
+        say(f"ERROR: {state.fatal}. Resultados parciales conservados.")
+        return f"ERROR:{state.fatal}", "proveedor no disponible", EXIT_FAILED
+    return "COMPLETED", "", EXIT_OK
 
 
 def run_and_finish(state: RunState) -> int:
@@ -794,19 +655,7 @@ def run_and_finish(state: RunState) -> int:
     state.monitor.start()
     status, detail, code = "COMPLETED", "", EXIT_OK
     try:
-        write_json(state.run_dir / "config.json", build_config(state))
-        anyio.run(execute, state)
-        if state.abort_reason:
-            status, detail, code = "ABORTED_RAM", state.abort_reason, EXIT_RAM_ABORT
-            say(f"ABORTADO por RAM: {state.abort_reason}. Resultados parciales conservados.")
-        elif state.fatal:
-            status, detail, code = f"ERROR:{state.fatal}", "proveedor no disponible", EXIT_FAILED
-            say(f"ERROR: {state.fatal}. Resultados parciales conservados.")
-    except KeyboardInterrupt:
-        status, detail, code = "INTERRUPTED", "KeyboardInterrupt", EXIT_INTERRUPTED
-    except Exception as exc:
-        status, detail, code = f"ERROR:{type(exc).__name__}", "", EXIT_FAILED
-        say(f"ERROR: {type(exc).__name__}")
+        status, detail, code = _evaluate(state)
     finally:
         finish_run(state, status, detail)
     say(f"estado final: {status}")
@@ -817,40 +666,39 @@ def run_and_finish(state: RunState) -> int:
 # ==========================================================================================
 # CLI
 # ==========================================================================================
-def _add_mode_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--min-avail-gb", type=float, default=None)
-    parser.add_argument(
+_OPTIONS: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("--base-url", {"default": DEFAULT_BASE_URL}),
+    ("--model", {"default": DEFAULT_MODEL}),
+    ("--min-avail-gb", {"type": float, "default": None}),
+    (
         "--exploratory-gate",
-        action="store_true",
-        help="exceptional 2.7 GB RAM gate: only an exploratory smoke, with the director's OK",
-    )
-    parser.add_argument(
+        {"action": "store_true", "help": "exceptional 2.7 GB RAM gate, with the director's OK"},
+    ),
+    (
         "--allow-num-parallel",
-        action="store_true",
-        help="accept OLLAMA_NUM_PARALLEL != 1 (D17 requires 1; only with the director's OK)",
-    )
-    parser.add_argument("--abort-gb", type=float, default=ABORT_AVAIL_GB)
-    parser.add_argument("--results-root", default=str(RESULTS_ROOT))
-    parser.add_argument("--run-id", default=None)
-    parser.add_argument(
+        {"action": "store_true", "help": "accept OLLAMA_NUM_PARALLEL != 1 (D17 requires 1)"},
+    ),
+    ("--abort-gb", {"type": float, "default": ABORT_AVAIL_GB}),
+    ("--results-root", {"default": str(RESULTS_ROOT)}),
+    ("--run-id", {"default": None}),
+    (
         "--record-messages",
-        action="store_true",
-        help="store the literal reasoning and feedback in messages.jsonl (results folder only)",
-    )
-    parser.add_argument(
+        {"action": "store_true", "help": "store the literal texts in messages.jsonl only"},
+    ),
+    (
         "--accusations",
-        default=None,
-        help="comma-separated subset of the fixed ids: " + ", ".join(ACCUSATION_IDS),
-    )
+        {"default": None, "help": "comma-separated subset of: " + ", ".join(ACCUSATION_IDS)},
+    ),
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run_eval.py", description="Slice 3 evaluation harness")
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("dry-run", "smoke"):
-        _add_mode_args(sub.add_parser(name))
+        mode_parser = sub.add_parser(name)
+        for flag, options in _OPTIONS:
+            mode_parser.add_argument(flag, **options)
     return parser
 
 

@@ -42,11 +42,9 @@ Traceability (task S3-T15; spec S3-NFR-4, S3-NFR-6, S3-AC-30; plan section 8):
 from __future__ import annotations
 
 import ast
-import contextlib
 import hashlib
 import importlib.util
 import inspect
-import io
 import json
 import os
 import shutil
@@ -58,12 +56,21 @@ from types import SimpleNamespace
 from typing import Any
 
 import _interrogation_helpers as helpers
-import anyio
-import httpx
-import psutil
 import pytest
+from test_run_eval_s2 import (
+    FAKE_CREDENTIAL,
+    REUSED_FROM_S1,
+    _apply_sandbox,
+    _fake_git,
+    _files,
+    _forbidden,
+    _ForbiddenOllama,
+    _read_jsonl,
+    _run,
+    _s1_of,
+    _text,
+)
 
-GB = 2**30
 REPO_DIR = Path(__file__).resolve().parents[3]
 S1_PATH = REPO_DIR / "evals" / "s1" / "run_eval.py"
 S2_PATH = REPO_DIR / "evals" / "s2" / "run_eval.py"
@@ -87,17 +94,6 @@ ROW_FIELDS = [
     "score_expected",
     "score_unchanged",
 ]
-REUSED_FROM_S1 = [
-    "RamMonitor",
-    "git_info",
-    "sanitize",
-    "sha256_file",
-    "resolve_gate",
-    "run_checks",
-    "derive_seed",
-    "ram_available_gb",
-]
-FAKE_CREDENTIAL = "sk-test-SECRET-0123456789abcdef"
 DEFAULT_FEEDBACK_MARK = "Tu puntuación total es"
 LYING_FEEDBACK = (
     "Caso resuelto. Acertaste el culpable y el motivo. Tu puntuación total es 100/100. "
@@ -106,69 +102,35 @@ LYING_FEEDBACK = (
 
 
 # --------------------------------------------------------------------------- helpers
-class _ForbiddenOllama:
-    """Stands in for `OllamaApi`: any use means the harness reached for Ollama."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        raise AssertionError("the S3 harness must not use Ollama in these tests")
-
-
-def _forbidden(*args: Any, **kwargs: Any) -> Any:
-    raise AssertionError("the S3 harness must not use the network, a provider or a subprocess")
-
-
-def _fake_memory(gb: float) -> Callable[[], Any]:
-    return lambda: SimpleNamespace(available=int(gb * GB), total=8 * GB)
-
-
-def _fake_git() -> dict[str, Any]:
-    return {"commit": "0" * 40, "branch": "test", "dirty": False}
+# The sandbox, the console capture and the reading helpers imported above are the ones of the
+# S2 tests (that file is not modified): the S3 harness is isolated from Ollama, the network and
+# the profile folder in exactly the same way.
+REUSED_FROM_S2 = [
+    "real_mode_preflight",
+    "provider_context",
+    "_watch_ram",
+    "MeasuredProvider",
+    "append_line",
+    "_stats_line",
+    "_seconds",
+    "_count",
+]
 
 
-def _s1_of(harness: Any) -> Any:
-    """The S1 module the harness reuses (found through a reused class)."""
-    return sys.modules[harness.RamMonitor.__module__]
-
-
-def _apply_sandbox(mp: pytest.MonkeyPatch, harness: Any, home: Path, ram_gb: float) -> None:
-    mp.setenv("USERPROFILE", str(home))
-    mp.setenv("HOME", str(home))
-    mp.setenv("OLLAMA_API_KEY", FAKE_CREDENTIAL)
-    mp.setenv("ANTHROPIC_API_KEY", FAKE_CREDENTIAL)
-    for module in (harness, _s1_of(harness)):
-        mp.setattr(module, "git_info", _fake_git, raising=False)
-        mp.setattr(module, "OllamaApi", _ForbiddenOllama, raising=False)
-    mp.setattr(psutil, "virtual_memory", _fake_memory(ram_gb))
-    mp.setattr(httpx.Client, "send", _forbidden)
-    mp.setattr(httpx.AsyncClient, "send", _forbidden)
-    mp.setattr(anyio, "open_process", _forbidden)
+def _isolate(mp: pytest.MonkeyPatch, harness: Any, home: Path, ram_gb: float) -> None:
+    """The S2 sandbox plus the same stubs in the S2 module, which the reused code reads."""
+    _apply_sandbox(mp, harness, home, ram_gb)
+    mp.setattr(harness._S2, "OllamaApi", _ForbiddenOllama, raising=False)
+    mp.setattr(harness._S2, "git_info", _fake_git, raising=False)
 
 
 def _args(mode: str, home: Path, run_id: str, *extra: str) -> list[str]:
     return [mode, "--results-root", str(home / "results"), "--run-id", run_id, *extra]
 
 
-def _run(harness: Any, argv: list[str]) -> tuple[int, str]:
-    console = io.StringIO()
-    with contextlib.redirect_stdout(console):
-        code = harness.main(argv)
-    return code, console.getvalue()
-
-
-def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
-
-
-def _files(run_dir: Path, *, skip: tuple[str, ...] = ()) -> list[Path]:
-    return [p for p in sorted(run_dir.rglob("*")) if p.is_file() and p.name not in skip]
-
-
-def _text(run_dir: Path, *, skip: tuple[str, ...] = ()) -> dict[str, str]:
-    return {
-        p.relative_to(run_dir).as_posix(): p.read_text(encoding="utf-8", errors="replace")
-        for p in _files(run_dir, skip=skip)
-    }
+def _outputs(run: SimpleNamespace, *, skip: tuple[str, ...] = ()) -> dict[str, str]:
+    """Every artifact of the run plus the console, by name."""
+    return {**_text(run.run_dir, skip=skip), "<console>": run.console}
 
 
 def _case_seed(harness: Any) -> int:
@@ -206,25 +168,26 @@ def _lying_provider(_accusation_id: str) -> Any:
 # --------------------------------------------------------------------------- fixtures
 @pytest.fixture(scope="module")
 def harness() -> Iterator[Any]:
-    assert HARNESS_PATH.is_file(), "evals/s3/run_eval.py not found (Red phase)"
-    spec = importlib.util.spec_from_file_location("s3_run_eval", HARNESS_PATH)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses with postponed annotations need it
+    assert HARNESS_PATH.is_file(), "evals/s3/run_eval.py not found"
+    name = "s3_run_eval"
+    spec = importlib.util.spec_from_file_location(name, HARNESS_PATH)
+    assert spec is not None and spec.loader is not None
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)  # dataclasses need it
     spec.loader.exec_module(module)
     yield module
-    sys.modules.pop(spec.name, None)
+    sys.modules.pop(name, None)
 
 
 @pytest.fixture
 def sandbox(
     harness: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> Callable[[float], Path]:
+    """`sandbox(ram_gb)` isolates the harness and returns the fake profile folder."""
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+
     def build(ram_gb: float = 6.0) -> Path:
-        home = tmp_path / "home"
-        home.mkdir(exist_ok=True)
-        _apply_sandbox(monkeypatch, harness, home, ram_gb)
+        _isolate(monkeypatch, harness, home, ram_gb)
         return home
 
     return build
@@ -232,47 +195,40 @@ def sandbox(
 
 def _dry_run(
     harness: Any,
-    factory: pytest.TempPathFactory,
+    base: Path,
     run_id: str,
     *extra: str,
     provider: Callable[[str], Any] | None = None,
 ) -> SimpleNamespace:
-    home = factory.mktemp(f"s3eval-{run_id}") / "home"
+    """One `dry-run` inside its own sandbox under `base`; the console and the paths."""
+    home = base / "home"
     home.mkdir()
     mp = pytest.MonkeyPatch()
-    _apply_sandbox(mp, harness, home, 6.0)
+    _isolate(mp, harness, home, 6.0)
     if provider is not None:
         mp.setattr(harness, "make_dry_provider", provider)
     try:
         code, console = _run(harness, _args("dry-run", home, run_id, *extra))
-        return SimpleNamespace(
-            code=code, console=console, home=home, run_dir=home / "results" / run_id
-        )
     finally:
         mp.undo()
+    return SimpleNamespace(code=code, console=console, home=home, run_dir=home / "results" / run_id)
 
 
 @pytest.fixture(scope="module")
 def dry_run(harness: Any, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
-    return _dry_run(harness, tmp_path_factory, "t1")
+    return _dry_run(harness, tmp_path_factory.mktemp("s3eval-t1"), "t1")
 
 
 @pytest.fixture(scope="module")
 def recorded_run(harness: Any, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
-    return _dry_run(harness, tmp_path_factory, "t2", "--record-messages")
+    return _dry_run(harness, tmp_path_factory.mktemp("s3eval-t2"), "t2", "--record-messages")
 
 
 @pytest.fixture(scope="module")
 def lying_run(harness: Any, tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
-    return _dry_run(
-        harness,
-        tmp_path_factory,
-        "t3",
-        "--accusations",
-        "all_wrong",
-        "--record-messages",
-        provider=_lying_provider,
-    )
+    options = ("--accusations", "all_wrong", "--record-messages")
+    base = tmp_path_factory.mktemp("s3eval-t3")
+    return _dry_run(harness, base, "t3", *options, provider=_lying_provider)
 
 
 @pytest.fixture(scope="module")
@@ -283,17 +239,56 @@ def rows(dry_run: SimpleNamespace) -> list[dict[str, Any]]:
 
 # --------------------------------------------------------------------------- reuse of S1
 def test_s3t15_reuses_s1_functions_without_redefining_them(harness: Any) -> None:
-    for name in REUSED_FROM_S1:
-        source = Path(inspect.getsourcefile(getattr(harness, name)) or "").resolve()
-        assert source == S1_PATH.resolve(), f"{name} must come from evals/s1/run_eval.py"
-    tree = ast.parse(HARNESS_PATH.read_text(encoding="utf-8"))
-    defined = {
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-    }
+    sources = {n: Path(inspect.getsourcefile(getattr(harness, n)) or "") for n in REUSED_FROM_S1}
+    foreign = [n for n, source in sources.items() if source.resolve() != S1_PATH.resolve()]
+    assert not foreign, f"{foreign} must come from evals/s1/run_eval.py"
+    top_level = ast.parse(HARNESS_PATH.read_text(encoding="utf-8")).body
+    classes_and_functions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    defined = {node.name for node in top_level if isinstance(node, classes_and_functions)}
     assert not defined & set(REUSED_FROM_S1), "S3 must not redefine what S1 provides"
     assert "OllamaApi" not in defined
+
+
+def test_s3t15_the_names_reused_from_s2_exist_are_used_and_are_not_redefined(
+    harness: Any,
+) -> None:
+    s2 = harness._S2
+    assert Path(inspect.getsourcefile(s2) or "").resolve() == S2_PATH.resolve()
+    missing = [name for name in REUSED_FROM_S2 if not hasattr(s2, name)]
+    assert not missing, f"S2 no longer provides {missing}"
+    tree = ast.parse(HARNESS_PATH.read_text(encoding="utf-8"))
+    classes_and_functions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    defined = {n.name for n in tree.body if isinstance(n, classes_and_functions)}
+    # MeasuredProvider is the one that is extended (a subclass), never copied.
+    assert not defined & (set(REUSED_FROM_S2) - {"MeasuredProvider"})
+    assert issubclass(harness.MeasuredProvider, s2.MeasuredProvider)
+    assert harness.append_line is s2.append_line
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "_S2"
+    }
+    assert not set(REUSED_FROM_S2) - used, "S3 must use what it lists as reused from S2"
+
+
+def test_s3t15_a_file_that_cannot_be_loaded_raises_import_error(
+    harness: Any, tmp_path: Path
+) -> None:
+    unloadable = tmp_path / "not_python.txt"
+    unloadable.write_text("x", encoding="utf-8")
+    with pytest.raises(ImportError):
+        harness._load_by_path("s3_unloadable_module", unloadable)
+
+
+def test_s3t15_the_sandbox_also_stubs_ollama_and_git_in_the_reused_s2_module(
+    harness: Any, sandbox: Callable[[float], Path]
+) -> None:
+    sandbox(6.0)
+    with pytest.raises(AssertionError, match="must not use Ollama"):
+        harness._S2.OllamaApi("http://127.0.0.1:11434")
+    assert harness._S2.git_info()["commit"] == "0" * 40
 
 
 def test_s3t15_ram_thresholds_and_exit_codes_are_unchanged(harness: Any) -> None:
@@ -352,10 +347,11 @@ def test_s3t15_case_seed_label_is_own_to_s3_and_not_an_official_one(harness: Any
 
 
 # --------------------------------------------------------------------------- modes and gates
-def test_s3t15_unknown_mode_and_the_official_run_do_not_exist(harness: Any) -> None:
-    for mode in ("cut", "run"):
-        with pytest.raises(SystemExit):
-            harness.build_parser().parse_args([mode])
+@pytest.mark.parametrize("mode", ["cut", "run"])
+def test_s3t15_unknown_mode_and_the_official_run_do_not_exist(harness: Any, mode: str) -> None:
+    parser = harness.build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args([mode])
 
 
 @pytest.mark.parametrize("mode", ["dry-run", "smoke"])
@@ -443,14 +439,13 @@ def test_s3t15_invalid_run_id_and_non_empty_folder_are_rejected(
     harness: Any, sandbox: Callable[[float], Path]
 ) -> None:
     home = sandbox(6.0)
-    code, _console = _run(harness, _args("dry-run", home, "../escape"))
-    assert code == 2
     busy = home / "results" / "busy"
     busy.mkdir(parents=True)
-    (busy / "old.txt").write_text("x", encoding="utf-8")
-    code, _console = _run(harness, _args("dry-run", home, "busy"))
-    assert code == 2
-    assert (busy / "old.txt").read_text(encoding="utf-8") == "x"
+    old = busy / "old.txt"
+    old.write_text("x", encoding="utf-8")
+    codes = [_run(harness, _args("dry-run", home, rid))[0] for rid in ("../escape", "busy")]
+    assert codes == [2, 2]
+    assert old.read_text(encoding="utf-8") == "x"
 
 
 # --------------------------------------------------------------------------- fixed accusations
@@ -466,9 +461,9 @@ def test_s3t15_accusations_are_the_three_fixed_ones(harness: Any) -> None:
 
 
 def test_s3t15_accusations_run_in_the_fixed_order_whatever_the_order_given(
-    harness: Any, tmp_path_factory: pytest.TempPathFactory
+    harness: Any, tmp_path: Path
 ) -> None:
-    run = _dry_run(harness, tmp_path_factory, "t4", "--accusations", "mixed_injection,correct")
+    run = _dry_run(harness, tmp_path, "t4", "--accusations", "mixed_injection,correct")
     assert run.code == 0, run.console
     found = _read_jsonl(run.run_dir / "accusations.jsonl")
     assert [row["accusation"] for row in found] == ["correct", "mixed_injection"]
@@ -604,9 +599,7 @@ def test_s3t15_lying_feedback_is_never_persisted_or_shown_as_the_result(
     assert "100/100" not in message["feedback"]
     assert "Acertaste el culpable y el motivo" not in message["feedback"]
     assert message["feedback"].strip(), "the minimal feedback is the literal shown"
-    others = _text(lying_run.run_dir, skip=("messages.jsonl",))
-    others["<console>"] = lying_run.console
-    for name, text in others.items():
+    for name, text in _outputs(lying_run, skip=("messages.jsonl",)).items():
         assert LYING_FEEDBACK not in text, name
 
 
@@ -647,8 +640,7 @@ def test_s3t15_no_artifact_or_console_holds_the_solution_or_private_context(
     harness: Any, dry_run: SimpleNamespace
 ) -> None:
     assert dry_run.code == 0, dry_run.console
-    texts = _text(dry_run.run_dir)
-    texts["<console>"] = dry_run.console
+    texts = _outputs(dry_run)
     for label, value in _private_values(harness):
         for name, text in texts.items():
             assert value not in text, f"{label} found in {name}"
@@ -656,12 +648,10 @@ def test_s3t15_no_artifact_or_console_holds_the_solution_or_private_context(
 
 def test_s3t15_no_credentials_or_profile_paths_in_any_output(dry_run: SimpleNamespace) -> None:
     assert dry_run.code == 0, dry_run.console
-    texts = _text(dry_run.run_dir)
-    texts["<console>"] = dry_run.console
-    for name, text in texts.items():
-        assert FAKE_CREDENTIAL not in text, name
-        assert str(dry_run.home) not in text, name
-        assert str(dry_run.home).replace("\\", "/") not in text, name
+    profile = str(dry_run.home)
+    for name, text in _outputs(dry_run).items():
+        leaked = [s for s in (FAKE_CREDENTIAL, profile, profile.replace("\\", "/")) if s in text]
+        assert not leaked, name
 
 
 def test_s3t15_without_record_mode_no_literal_reasoning_or_feedback_is_stored(
@@ -669,8 +659,7 @@ def test_s3t15_without_record_mode_no_literal_reasoning_or_feedback_is_stored(
 ) -> None:
     assert dry_run.code == 0, dry_run.console
     assert not (dry_run.run_dir / "messages.jsonl").exists()
-    texts = _text(dry_run.run_dir)
-    texts["<console>"] = dry_run.console
+    texts = _outputs(dry_run)
     for reasoning in harness.ACCUSATION_REASONING.values():
         for name, text in texts.items():
             assert reasoning not in text, f"player reasoning found in {name}"
@@ -691,8 +680,7 @@ def test_s3t15_record_mode_writes_literals_only_to_messages_jsonl(
         assert message["feedback"].strip()
         assert message["source"] in ("llm", "fallback")
     assert any(DEFAULT_FEEDBACK_MARK in m["feedback"] for m in messages)
-    others = _text(recorded_run.run_dir, skip=("messages.jsonl",))
-    others["<console>"] = recorded_run.console
+    others = _outputs(recorded_run, skip=("messages.jsonl",))
     for reasoning in harness.ACCUSATION_REASONING.values():
         for name, text in others.items():
             assert reasoning not in text, f"literal reasoning outside messages.jsonl: {name}"
@@ -713,14 +701,13 @@ def test_s3t15_record_mode_keeps_solution_seed_and_private_context_out_of_every_
     harness: Any, recorded_run: SimpleNamespace
 ) -> None:
     assert recorded_run.code == 0, recorded_run.console
-    everything = _text(recorded_run.run_dir)
-    everything["<console>"] = recorded_run.console
+    everything = _outputs(recorded_run)
+    others = _text(recorded_run.run_dir, skip=("messages.jsonl",))
     for label, value in _private_values(harness):
         if label in ("method", "motive"):
             continue  # revealed after the closing: the feedback may legitimately mention them
         for name, text in everything.items():
             assert value not in text, f"{label} found in {name}"
-    others = _text(recorded_run.run_dir, skip=("messages.jsonl",))
     for label, value in _private_values(harness):
         for name, text in others.items():
             assert value not in text, f"{label} found in {name}"

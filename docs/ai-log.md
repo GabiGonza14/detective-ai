@@ -3990,6 +3990,26 @@
   - Validación final (salida real): pytest 4134/4134, `ruff check`
     limpio, Vitest 156/156, `tsc` sin errores, `vite build` correcto y
     Playwright 25/25 (Fake). Sin nuevas inferencias con el modelo real.
+  - PR #41 abierto (commit `483dc8f`). SonarCloud falló el Quality Gate
+    por **duplicación del 10,6 % en código nuevo** (máximo 3 %), además de
+    2 avisos en las pruebas del arnés. Medida local (ventanas de 10 líneas):
+    unas 216 líneas de `evals/s3/run_eval.py` copiadas de
+    `evals/s2/run_eval.py` y unas 102 de `test_run_eval_s3.py` copiadas de
+    las pruebas de S2 (SonarCloud no analiza `.ps1`).
+  - Refactor sin cambio de comportamiento (`qa-engineer`): el arnés de S3
+    carga ahora `evals/s2/run_eval.py` como módulo (sin modificarlo) y
+    reutiliza su comprobación previa, la sesión del gateway, la vigilancia
+    de RAM y la medición por intento; las pruebas importan los helpers de
+    S2. Duplicación local resultante: prácticamente 0. El reviewer
+    **aprobó** el refactor con 3 hallazgos menores, corregidos: el sandbox
+    también sustituye Ollama y git en el módulo de S2; `ImportError` si un
+    módulo no puede cargarse; y una prueba fija los nombres reutilizados de
+    S2 (`REUSED_FROM_S2`), para que un cambio en S2 falle en las pruebas y no
+    en un smoke real. El smoke no se repitió (sin más inferencias).
+  - Validación: arneses S1+S2+S3 280/280; `dry-run` real con salida 0;
+    backend 4135/4135 (ejecución anterior a las 3 últimas pruebas del
+    arnés) y `ruff check` limpio. El frontend no cambió desde la regresión
+    completa anterior (Vitest 156, `tsc`, build y Playwright 25).
 - Estado: bloque D completo; commit, push y PR autorizados por el director
   (09/12/2026). Pendientes: el merge del director, la rúbrica de S3-AC-30,
   los umbrales de S3-NFR-6, la latencia definitiva (S3-NFR-4), D-10, la

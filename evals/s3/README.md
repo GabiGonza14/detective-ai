@@ -55,8 +55,10 @@ su propia partida en una base SQLite **temporal** (carpeta temporal del sistema,
 nunca `results/`), con el caso canónico de una semilla derivada de la etiqueta
 propia de S3; la base se borra al terminar.
 
-Las puertas se reutilizan, sin cambios, de `evals/s1/run_eval.py` (importado como
-módulo y sin modificarlo): puerta estándar de 3,6 GB; 2,7 GB exactos con
+El arnés carga `evals/s2/run_eval.py` como módulo (y este a su vez `evals/s1/run_eval.py`)
+y reutiliza, sin modificarlos, la comprobación previa de RAM y de Ollama, la sesión del
+gateway, la medición por intento y las utilidades de archivos y sanitización; en S3 solo
+vive lo propio de la retroalimentación. Las puertas son las de S1: puerta estándar de 3,6 GB; 2,7 GB exactos con
 `--exploratory-gate` (modelo y URL predeterminados); aborto por debajo de 1,0 GB
 (`--abort-gb` no puede bajarse en `smoke`); `--min-avail-gb` solo puede subir la
 puerta; muestreo de RAM cada segundo; comprobación de Ollama, descarga del modelo
@@ -106,4 +108,5 @@ otra ruta se rechaza con salida 2):
 ## Dependencias
 
 Solo las ya instaladas en el backend (`app`, `contracts`, `gateway`, `mcp`,
-`psutil`, `anyio`). No añade dependencias.
+`psutil`, `anyio`, `pytest`: este último lo importa el módulo de S2 al cargarse). No
+añade dependencias.

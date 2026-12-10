@@ -171,7 +171,8 @@ def harness() -> Iterator[Any]:
     assert HARNESS_PATH.is_file(), "evals/s3/run_eval.py not found"
     name = "s3_run_eval"
     spec = importlib.util.spec_from_file_location(name, HARNESS_PATH)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = sys.modules[name] = importlib.util.module_from_spec(spec)  # dataclasses need it
     spec.loader.exec_module(module)
     yield module

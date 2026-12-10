@@ -86,6 +86,36 @@ class CaseRepository(Protocol):
 
     def list_discovered_evidence(self, game_id: str) -> list[dict[str, Any]]: ...
 
+    def list_games(self) -> list[dict[str, Any]]: ...
+
+
+class NoteRepository(Protocol):
+    """Synchronous persistence port of the notes; called from a worker thread."""
+
+    def list_notes(self, game_id: str) -> list[dict[str, Any]]: ...
+
+    def add_note(self, game_id: str, text: str, created_at: str) -> dict[str, Any]: ...
+
+    def update_note(
+        self, game_id: str, note_id: str, text: str, updated_at: str
+    ) -> dict[str, Any] | None: ...
+
+    def delete_note(self, game_id: str, note_id: str) -> bool: ...
+
+
+class HintRepository(Protocol):
+    """Synchronous persistence port of the hints used; called from a worker thread."""
+
+    def list_hints(self, game_id: str) -> list[dict[str, Any]]: ...
+
+    def append_hint(
+        self, game_id: str, index: int, key: str, text: str, created_at: str
+    ) -> None: ...
+
+
+class HintSlotTaken(Exception):
+    """The index or the key of a hint is already taken in that game."""
+
 
 class TurnConflict(Exception):
     """The (game, suspect, turn index) slot of an interrogation turn is already taken."""

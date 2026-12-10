@@ -1,7 +1,9 @@
-# API pública — Detective AI (Slices 1, 2 y 3)
+# API pública — Detective AI (Slices 1, 2, 3 y 4)
 
 - **Estado:** documentación viva. S1: T17 (Issue #24), 07/12/2026. S2:
-  S2-T16 (Issue #26), 08/12/2026. S3: S3-T16, 09/12/2026. Describe el
+  S2-T16 (Issue #26), 08/12/2026. S3: S3-T16, 09/12/2026. S4: S4-T19
+  (Issue #44, B1+B2), 10/12/2026, contrastada con
+  `test_api_{notes,games_list,hints,levels}.py`. Describe el
   código implementado en `backend/app/api/` (`routes.py`, `dto.py`,
   `errors.py`), contrastado con
   `backend/tests/integration/test_api_interrogation.py` y
@@ -13,8 +15,10 @@
   `docs/specs/slice-3/plan.md` §6, y el código citado.
 - **Ámbito:** rutas de S1 (RF01, RF02, RF03, RF06 y RF12), de S2 (RF04 y
   RF05: interrogatorio con memoria) y de S3 (RF08 y RF09: acusación final,
-  evaluación, retroalimentación y revelación), solo en el nivel fácil. Sin
-  pistas ni imágenes.
+  evaluación, retroalimentación y revelación), solo en el nivel fácil; de S4
+  (B1+B2: RF07 notas, RF10 y RF11 lista y continuar, RF14 pistas
+  deterministas, y RF12 solo en parte: Medio y Difícil siguen no
+  disponibles). Sin imágenes.
 
 ## 1. Convenciones
 
@@ -31,7 +35,8 @@
 - Identificadores (`game_id`, `location_id`, `id` de sospechoso y de
   evidencia, `suspect_id`): UUID v4 aleatorios asignados al persistir. Las
   claves canónicas internas del motor no salen del repositorio.
-- Los parámetros de ruta `game_id`, `location_id` y `suspect_id`, y los
+- Los parámetros de ruta `game_id`, `location_id`, `suspect_id` y `note_id`
+  (S4), y los
   campos `suspect_id` y `evidence_ids` del cuerpo de la acusación, se
   declaran como `UUID`: un valor que no es UUID devuelve 422
   `INVALID_REQUEST`.
@@ -50,29 +55,44 @@
 | `GET /api/motives` (S3) | `list_motives` (síncrona) | 200 `list[MotiveDto]` | 404 `NOT_FOUND` solo si la ruta o el método no existen |
 | `POST /api/games/{game_id}/accusation` (S3) | `submit_accusation` | 201 `AccusationResultDto` | 422 `INVALID_REQUEST`, 422 `INVALID_ACCUSATION`, 409 `INFERENCE_IN_PROGRESS`, 409 `GAME_CLOSED`, 404 `GAME_NOT_FOUND`, 500 `INTERNAL_ERROR` |
 | `GET /api/games/{game_id}/accusation` (S3) | `get_accusation` | 200 `AccusationResultDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 409 `GAME_NOT_CLOSED`, 500 `INTERNAL_ERROR` |
+| `GET /api/games` (S4) | `list_games` | 200 `list[GameSummaryDto]` | 500 `INTERNAL_ERROR` |
+| `GET /api/games/{game_id}/notes` (S4) | `list_notes` | 200 `NotesDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 500 `INTERNAL_ERROR` |
+| `POST /api/games/{game_id}/notes` (S4) | `add_note` | 201 `NoteDto` | 422 `INVALID_REQUEST`, 422 `INVALID_NOTE`, 404 `GAME_NOT_FOUND`, 409 `GAME_CLOSED`, 409 `NOTE_LIMIT_REACHED`, 500 `INTERNAL_ERROR` |
+| `PUT /api/games/{game_id}/notes/{note_id}` (S4) | `update_note` | 200 `NoteDto` | 422 `INVALID_REQUEST`, 422 `INVALID_NOTE`, 404 `GAME_NOT_FOUND`, 404 `NOTE_NOT_FOUND`, 409 `GAME_CLOSED`, 500 `INTERNAL_ERROR` |
+| `DELETE /api/games/{game_id}/notes/{note_id}` (S4) | `delete_note` | 204 sin cuerpo | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 404 `NOTE_NOT_FOUND`, 409 `GAME_CLOSED`, 500 `INTERNAL_ERROR` |
+| `GET /api/games/{game_id}/hints` (S4) | `list_hints` | 200 `HintsDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 500 `INTERNAL_ERROR` |
+| `POST /api/games/{game_id}/hints` (S4, sin cuerpo) | `request_hint` | 201 `HintCreatedDto` | 422 `INVALID_REQUEST`, 404 `GAME_NOT_FOUND`, 409 `GAME_CLOSED`, 409 `HINT_LIMIT_REACHED`, 409 `NO_USEFUL_HINT`, 500 `INTERNAL_ERROR` |
 
 Detalle por ruta:
 
-- **`GET /api/levels`** devuelve la lista fija `LEVELS`:
+- **`GET /api/levels`** devuelve la lista `LEVELS`, sin cambios de forma ni
+  de contenido respecto a S1 (`LevelDto` sin `description`):
   `[{"id":"easy","label":"Fácil","available":true},
   {"id":"medium","label":"Medio","available":false},
-  {"id":"hard","label":"Difícil","available":false}]`.
-- **`POST /api/games`**, cuerpo `CreateGameRequest` (`{"level":"easy"}`):
-  1. si `level` es `medium` o `hard` (niveles con `available=false`) → 422
-     `LEVEL_NOT_AVAILABLE`;
-  2. si `level` no es un valor del enum de dominio `Level` (hoy solo `easy`)
-     → 422 `INVALID_LEVEL`;
+  {"id":"hard","label":"Difícil","available":false}]`. Desde S4,
+  `available` se deriva de `IMPLEMENTED_LEVELS` de `levels.py` (hoy solo
+  Fácil). Las descripciones son texto de la interfaz (`LEVEL_DESCRIPTIONS`).
+- **`POST /api/games`**, cuerpo `CreateGameRequest` (`{"level":"easy"}`).
+  Si `level` no es texto o supera 32 caracteres (por ejemplo,
+  `{"level": 3}`) → 422 `INVALID_REQUEST`, como en S1. Después:
+  1. si `level` es un nivel válido no implementado (`medium` o `hard`,
+     `available=false`) → 422 `LEVEL_NOT_AVAILABLE`;
+  2. si `level` no es un valor del enum de dominio `Level` (`easy`,
+     `medium`, `hard`) → 422 `INVALID_LEVEL`;
   3. si no, `GameService.create_game(Level.EASY)` genera, valida y persiste
      el caso, y responde 201 con `{"game_id":"…"}`. La petición es síncrona
-     (puede durar hasta 300 s; ver `architecture.md` §8).
+     (puede durar hasta 300 s; ver `architecture.md` §9).
+     `GameService.create_game` repite la comprobación de
+     `IMPLEMENTED_LEVELS` antes de tomar el gate (`LevelNotAvailable` → 422
+     `LEVEL_NOT_AVAILABLE`).
 
   Desde S2, el gate es compartido: si hay un turno de interrogatorio en
   curso, la respuesta es el mismo 409 `GENERATION_IN_PROGRESS` de S1, sin
   cambios de código ni de mensaje (plan de S2, P-2 = A). Lo mismo ocurre
   mientras una acusación espera la retroalimentación (S3-D-11).
 - **`GET /api/games/{game_id}`** devuelve el expediente público, con
-  `closed` (S3): `true` si la partida tiene acusación. Tras el cierre, el
-  resto de campos no cambia.
+  `closed` (S3): `true` si la partida tiene acusación, y `level` (S4,
+  aditivo). Tras el cierre, el resto de campos no cambia.
 - **`POST …/inspection`** comprueba que el lugar pertenece a la partida
   (404 `LOCATION_NOT_FOUND`) y después que la partida no está cerrada (409
   `GAME_CLOSED`, también para un lugar ya inspeccionado; S3-R-19), registra
@@ -165,12 +185,45 @@ Detalle por ruta:
   `GAME_NOT_CLOSED`, sin leer la solución. No toma el gate ni llama a la IA
   (S3-R-31). Si se consulta mientras el POST espera al Evaluador, devuelve
   la mínima; tras guardarse la aprobada, devuelve esta.
-- **Sin edición ni borrado:** no existen `PUT`, `PATCH` ni `DELETE` sobre las
-  rutas de S2 ni sobre `…/accusation`, ni rutas para un turno concreto, para
-  reiniciar la conversación, para rehacer la acusación o para regenerar la
-  retroalimentación. Esas peticiones, y un método no definido en una ruta
-  existente (por ejemplo `GET …/messages`, `POST …/conversation` o
-  `POST /api/motives`), responden 404 `NOT_FOUND` en JSON (nunca 405).
+- **`GET /api/games`** (S4) devuelve todas las partidas de la base local,
+  de la más reciente a la más antigua (`created_at DESC`, desempate por
+  inserción). Sin paginación ni filtro. No toma el gate ni llama a la IA:
+  responde aunque haya una inferencia en curso. `verdict` y `score` son
+  `null` en las partidas abiertas. Una base sin partidas devuelve `[]`.
+- **Notas** (S4). Comprobaciones en este orden, sin IA ni gate; la primera
+  que falla gana y no se escribe nada:
+  1. cuerpo `NoteRequest` y UUID válidos, `text` de como máximo 4.000
+     caracteres; si no → 422 `INVALID_REQUEST`;
+  2. `text` tras normalizar a NFC y recortar: de 1 a 500 caracteres, sin
+     caracteres de control (salvo `\n`), sustitutos ni controles
+     bidireccionales; si no → 422 `INVALID_NOTE` (en `POST` y `PUT`);
+  3. partida existente; si no → 404 `GAME_NOT_FOUND`;
+  4. en `PUT` y `DELETE`, nota de esa partida; si no → 404
+     `NOTE_NOT_FOUND` (también para una nota de otra partida);
+  5. partida sin acusación; si no → 409 `GAME_CLOSED`;
+  6. en `POST`, menos de 50 notas; si no → 409 `NOTE_LIMIT_REACHED`.
+
+  `GET …/notes` devuelve las notas por orden de creación y `limit` 50,
+  también con la partida cerrada. El texto guardado y devuelto es el
+  normalizado. `PUT` cambia solo el texto y `updated_at`.
+- **Pistas** (S4, deterministas, sin IA ni gate). `GET …/hints` devuelve
+  las pistas usadas por `index`, `limit` (3 en Fácil; 1 y 0 en la tabla
+  para Medio y Difícil) y `remaining`, también con la partida cerrada.
+  `POST …/hints` comprueba, en este orden: partida (404 `GAME_NOT_FOUND`),
+  cierre (409 `GAME_CLOSED`), límite del nivel (409 `HINT_LIMIT_REACHED`,
+  también con límite 0) y que exista una pista nueva (si no, 409
+  `NO_USEFUL_HINT` sin consumir cupo). Después guarda la pista y responde
+  201 con `index`, `text` y `remaining`. Dos `POST` simultáneos con una
+  pista restante → un 201 y un 409 `HINT_LIMIT_REACHED`. Las pistas no
+  cambian la puntuación de la acusación.
+- **Sin edición ni borrado** (salvo las notas de S4): no existen `PUT`,
+  `PATCH` ni `DELETE` sobre las rutas de S2, `…/accusation`, `…/hints` ni
+  `/api/games`, ni rutas para un turno concreto, para reiniciar la
+  conversación, para rehacer la acusación, para regenerar la
+  retroalimentación o para borrar partidas. Esas peticiones, y un método no
+  definido en una ruta existente (por ejemplo `GET …/messages`,
+  `POST …/conversation`, `POST /api/motives` o `PATCH …/notes/{note_id}`),
+  responden 404 `NOT_FOUND` en JSON (nunca 405).
 
 ### Rutas fuera de la API
 
@@ -189,7 +242,14 @@ Solo existen si `FRONTEND_DIST/index.html` existe (`main._mount_frontend`):
 | `CreateGameRequest` | `level` (`str`, máximo 32 caracteres) | Cuerpo de `POST /api/games` |
 | `LevelDto` | `id` (`str`), `label` (`str`), `available` (`bool`) | `GET /api/levels` |
 | `GameCreatedDto` | `game_id` (`str`) | Respuesta 201 de `POST /api/games` |
-| `CaseFileDto` | `game_id` (`str`), `title` (`str`), `discovery_time` (`str`, `HH:MM`), `origin` (`str`: `llm` o `template`), `victim` (`VictimDto`), `stolen_item` (`StolenItemDto`), `suspects` (`list[SuspectDto]`), `locations` (`list[LocationDto]`), `closed` (`bool`, S3) | Expediente |
+| `CaseFileDto` | `game_id` (`str`), `title` (`str`), `discovery_time` (`str`, `HH:MM`), `origin` (`str`: `llm` o `template`), `victim` (`VictimDto`), `stolen_item` (`StolenItemDto`), `suspects` (`list[SuspectDto]`), `locations` (`list[LocationDto]`), `closed` (`bool`, S3), `level` (`str`, S4) | Expediente |
+| `GameSummaryDto` (S4) | `game_id`, `title`, `level`, `created_at` (`str`), `closed` (`bool`), `verdict` (`str` o `null`), `score` (`int` o `null`), `hints_used` (`int`) | Elemento de `GET /api/games` |
+| `NoteRequest` (S4) | `text` (`str`, máximo 4.000; el dominio aplica 1..500 tras recortar) | Cuerpo de `POST …/notes` y `PUT …/notes/{note_id}` |
+| `NoteDto` (S4) | `id`, `text`, `created_at`, `updated_at` (`str`) | Una nota (201 del `POST`, 200 del `PUT`) |
+| `NotesDto` (S4) | `notes` (`list[NoteDto]`), `limit` (`int`, 50) | Respuesta de `GET …/notes` |
+| `HintDto` (S4) | `index` (`int`), `text` (`str`) | Una pista usada |
+| `HintsDto` (S4) | `hints` (`list[HintDto]`), `limit` (`int`), `remaining` (`int`) | Respuesta de `GET …/hints` |
+| `HintCreatedDto` (S4) | campos de `HintDto` + `remaining` (`int`) | Respuesta 201 de `POST …/hints` (objeto plano) |
 | `VictimDto` | `name`, `relation`, `description` (`str`) | Víctima o propietario |
 | `StolenItemDto` | `name`, `description` (`str`) | Objeto robado |
 | `SuspectDto` | `id`, `name`, `role`, `description` (`str`) | Sospechoso (parte pública) |
@@ -215,6 +275,8 @@ Ejemplos de forma (valores ilustrativos):
 - `ConversationDto` vacío: `{"suspect_id":"…","turns":[],"turn_limit":20,"turns_remaining":20}`.
 - `TurnCreatedDto` del primer turno: `{"index":0,"player_message":"…","suspect_reply":"…","turns_remaining":19}`.
 - `AccusationRequest`: `{"suspect_id":"…","motive_id":"revenge","evidence_ids":["…"],"reasoning":"…"}`.
+- `GameSummaryDto` abierta: `{"game_id":"…","title":"…","level":"easy","created_at":"2026-12-10T…+00:00","closed":false,"verdict":null,"score":null,"hints_used":1}`.
+- `HintCreatedDto` de la primera pista en Fácil: `{"index":0,"text":"Aún no has inspeccionado …","remaining":2}`.
 - `FeedbackDto` mínimo: `{"source":"fallback","text":"Caso resuelto. Puntuación: 80/100.\n…","notice":"No se pudo obtener la retroalimentación de la IA. Se muestra un resumen automático de tu resultado."}`.
 - Línea de `SolutionDto.timeline`: `"21:40 — {persona} roba {objeto} en {lugar}."` (plantillas fijas por tipo de evento).
 
@@ -242,6 +304,11 @@ Correspondencia con el almacenamiento (ver `data-model.md`):
 | `feedback` | `accusation_feedback.text` con `source="llm"` y `notice` nulo; sin fila, `minimal_feedback` calculada al leer con `source="fallback"` y el aviso |
 | `solution.culprit_name` / `method` / `motive` | `suspects_public.name` del culpable / `case_solution.method_text` / `case_solution.motive_text` |
 | `solution.theft_time` / `timeline` | Evento `theft` y eventos de `case_solution.timeline_json`, con las claves traducidas a nombres por `reveal` |
+| `CaseFileDto.level` (S4) | `games.level` |
+| `GameSummaryDto` (S4) | `games` (`id`, `level`, `created_at`), `case_public.title`; `closed` = existe la fila de `accusations`; `verdict` desde `accusations.culprit_correct` y `score` = `accusations.score` (solo cerradas); `hints_used` = filas de `game_hints` |
+| `NoteDto` (S4) | `game_notes` (`id`, `text`, `created_at`, `updated_at`) |
+| `NotesDto.limit` / `HintsDto.limit` (S4) | `MAX_NOTES` = 50 / `LEVEL_RULES[games.level].hint_limit` |
+| `HintDto.index` / `text` (S4) | `game_hints.hint_index` / `text`; `remaining` = límite − pistas usadas (mínimo 0) |
 
 Notas:
 
@@ -255,6 +322,7 @@ Notas:
 - `interrogation_turns.created_at` no se expone.
 - `accusations.scoring_version` y `created_at`, y
   `accusation_feedback.prompt_version` y `created_at`, no se exponen.
+- `game_hints.hint_key` y `created_at` no se exponen.
 
 ## 4. Datos que la API oculta
 
@@ -272,9 +340,11 @@ excepciones de la revelación descritas al final de esta sección):
   dossier de interrogatorio ni el contexto autorizado enviado al modelo;
 - los datos privados de las evidencias (`evidence_private`: tipo, postura
   `stance`, sospechoso al que apunta y hecho completo);
-- los metadatos internos de la partida (`games.level`, `created_at`,
-  `engine_version`, `catalog_version`, `model_id`, `attempts`) y de los
-  turnos (`interrogation_turns.created_at`, número de intentos);
+- los metadatos internos de la partida (`engine_version`,
+  `catalog_version`, `model_id`, `attempts`) y de los turnos
+  (`interrogation_turns.created_at`, número de intentos). Desde S4,
+  `games.level` y `games.created_at` son **públicos** (S4-D-4, S4-AC-37):
+  se sirven en el expediente (`level`) y en la lista;
 - las evidencias de lugares no inspeccionados ni su número;
 - las respuestas rechazadas, los códigos de las reglas S-n, N-n o F-n que
   fallaron y el feedback de reintento;
@@ -288,6 +358,11 @@ ese sospechoso en esa partida.
 
 `GET /api/motives` expone los ids y textos del catálogo completo, iguales
 para todas las partidas: no indican cuál es el motivo real (S3-AC-17).
+
+S4 añade solo datos del jugador y públicos: las notas de esa partida, las
+pistas entregadas (textos fijos calculados con el progreso público, sin
+método, motivo, hora del robo ni postura de evidencias) y la lista de
+partidas (veredicto y puntuación solo de las cerradas).
 
 **Revelación (S3):** solo las rutas `POST` y `GET …/accusation` de una
 partida **cerrada** revelan, en forma legible, el nombre del culpable, el
@@ -309,15 +384,20 @@ usuario.
 
 | HTTP | Código | Mensaje | Origen en el código |
 |---|---|---|---|
-| 422 | `INVALID_REQUEST` | «Solicitud no válida.» | `RequestValidationError`: cuerpo mal formado o ausente, campos extra, `level` no texto o de más de 32 caracteres, `message` ausente, nulo, no texto o de más de 4.000 caracteres, `game_id`/`location_id`/`suspect_id` que no son UUID; en S3, `AccusationRequest` con campos ausentes o de tipo incorrecto, `suspect_id` o algún `evidence_ids` que no son UUID, más de 10 evidencias, `reasoning` de más de 4.000 caracteres o `motive_id` de más de 64 |
-| 422 | `INVALID_LEVEL` | «Nivel no válido.» | `ApiError` en `create_game`: valor que no es un `Level` |
-| 422 | `LEVEL_NOT_AVAILABLE` | «Este nivel estará disponible próximamente.» | `ApiError` en `create_game`: `medium` o `hard` |
+| 422 | `INVALID_REQUEST` | «Solicitud no válida.» | `RequestValidationError`: cuerpo mal formado o ausente, campos extra, `level` no texto o de más de 32 caracteres, `message` ausente, nulo, no texto o de más de 4.000 caracteres, `game_id`/`location_id`/`suspect_id`/`note_id` que no son UUID; en S4, `NoteRequest` sin `text`, con `text` no texto, de más de 4.000 caracteres o con campos extra; en S3, `AccusationRequest` con campos ausentes o de tipo incorrecto, `suspect_id` o algún `evidence_ids` que no son UUID, más de 10 evidencias, `reasoning` de más de 4.000 caracteres o `motive_id` de más de 64 |
+| 422 | `INVALID_LEVEL` | «Nivel no válido.» | `ApiError` en `create_game`: texto que no es un `Level` (`easy`, `medium`, `hard`) |
+| 422 | `LEVEL_NOT_AVAILABLE` | «Este nivel estará disponible próximamente.» | `ApiError` en `create_game`: nivel válido no implementado (hoy `medium` o `hard`); también `LevelNotAvailable` de `GameService.create_game` (defensa en profundidad, S4) |
+| 422 | `INVALID_NOTE` (S4) | «Escribe una nota de 1 a 500 caracteres, sin caracteres especiales de control.» | `InvalidNote`: nota vacía o solo espacios, de más de 500 caracteres tras recortar, o con caracteres de control (salvo `\n`), sustitutos o controles bidireccionales |
+| 409 | `NOTE_LIMIT_REACHED` (S4) | «Has alcanzado el máximo de 50 notas en esta investigación.» | `NoteLimitReached`: alta de la nota 51.ª, también cuando el trigger `notes_limit` aborta la escritura |
+| 404 | `NOTE_NOT_FOUND` (S4) | «No se encontró la nota.» | `NoteNotFound`: la nota no existe o es de otra partida |
+| 409 | `HINT_LIMIT_REACHED` (S4) | «No quedan pistas en esta investigación.» | `HintLimitReached`: pistas usadas ≥ límite del nivel (también con límite 0); `HintSlotTaken` de la base |
+| 409 | `NO_USEFUL_HINT` (S4) | «Ahora no hay ninguna pista nueva. Repasa tus notas y las evidencias.» | `NoUsefulHint`: `select_hint` no encuentra pista nueva; no consume cupo |
 | 422 | `INVALID_MESSAGE` (S2) | «Escribe un mensaje de 1 a 500 caracteres, sin caracteres especiales de control.» | `InvalidMessage`: mensaje vacío o solo espacios, de más de 500 caracteres tras recortar, o con caracteres de control (salvo `\n`), sustitutos o controles bidireccionales |
 | 422 | `INVALID_ACCUSATION` (S3) | «Revisa la acusación: elige un sospechoso, un motivo y de 1 a 5 evidencias descubiertas, y explica tu razonamiento (máximo 1.000 caracteres, sin caracteres de control).» | `InvalidAccusation`: motivo fuera del catálogo; 0 o de 6 a 10 evidencias; evidencias duplicadas, de otra partida, inexistentes o no descubiertas; acusado que no es de la partida; razonamiento vacío, de más de 1.000 caracteres tras recortar o con caracteres de control (salvo `\n`), sustitutos o controles bidireccionales |
 | 409 | `GENERATION_IN_PROGRESS` | «Ya hay una generación en curso. Espera a que termine.» | `GenerationInProgress` en `POST /api/games`: gate ocupado por otra generación, por un turno o por una acusación; sin cola |
 | 409 | `INFERENCE_IN_PROGRESS` (S2) | «Hay una operación en curso. Espera a que termine.» | `InferenceInProgress` en `POST …/messages` y en `POST …/accusation` (S3): gate ocupado por un turno, una generación o una acusación; sin cola |
 | 409 | `TURN_LIMIT_REACHED` (S2) | «Has alcanzado el máximo de 20 preguntas a este sospechoso. Su conversación sigue disponible.» | `TurnLimitReached`: ya hay 20 turnos con ese sospechoso en esa partida |
-| 409 | `GAME_CLOSED` (S3) | «La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.» | `GameClosed`: segunda acusación (incluida la PK ocupada, `AccusationConflict`), mensaje o inspección en una partida cerrada, también cuando el trigger `inspections_closed` o `turns_closed` aborta la escritura |
+| 409 | `GAME_CLOSED` (S3) | «La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.» | `GameClosed`: segunda acusación (incluida la PK ocupada, `AccusationConflict`), mensaje o inspección en una partida cerrada, también cuando el trigger `inspections_closed` o `turns_closed` aborta la escritura. En S4, también alta, edición o borrado de notas y solicitud de pista en una partida cerrada (incluidos los abortos de `notes_closed_*` y `hints_closed`) |
 | 409 | `GAME_NOT_CLOSED` (S3) | «Todavía no has presentado tu acusación.» | `GameNotClosed` en `GET …/accusation` de una partida abierta |
 | 503 | `AI_UNAVAILABLE` | «El generador no está disponible. Inténtalo de nuevo.» | `AiUnavailable` en la generación (gateway u Ollama no disponibles, sesión `unconfirmed` o `closed`) |
 | 503 | `SUSPECT_UNAVAILABLE` (S2) | «El sospechoso no está disponible ahora. Inténtalo de nuevo.» | `SuspectUnavailable`: `InterrogationService` traduce `AiUnavailable` durante un turno; sin reintento |
@@ -326,7 +406,7 @@ usuario.
 | 502 | `GENERATION_FAILED` | «No se pudo generar el caso. Inténtalo de nuevo.» | `GenerationFailed(kind=narrative)`: narrativa rechazada en todos los intentos o plantilla de fallback rechazada (R-22) |
 | 502 | `REPLY_FAILED` (S2) | «El sospechoso no pudo responder. Inténtalo de nuevo.» | `ReplyFailed`: el último intento fue una respuesta inválida (esquema o validador S-1..S-10) o un error del proveedor |
 | 500 | `GENERATION_FAILED` | Mismo mensaje que el 502 | `GenerationFailed(kind=facts)`: hechos canónicos rechazados por `CoherenceValidator` (R-21) |
-| 404 | `GAME_NOT_FOUND` | «No se encontró la investigación.» | `GameNotFound` (en S3, también en `POST` y `GET …/accusation`) |
+| 404 | `GAME_NOT_FOUND` | «No se encontró la investigación.» | `GameNotFound` (en S3, también en `POST` y `GET …/accusation`; en S4, en notas y pistas) |
 | 404 | `LOCATION_NOT_FOUND` | «No se encontró el lugar.» | `LocationNotFound` (lugar que no pertenece a la partida) |
 | 404 | `SUSPECT_NOT_FOUND` (S2) | «No se encontró la investigación o el sospechoso.» | `SuspectNotFound`: partida inexistente o sospechoso que no pertenece a ella, sin distinguir |
 | 404 | `NOT_FOUND` | «Recurso no encontrado.» | `StarletteHTTPException` 404 o 405 en una ruta `/api` o `/api/*` |
@@ -347,7 +427,12 @@ que el plazo de 60 s del servidor, en `sendMessage` (`TURN_TIMEOUT_MS`) y
 en `submitAccusation` (`ACCUSATION_TIMEOUT_MS`). Las funciones de S2 son
 `getConversation(gameId, suspectId)` y `sendMessage(gameId, suspectId,
 message)`; las de S3, `fetchMotives()`, `submitAccusation(gameId, input)` y
-`getAccusation(gameId)`. Ante un error sin cuerpo válido
+`getAccusation(gameId)`; las de S4, `listGames()`, `listNotes`,
+`createNote`, `updateNote`, `deleteNote` (204 sin cuerpo), `listHints` y
+`requestHint`, con el timeout por defecto. Un 404 en notas o pistas oculta
+el panel (`isNotFound`). La lista muestra «Cargando investigaciones…»
+mientras carga, una alerta con el mensaje del backend ante un error
+distinto de 404 y nada ante un 404; nunca bloquea el selector de nivel. Tras un 409 `GAME_CLOSED`, `HintPanel` pasa a solo lectura. Ante un error sin cuerpo válido
 usa los códigos locales `UNKNOWN_ERROR`, `NETWORK_ERROR` o `CLIENT_TIMEOUT`,
 que **no** emite el backend. En desarrollo, el proxy de Vite reenvía `/api` a
 `127.0.0.1:8000` con `timeout` y `proxyTimeout` de 320 s.

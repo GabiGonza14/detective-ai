@@ -444,3 +444,45 @@ def test_s3_p5_the_accusation_service_reads_the_solution_only_through_the_loader
     assert path.is_file()
     used = referenced_names(path.read_text(encoding="utf-8"), SOLUTION_FLOW_NAMES)
     assert "load_evaluation_basis" in used  # not vacuous: the one allowed caller really calls it
+
+
+# ---------------------------------------------------------------------------
+# slice 4 (task S4-T6): the new domain modules stay free of infra, agents, API, SQLite, AI and MCP
+# ---------------------------------------------------------------------------
+S4_DOMAIN_MODULES = [
+    "app/domain/levels.py",
+    "app/domain/notes.py",
+    "app/domain/note_service.py",
+    "app/domain/hints.py",
+    "app/domain/hint_service.py",
+]
+S4_DOMAIN_BANNED = DOMAIN_BANNED | frozenset({"sqlite3"})
+
+
+def test_s4_nfr3_checker_flags_sqlite3_and_the_other_banned_modules():
+    source = (
+        "import sqlite3\n"
+        "from app.infra import sqlite_repository\n"
+        "from app.agents import suspect_agent\n"
+        "from app.api import routes\n"
+        "import httpx\n"
+        "from app.ai import provider\n"
+        "import mcp\n"
+        "from app.domain.models import CanonicalCase\n"
+    )
+    found = banned_in_source(source, "app.domain", S4_DOMAIN_BANNED)
+    assert {"sqlite3", "app.infra", "app.agents", "app.api", "httpx", "app.ai", "mcp"} <= set(found)
+    assert "app.domain.models" not in found
+
+
+@pytest.mark.parametrize("relative", S4_DOMAIN_MODULES)
+def test_s4_nfr3_slice4_domain_modules_exist(relative: str):
+    assert (BACKEND / relative).is_file(), relative
+
+
+@pytest.mark.parametrize("relative", S4_DOMAIN_MODULES)
+def test_s4_nfr3_slice4_domain_modules_do_not_import_other_layers_or_drivers(relative: str):
+    path = BACKEND / relative
+    assert path.is_file(), relative  # not vacuous: the module must exist to be checked
+    source = path.read_text(encoding="utf-8")
+    assert banned_in_source(source, module_package(path), S4_DOMAIN_BANNED) == []

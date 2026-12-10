@@ -156,3 +156,50 @@ def test_s3649_checker_flags_file_access(source: str) -> None:
 )
 def test_s3649_checker_accepts_constants_and_docstrings(source: str) -> None:
     assert file_access_violations(source) == []
+
+
+# ---------------------------------------------------------------------------
+# slice 4 (S4-T2): schema v4 follows the same rules (plan 3.1, S4-D-2)
+# ---------------------------------------------------------------------------
+V4_OBJECTS = (
+    "CREATE TABLE game_notes",
+    "CREATE TABLE game_hints",
+    "notes_limit",
+    "notes_protect",
+    "notes_closed_insert",
+    "notes_closed_update",
+    "notes_closed_delete",
+    "hints_no_update",
+    "hints_no_delete",
+    "hints_closed",
+)
+
+
+def test_s4_schema_v4_constant_is_identical_to_its_reference_file() -> None:
+    expected = _reference("schema_v4.sql")
+    assert expected.strip(), "precondition: schema_v4.sql must not be empty"
+    assert _constant("SCHEMA_V4_SQL") == expected
+
+
+def test_s4_schema_v4_is_a_distinct_script_from_the_earlier_ones() -> None:
+    v4 = _constant("SCHEMA_V4_SQL")
+    for name in ("SCHEMA_V1_SQL", "SCHEMA_V2_SQL", "SCHEMA_V3_SQL"):
+        assert v4 != _constant(name)
+
+
+def test_s4_schema_v4_script_is_one_atomic_transaction_that_sets_version_4() -> None:
+    script = _constant("SCHEMA_V4_SQL")
+    lines = [line.strip() for line in script.splitlines() if not line.strip().startswith("--")]
+    statements = [line for line in lines if line]
+    assert statements[0].upper() == "BEGIN;"
+    assert statements[-1].upper() == "COMMIT;"
+    assert "PRAGMA user_version = 4;" in statements
+    for name in V4_OBJECTS:
+        assert name in script, name
+
+
+def test_s4_repository_uses_the_v4_schema_constant() -> None:
+    tree = ast.parse(REPOSITORY.read_text(encoding="utf-8"))
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    assert "SCHEMA_V4_SQL" in names

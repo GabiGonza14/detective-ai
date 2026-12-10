@@ -22,6 +22,7 @@ import anyio.to_thread
 
 from app.domain.accusation import GameClosed
 from app.domain.generation_policy import GenerationPolicy, GenerationTimeout
+from app.domain.levels import IMPLEMENTED_LEVELS
 from app.domain.models import ApprovedCase, CanonicalCase, Level
 from app.domain.ports import CaseRepository, Clock, FactsEngine, NarrativeWriter
 from contracts.narrative import NarrativeDraft
@@ -37,6 +38,10 @@ class GenerationInProgress(Exception):
 
 class GameNotFound(Exception):
     """The game does not exist."""
+
+
+class LevelNotAvailable(Exception):
+    """The level exists but cannot be created yet."""
 
 
 class LocationNotFound(Exception):
@@ -124,6 +129,8 @@ class GameService:
 
     # ------------------------------------------------------------------ create
     async def create_game(self, level: Level) -> str:
+        if level not in IMPLEMENTED_LEVELS:  # defense in depth, before taking the gate
+            raise LevelNotAvailable
         async with self._gate.hold():
             started = time.perf_counter()
             engine_seed = self._seed_source()
@@ -183,6 +190,10 @@ class GameService:
         if public is None:
             raise GameNotFound
         return public
+
+    async def list_games(self) -> list[dict[str, Any]]:
+        """Summaries of the saved games, newest first. No gate and no AI (S4-R-11)."""
+        return await anyio.to_thread.run_sync(self._repository.list_games)
 
     async def inspect_location(self, game_id: str, location_id: str) -> list[dict[str, Any]]:
         public = await self.get_case(game_id)

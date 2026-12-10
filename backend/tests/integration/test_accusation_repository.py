@@ -303,7 +303,7 @@ def test_s3_ac2_ports_define_the_conflict_and_the_repository_protocol() -> None:
 def test_s3_ac2_fresh_database_migrates_to_version_3(
     repo: Any, db_path: Path, conn: sqlite3.Connection
 ) -> None:
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
     objects = _user_objects(db_path)
     for table in V3_TABLES:
         assert ("table", table) in objects
@@ -332,7 +332,7 @@ def test_s3_ac20_old_databases_migrate_to_3_keeping_their_data(
 
     migrated = _open_repo(old_path)
 
-    assert _pragma_version(old_path) == 3
+    assert _pragma_version(old_path) == 4
     for table in V3_TABLES:
         assert ("table", table) in _user_objects(old_path)
     assert _snapshot(old_path, tables) == before
@@ -358,13 +358,13 @@ def test_s3_ac20_reopening_a_v3_database_changes_nothing(
 
     reopened = _open_repo(db_path)
 
-    assert _pragma_version(db_path) == 3
+    assert _pragma_version(db_path) == 4
     assert _user_objects(db_path) == before_objects
     assert _snapshot(db_path, S1_TABLES + V3_TABLES) == before_rows
     assert reopened.get_accusation(game.id) == repo.get_accusation(game.id)
 
 
-@pytest.mark.parametrize("version", [4, 99])
+@pytest.mark.parametrize("version", [5, 99])
 def test_s3_ac20_newer_schema_version_is_a_controlled_startup_error(
     tmp_path: Path, version: int
 ) -> None:

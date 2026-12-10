@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import cast
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from app.api.dto import (
     AccusationRequest,
@@ -18,31 +18,45 @@ from app.api.dto import (
     CreateGameRequest,
     EvidenceListDto,
     GameCreatedDto,
+    GameSummaryDto,
+    HintCreatedDto,
+    HintDto,
+    HintsDto,
     InspectionDto,
     LevelDto,
     MotiveDto,
+    NoteDto,
+    NoteRequest,
+    NotesDto,
     SendMessageRequest,
     TurnCreatedDto,
     TurnDto,
     accusation_result_dto,
     case_file_dto,
     evidence_dto,
+    game_summary_dto,
     motive_dtos,
+    note_dto,
 )
 from app.api.errors import HTTP_UNPROCESSABLE, INVALID_LEVEL, LEVEL_NOT_AVAILABLE, ApiError
 from app.domain.accusation import AccusationInput
 from app.domain.accusation_service import AccusationService
 from app.domain.catalogs import easy_v1
 from app.domain.game_service import GameService
+from app.domain.hint_service import HintService
 from app.domain.interrogation_service import InterrogationService
+from app.domain.levels import IMPLEMENTED_LEVELS
 from app.domain.models import Level
+from app.domain.note_service import NoteService
+from app.domain.notes import MAX_NOTES
 
 HTTP_CREATED = 201
+HTTP_NO_CONTENT = 204
 
+_LEVEL_LABELS = ((Level.EASY, "Fácil"), (Level.MEDIUM, "Medio"), (Level.HARD, "Difícil"))
 LEVELS = [
-    LevelDto(id="easy", label="Fácil", available=True),
-    LevelDto(id="medium", label="Medio", available=False),
-    LevelDto(id="hard", label="Difícil", available=False),
+    LevelDto(id=level.value, label=label, available=level in IMPLEMENTED_LEVELS)
+    for level, label in _LEVEL_LABELS
 ]
 _UNAVAILABLE_IDS = frozenset(level.id for level in LEVELS if not level.available)
 
@@ -61,6 +75,14 @@ def _accusation(request: Request) -> AccusationService:
     return cast(AccusationService, request.app.state.accusation)
 
 
+def _notes(request: Request) -> NoteService:
+    return cast(NoteService, request.app.state.notes)
+
+
+def _hints(request: Request) -> HintService:
+    return cast(HintService, request.app.state.hints)
+
+
 @router.get("/levels")
 def list_levels() -> list[LevelDto]:
     return LEVELS
@@ -76,6 +98,11 @@ async def create_game(body: CreateGameRequest, request: Request) -> GameCreatedD
         raise ApiError(HTTP_UNPROCESSABLE, INVALID_LEVEL) from None
     game_id = await _service(request).create_game(level)
     return GameCreatedDto(game_id=game_id)
+
+
+@router.get("/games")
+async def list_games(request: Request) -> list[GameSummaryDto]:
+    return [game_summary_dto(row) for row in await _service(request).list_games()]
 
 
 @router.get("/games/{game_id}")
@@ -154,3 +181,43 @@ async def submit_accusation(
 @router.get("/games/{game_id}/accusation")
 async def get_accusation(game_id: UUID, request: Request) -> AccusationResultDto:
     return accusation_result_dto(await _accusation(request).get_result(str(game_id)))
+
+
+@router.get("/games/{game_id}/notes")
+async def list_notes(game_id: UUID, request: Request) -> NotesDto:
+    rows = await _notes(request).list_notes(str(game_id))
+    return NotesDto(notes=[note_dto(row) for row in rows], limit=MAX_NOTES)
+
+
+@router.post("/games/{game_id}/notes", status_code=HTTP_CREATED)
+async def add_note(game_id: UUID, body: NoteRequest, request: Request) -> NoteDto:
+    return note_dto(await _notes(request).add_note(str(game_id), body.text))
+
+
+@router.put("/games/{game_id}/notes/{note_id}")
+async def update_note(
+    game_id: UUID, note_id: UUID, body: NoteRequest, request: Request
+) -> NoteDto:
+    return note_dto(await _notes(request).update_note(str(game_id), str(note_id), body.text))
+
+
+@router.delete("/games/{game_id}/notes/{note_id}", status_code=HTTP_NO_CONTENT)
+async def delete_note(game_id: UUID, note_id: UUID, request: Request) -> Response:
+    await _notes(request).delete_note(str(game_id), str(note_id))
+    return Response(status_code=HTTP_NO_CONTENT)
+
+
+@router.get("/games/{game_id}/hints")
+async def list_hints(game_id: UUID, request: Request) -> HintsDto:
+    data = await _hints(request).list_hints(str(game_id))
+    return HintsDto(
+        hints=[HintDto(index=row["index"], text=row["text"]) for row in data["hints"]],
+        limit=data["limit"],
+        remaining=data["remaining"],
+    )
+
+
+@router.post("/games/{game_id}/hints", status_code=HTTP_CREATED)
+async def request_hint(game_id: UUID, request: Request) -> HintCreatedDto:
+    data = await _hints(request).request(str(game_id))
+    return HintCreatedDto(index=data["index"], text=data["text"], remaining=data["remaining"])

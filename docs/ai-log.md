@@ -4346,6 +4346,17 @@
   dos últimos ajustes de CSS, build y Playwright 32/32 de nuevo.
 - Aceptación: el director aceptó el resultado tal como está («por ahora lo
   voy a dejar así, después lo mejoro») y autorizó commit, push y PR.
+- SonarCloud en el PR #47 (commit `732e5e1`): Quality Gate fallido por
+  Reliability E en el código nuevo. Incidencias, leídas en las anotaciones
+  del check de GitHub:
+  - bloqueante: `styles.css` de `.result`, «Unknown value ","» en un
+    `background` con paradas de color de doble posición con `calc()`. Se
+    reescribió con paradas simples equivalentes, sin cambio visual;
+  - avisos: el parámetro de error de `ArchiveView` se llama ahora `error_`,
+    como en el resto del proyecto, y el espacio entre «Nuevo caso» y su
+    subtítulo es explícito.
+
+  Verificado en local: `tsc` 0, Vitest 245/245, build y Playwright 32/32.
 - Estado: implementado, revisado y aceptado; PR abierto, pendiente del
   merge del director. Quedan para una mejora posterior los textos
   decorativos dibujados en los SVG. También queda pendiente su decisión sobre los textos

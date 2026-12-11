@@ -162,7 +162,7 @@ function HomeView() {
     <div className="home">
       <nav aria-label="Menú principal" className="home-menu">
         <a className="home-menu-new" href="#levels-heading">
-          Nuevo caso
+          Nuevo caso{" "}
           <span className="home-menu-sub">Abrir un expediente</span>
         </a>
         <a className="home-menu-archive" href="/archive" onClick={followLink}>

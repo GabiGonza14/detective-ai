@@ -28,11 +28,11 @@ export default function ArchiveView({ onNavigate }: Readonly<Props>) {
         setGames(result);
         setLoading(false);
       },
-      (failure: unknown) => {
+      (error_: unknown) => {
         if (cancelled) return;
         setLoading(false);
-        if (!isNotFound(failure)) {
-          setError(failure instanceof ApiError ? failure.message : GENERIC_ERROR_MESSAGE);
+        if (!isNotFound(error_)) {
+          setError(error_ instanceof ApiError ? error_.message : GENERIC_ERROR_MESSAGE);
         }
       },
     );

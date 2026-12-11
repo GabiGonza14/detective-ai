@@ -1691,7 +1691,15 @@ input[type="text"] {
   margin-bottom: 1.75rem;
   padding: 1.1rem 1.6rem 1.6rem;
   background:
-    linear-gradient(90deg, transparent calc(50% - 1px), rgba(0, 0, 0, 0.08) calc(50% - 1px) 50%, rgba(255, 255, 255, 0.25) 50% calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(
+      90deg,
+      transparent calc(50% - 1px),
+      rgba(0, 0, 0, 0.08) calc(50% - 1px),
+      rgba(0, 0, 0, 0.08) 50%,
+      rgba(255, 255, 255, 0.25) 50%,
+      rgba(255, 255, 255, 0.25) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
     url("./assets/noir/grain.svg"),
     #efe6cf;
   border: 2px solid var(--ink);

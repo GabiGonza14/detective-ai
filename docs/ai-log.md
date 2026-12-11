@@ -4224,3 +4224,146 @@
   slices anteriores (spec §13): NFR-6 de S1; D-10, la evaluación oficial,
   su rúbrica, los defectos menores y S2-DEF-1 de S2; S3-AC-30, S3-NFR-6 y
   S3-NFR-4 de S3.
+
+### LOG-025 - Rediseño visual noir de la interfaz
+
+- Fecha: 10/12/2026
+- Fase: Etapa 3. Mejora visual (ODD sobre un diseño aprobado), tras el
+  Slice 4 B1+B2.
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer).
+- Modo: ODD. Solo CSS, SVG originales y clases o envoltorios en JSX; sin
+  dependencias nuevas, sin generación de imágenes con IA, sin cambios de
+  lógica, API, textos, roles ni nombres accesibles, y sin editar pruebas.
+- Agente / Rol:
+  - orquestador: propuesta visual, maquetas en un artifact privado (7
+    pantallas y 3 alternativas de menú, versión enriquecida), Issue #46 y
+    rama, implementación, regresión, revisión visual en el navegador
+    integrado, comprobación de contraste y este registro;
+  - reviewer: revisión independiente en dos rondas.
+- Tarea: aplicar la estética noir de cómic aprobada («escritorio de
+  detective») a menú, historial, expediente, interrogatorio, notas, pistas,
+  acusación y resultado, con diseño responsive y bajo consumo.
+- Resultado:
+  - `styles.css` reescrito: paleta de tinta, papel, corcho y lámpara;
+    fuentes del sistema; sombras de tinta; tablero de corcho con chinchetas
+    e hilos; sospechosos como polaroids; carpetas para niveles e historial;
+    sala de interrogatorio con transcripción en portapapeles; cuaderno de
+    notas; sobre de pistas; denuncia formal con botón de sello; resultado
+    como portada de periódico;
+  - 7 SVG estáticos originales en `frontend/src/assets/noir/`: escena del
+    despacho y utilería (con variantes sin animación), grano, hilos y
+    cabecera del periódico;
+  - `App.tsx`, `GameList.tsx` y `CaseFileView.tsx`: solo envoltorios y
+    clases, **conservando el orden original del DOM**;
+  - animaciones solo con `transform` y `opacity`, desactivadas con
+    `prefers-reduced-motion`; por debajo de 760 px, una columna, sin
+    rotaciones y sin la decoración grande.
+- Problemas detectados y resueltos:
+  - `text-transform: uppercase` alteraba `innerText` y rompía una E2E de
+    `layout.spec.ts`. Se sustituyó por `font-variant-caps` sin editar la
+    prueba;
+  - el grano oscurecía el papel: se bajó su opacidad;
+  - los rótulos de los sospechosos quedaban tapados por el clip del
+    interrogatorio;
+  - contraste AA calculado para 21 pares de colores. Se corrigieron tres
+    que no llegaban a 4,5:1 (sellos sobre carpeta y avisos sobre el corcho);
+  - reviewer, primera ronda (aprobable con cambios):
+    - reordenamiento del DOM no autorizado en el expediente y la portada
+      (se restauró el orden original);
+    - anillo de foco anulado en algunos botones;
+    - error sobre el sobre de pistas con contraste insuficiente;
+    - animaciones de los SVG fuera del alcance de `prefers-reduced-motion`
+      (se crearon variantes estáticas);
+    - rotaciones que seguían activas en móvil;
+    - marca comercial real («Underwood») dibujada en un SVG (eliminada);
+    - definiciones SVG sin uso;
+    - vistas de generación y error sin área en la cuadrícula de inicio;
+  - `npx prettier --check` se ejecutó para revisar el formato. Prettier
+    **no es dependencia del proyecto**: npx lo descargó a la caché de npm del
+    usuario, no al repositorio. No se volvió a usar y el proyecto no cambió.
+- Intervención humana: el director pidió el rediseño y aprobó primero la
+  dirección estética. Después pidió maquetas detalladas sin tocar el
+  proyecto, eligió el menú «escritorio», pidió más riqueza visual, aprobó el
+  diseño definitivo y autorizó el Issue, la rama y la implementación, sin
+  commit, push ni PR.
+- Validación (resultados reales, regresión final):
+  - ruff limpio y pytest 4511/4511;
+  - Vitest 242/242, `tsc` 0 y build correcto;
+  - Playwright 32/32, sin editar pruebas;
+  - revisión visual a 1280×800 y 375×812 con el proveedor Fake: portada,
+    historial, expediente, interrogatorio, acusación y resultado. Sin
+    desbordamiento horizontal en móvil.
+- Evidencia: Issue #46, rama `feat/noir-ui-redesign` y su Pull Request.
+- Reviewer, segunda ronda (aprobable con cambios): correcciones verificadas
+  y sin bloqueantes. Dos rotaciones con `:nth-child` seguían activas en
+  móvil (pistas y hojas de nivel); se corrigieron subiendo la especificidad.
+  Después: build correcto y Playwright 32/32.
+- Portada rehecha como la maqueta «Menú principal v2», a petición expresa
+  del director, que envió la imagen:
+  - escenario a escala 1280×800 (unidades `cqw`, condicionado a `:has()`)
+    con la escena completa en `home-stage.svg`, más su variante estática;
+  - título en dos piezas («Detective» y «AI») con estrella; el nombre
+    accesible sigue siendo «Detective AI»;
+  - tagline nuevo: «Casos de robo ficticios. Interroga, deduce, acusa.»;
+  - menú con los enlaces internos «Nuevo caso» y «Archivo de casos N»;
+  - pie «IA local · los casos y personajes son ficticios»;
+  - carpetas dibujadas en un pseudoelemento girado, para que las cajas de
+    igual altura no cambien; «▸ Pulsa para abrir» con `aria-hidden`;
+  - el archivo (GameList) va ahora después del selector, como en la
+    imagen; el orden del DOM coincide con el visual;
+  - las descripciones de nivel siguen siendo las reales aprobadas, no las
+    abreviadas de la maqueta, y «Underwood» sigue eliminado.
+- Reviewer, tercera ronda (aprobable con cambios): con texto ampliado
+  (WCAG 1.4.12) el escritorio podía tapar el archivo; ahora comparte celda
+  de cuadrícula con la escena y el archivo baja con él (comprobado a 1000 px
+  con fuente de 20 px y espaciado aumentado). También: reglas del escenario
+  siempre bajo `:has()` y el ancla `#case-archive` en inglés.
+  Regresión: ruff limpio, pytest 4511/4511, Vitest 242/242, `tsc` 0, build
+  y Playwright 32/32; tras las últimas correcciones, Vitest 242/242 y
+  Playwright 32/32 de nuevo.
+- Escritorio a todo el ancho y página del archivo, a petición del director,
+  que aprobó el plan y **la edición de pruebas y specs**:
+  - el menú llena la ventana: el dibujo mantiene 16:10 y ocupa el alto, y
+    la pared y la mesa continúan a los lados (comprobado a 1920×922 sin
+    desplazamiento);
+  - «Archivo de casos» lleva a la ruta nueva `/archive` (`ArchiveView`),
+    con el diseño de la maqueta «Historial»: carpetas con sello, número de
+    expedientes, «Nuevo caso» y un archivador decorativo. El menú ya no
+    muestra la lista, solo su número;
+  - los sellos usan los textos reales «Abierta»/«Cerrada» en lugar de «EN
+    CURSO»/«RESUELTO»; las carpetas muestran solo datos que da la API;
+  - pruebas editadas con autorización: las de integración de la lista pasan
+    de «/» a «/archive» y se añaden las del enlace del menú y de la ruta
+    (Vitest 242 → 245); la E2E del Slice 4 llega a la lista por el enlace.
+    No cambió ninguna aserción sobre el contenido de las filas;
+  - specs: `architecture.md`, `api.md` y `slice-4/spec.md` (S4-R-7,
+    S4-R-31, S4-AC-7 y S4-AC-9, con nota fechada).
+- Reviewer, cuarta ronda (aprobable con cambios): faltaba la spec del
+  Slice 4 y la viñeta oscurecía el pie; se corrigieron, y el cursor de
+  «Cargando…» parpadea ahora solo 5 veces. Regresión: ruff limpio, pytest
+  4511/4511, Vitest 245/245, `tsc` 0, build y Playwright 32/32; tras los
+  dos últimos ajustes de CSS, build y Playwright 32/32 de nuevo.
+- Aceptación: el director aceptó el resultado tal como está («por ahora lo
+  voy a dejar así, después lo mejoro») y autorizó commit, push y PR.
+- SonarCloud en el PR #47 (commit `732e5e1`): Quality Gate fallido por
+  Reliability E en el código nuevo. Incidencias, leídas en las anotaciones
+  del check de GitHub:
+  - bloqueante: `styles.css` de `.result`, «Unknown value ","» en un
+    `background` con paradas de color de doble posición con `calc()`. Se
+    reescribió con paradas simples equivalentes, sin cambio visual;
+  - avisos: el parámetro de error de `ArchiveView` se llama ahora `error_`,
+    como en el resto del proyecto, y el espacio entre «Nuevo caso» y su
+    subtítulo es explícito.
+
+  Verificado en local: `tsc` 0, Vitest 245/245, build y Playwright 32/32.
+  El reanálisis de `5df0302` siguió fallando en la misma declaración, ahora
+  en el `),` que cierra el degradado: el analizador no acepta `calc()`
+  dentro de un degradado del atajo `background`. Se dividió en
+  `background-color` y `background-image`, con el mismo resultado visual;
+  build y Playwright 32/32.
+- Estado: implementado, revisado y aceptado; PR abierto, pendiente del
+  merge del director. Quedan para una mejora posterior los textos
+  decorativos dibujados en los SVG. También queda pendiente su decisión sobre los textos
+  decorativos dibujados en los SVG («La Gaceta del Detective», «COARTADA
+  ¿falsa?», etc.).

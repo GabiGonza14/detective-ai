@@ -20,6 +20,11 @@ describe("parseRoute (T11, D12)", () => {
     });
   });
 
+  it("test_noir_archive_route_is_parsed", () => {
+    expect(parseRoute("/archive")).toEqual({ name: "archive" });
+    expect(parseRoute("/archive/")).toEqual({ name: "archive" });
+  });
+
   it.each(["/unknown", "/games", "/otra/ruta/larga"])(
     "test_t11_d12_unknown_route_%s_is_not_found",
     (pathname) => {

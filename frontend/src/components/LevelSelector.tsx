@@ -41,7 +41,11 @@ export default function LevelSelector({ levels, onSelect }: Readonly<Props>) {
               {description !== undefined && (
                 <span className="level-description">{description}</span>
               )}
-              {!level.available && (
+              {level.available ? (
+                <span className="level-hint" aria-hidden="true">
+                  ▸ Pulsa para abrir
+                </span>
+              ) : (
                 <span className="level-note">Próximamente</span>
               )}
             </button>

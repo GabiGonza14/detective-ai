@@ -2,11 +2,13 @@ import { useMemo, useSyncExternalStore } from "react";
 
 export type Route =
   | { name: "home" }
+  | { name: "archive" }
   | { name: "game"; gameId: string }
   | { name: "notFound" };
 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/") return { name: "home" };
+  if (pathname === "/archive" || pathname === "/archive/") return { name: "archive" };
   const match = /^\/games\/([^/]+)\/?$/.exec(pathname);
   if (match?.[1]) {
     try {

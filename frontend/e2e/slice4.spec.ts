@@ -165,6 +165,9 @@ async function openHomeAndFindRow(page: Page, gameId: string): Promise<{
   const listResponse = waitForGamesList(page);
   await page.getByRole("button", { name: "Nueva investigación" }).click();
   await expect(page).toHaveURL(`${VALID}/`);
+  // The saved list lives on its own page, reached from the main menu.
+  await page.getByRole("link", { name: /Archivo de casos/ }).click();
+  await expect(page).toHaveURL(`${VALID}/archive`);
   const games = (await (await listResponse).json()) as GameSummaryDto[];
   const index = games.findIndex((g) => g.game_id === gameId);
   expect(index, "the game must appear in the saved list").toBeGreaterThanOrEqual(0);
@@ -389,6 +392,7 @@ test.describe("slice 4 notes, hints, saved games and levels end to end (fake pro
     const listResponse = waitForGamesList(page);
     await page.getByRole("button", { name: "Nueva investigación" }).click();
     await listResponse;
+    await page.getByRole("link", { name: /Archivo de casos/ }).click();
     await expect(page.getByRole("list", { name: "Investigaciones guardadas" })).toBeVisible();
     const domHome = await page.evaluate(() => document.body.textContent ?? "");
     await page.goto(gameUrl);

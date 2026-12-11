@@ -23,7 +23,7 @@ export default function GameList({ games, onOpen }: Readonly<Props>) {
             <li key={game.game_id}>
               <button
                 type="button"
-                className="game-row"
+                className={game.closed ? "game-row is-closed" : "game-row is-open"}
                 aria-labelledby={`${prefix}-title-${String(index)}`}
                 aria-describedby={`${prefix}-info-${String(index)}`}
                 onClick={() => {
@@ -43,13 +43,13 @@ export default function GameList({ games, onOpen }: Readonly<Props>) {
                 <span className="muted">
                   {new Date(game.created_at).toLocaleDateString("es-ES")}
                 </span>{" "}
-                <span>{game.closed ? "Cerrada" : "Abierta"}</span>
+                <span className="game-status">{game.closed ? "Cerrada" : "Abierta"}</span>
                 {game.closed && (
                   <>
                     {" "}
-                    <span>{`Veredicto: ${game.verdict ?? ""}`}</span>{" "}
-                    <span>{`Puntuación: ${String(game.score ?? 0)}/100`}</span>{" "}
-                    <span>{`Pistas usadas: ${String(game.hints_used)}`}</span>
+                    <span className="game-detail">{`Veredicto: ${game.verdict ?? ""}`}</span>{" "}
+                    <span className="game-detail">{`Puntuación: ${String(game.score ?? 0)}/100`}</span>{" "}
+                    <span className="game-detail">{`Pistas usadas: ${String(game.hints_used)}`}</span>
                   </>
                 )}
                 </span>

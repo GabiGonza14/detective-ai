@@ -22,9 +22,10 @@
  *     puntuacion ni pistas usadas.
  *   - Clic en el boton -> onOpen(game_id).
  *
- * Tambien, a traves de <App /> en "/": GET /api/games alimenta la lista, el clic
- * navega a /games/{id}, la lista vacia muestra el mensaje y un fallo de la lista
- * no impide elegir nivel.
+ * Tambien, a traves de <App />: en "/archive" (pagina "Archivo de casos", rediseno
+ * noir, Issue #46) GET /api/games alimenta la lista, el clic navega a
+ * /games/{id} y la lista vacia muestra el mensaje. En "/" el menu enlaza al
+ * archivo con el numero de partidas y un fallo de la lista no impide elegir nivel.
  *
  * Trazabilidad: S4-AC-7, S4-AC-9, S4-AC-31 (lista), S4-AC-33 (S4-R-7, R-10, R-29, R-31).
  */
@@ -153,34 +154,29 @@ describe("empty state (S4-AC-9)", () => {
   });
 });
 
-describe("home view integration (S4-AC-7, S4-AC-9, S4-AC-33)", () => {
+describe("home menu (S4-AC-7, S4-AC-33)", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("test_s4t7_ac7_home_loads_the_list_and_keeps_the_level_selector", async () => {
+  it("test_s4t7_ac7_home_links_to_the_archive_with_the_count_and_shows_no_list", async () => {
     const { calls } = installSlice4Api({ games: [OPEN_SUMMARY, CLOSED_SUMMARY] });
     render(<App />);
-    await screen.findByRole("button", { name: new RegExp(OPEN_SUMMARY.title) });
-    expect(screen.getByRole("button", { name: new RegExp(CLOSED_SUMMARY.title) })).toBeTruthy();
+    const link = await screen.findByRole("link", { name: /Archivo de casos 2/ });
+    expect(link.getAttribute("href")).toBe("/archive");
     expect(screen.getByRole("heading", { name: "Elige la dificultad" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Tus investigaciones" })).toBeNull();
     expect(calls.filter((c) => c.method === "GET" && c.path === "/api/games")).toHaveLength(1);
   });
 
-  it("test_s4t7_ac10_home_click_navigates_to_the_game_route", async () => {
-    installSlice4Api({ games: [OPEN_SUMMARY, CLOSED_SUMMARY] });
+  it("test_s4t7_ac7_clicking_the_archive_link_opens_the_archive_page", async () => {
+    installSlice4Api({ games: [OPEN_SUMMARY] });
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: new RegExp(OPEN_SUMMARY.title) }));
+    fireEvent.click(await screen.findByRole("link", { name: /Archivo de casos/ }));
     await waitFor(() => {
-      expect(window.location.pathname).toBe(`/games/${GAME_ID}`);
+      expect(window.location.pathname).toBe("/archive");
     });
-  });
-
-  it("test_s4t7_ac9_home_with_no_games_shows_the_empty_message_and_the_selector", async () => {
-    installSlice4Api({ games: [] });
-    render(<App />);
-    await screen.findByText(EMPTY_MESSAGE);
-    expect(screen.getByRole("heading", { name: "Elige la dificultad" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: new RegExp(OPEN_SUMMARY.title) })).toBeTruthy();
   });
 
   it("test_s4t7_ac33_a_failed_list_does_not_block_choosing_a_level", async () => {
@@ -191,10 +187,44 @@ describe("home view integration (S4-AC-7, S4-AC-9, S4-AC-33)", () => {
     expect(await screen.findByRole("heading", { name: "Elige la dificultad" })).toBeTruthy();
     const easy = await screen.findByRole("button", { name: /Fácil/ });
     expect((easy as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("archive page integration (S4-AC-7, S4-AC-9, S4-AC-33)", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/archive");
+  });
+
+  it("test_s4t7_ac7_archive_loads_the_list", async () => {
+    const { calls } = installSlice4Api({ games: [OPEN_SUMMARY, CLOSED_SUMMARY] });
+    render(<App />);
+    await screen.findByRole("button", { name: new RegExp(OPEN_SUMMARY.title) });
+    expect(screen.getByRole("button", { name: new RegExp(CLOSED_SUMMARY.title) })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Archivo de casos" })).toBeTruthy();
+    expect(screen.getByText("2 expedientes")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Nuevo caso" }).getAttribute("href")).toBe("/");
+    expect(calls.filter((c) => c.method === "GET" && c.path === "/api/games")).toHaveLength(1);
+  });
+
+  it("test_s4t7_ac10_archive_click_navigates_to_the_game_route", async () => {
+    installSlice4Api({ games: [OPEN_SUMMARY, CLOSED_SUMMARY] });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(OPEN_SUMMARY.title) }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/games/${GAME_ID}`);
+    });
+  });
+
+  it("test_s4t7_ac9_archive_with_no_games_shows_the_empty_message", async () => {
+    installSlice4Api({ games: [] });
+    render(<App />);
+    await screen.findByText(EMPTY_MESSAGE);
+    expect(screen.getByText("0 expedientes")).toBeTruthy();
   });
 
   // Correccion del reviewer (S4-R-31 / S4-AC-33): estados de carga y de error de la lista.
-  it("test_s4t7_ac33_home_shows_a_loading_state_while_the_game_list_loads", async () => {
+  it("test_s4t7_ac33_archive_shows_a_loading_state_while_the_game_list_loads", async () => {
     const gate = deferred<void>();
     installSlice4Api({
       gamesResponse: async () => {
@@ -209,7 +239,7 @@ describe("home view integration (S4-AC-7, S4-AC-9, S4-AC-33)", () => {
     expect(screen.queryByText("Cargando investigaciones…")).toBeNull();
   });
 
-  it("test_s4t7_ac33_home_a_500_on_the_list_shows_the_backend_message_and_keeps_the_selector", async () => {
+  it("test_s4t7_ac33_archive_a_500_on_the_list_shows_the_backend_message", async () => {
     installSlice4Api({
       gamesResponse: () =>
         errorResponse(500, "INTERNAL_ERROR", "No se pudieron cargar las investigaciones."),
@@ -218,25 +248,22 @@ describe("home view integration (S4-AC-7, S4-AC-9, S4-AC-33)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("No se pudieron cargar las investigaciones.");
     expect(screen.queryByText("Cargando investigaciones…")).toBeNull();
-    const easy = await screen.findByRole("button", { name: /Fácil/ });
-    expect((easy as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("link", { name: "Nuevo caso" })).toBeTruthy();
   });
 
-  it("test_s4t7_ac33_home_a_404_on_the_list_shows_neither_alert_nor_list", async () => {
+  it("test_s4t7_ac33_archive_a_404_on_the_list_shows_neither_alert_nor_list", async () => {
     installSlice4Api({
       gamesResponse: () => errorResponse(404, "NOT_FOUND", "Recurso no encontrado."),
     });
     render(<App />);
-    const easy = await screen.findByRole("button", { name: /Fácil/ });
     await waitFor(() => {
       expect(screen.queryByText("Cargando investigaciones…")).toBeNull();
     });
-    expect((easy as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Tus investigaciones" })).toBeNull();
   });
 
-  it("test_s4t7_ac8_home_dom_and_network_do_not_expose_the_solution_of_open_games", async () => {
+  it("test_s4t7_ac8_archive_dom_and_network_do_not_expose_the_solution_of_open_games", async () => {
     const { calls } = installSlice4Api({ games: [OPEN_SUMMARY] });
     render(<App />);
     await screen.findByRole("button", { name: new RegExp(OPEN_SUMMARY.title) });

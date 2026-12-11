@@ -71,6 +71,8 @@ pistas).
 
 ## 5. Requisitos (EARS)
 
+> Nota (10/12/2026, rediseño noir, Issue #46): por decisión del director, la lista de investigaciones se trasladó de la pantalla inicial a la página `/archive`. S4-R-7, S4-R-31, S4-AC-7 y S4-AC-9 se actualizaron en consecuencia; la API no cambia.
+
 ### 5.1 Cuaderno de notas (RF07)
 
 | ID | Requisito | RF |
@@ -86,7 +88,7 @@ pistas).
 | ID | Requisito | RF |
 |---|---|---|
 | S4-R-6 | EL SISTEMA DEBE conservar cada cambio de progreso (inspecciones, turnos, notas, pistas, acusación) en el momento en que se produce, sin acción manual de «Guardar» (Q-2). Si el guardado falla, DEBE responder con error controlado sin dejar estado parcial. | RF10 |
-| S4-R-7 | EL SISTEMA DEBE mostrar en la pantalla inicial la lista de investigaciones guardadas, de la más reciente a la más antigua, con: título, nivel, fecha de creación, estado y, si está cerrada, veredicto y puntuación. | RF11 |
+| S4-R-7 | EL SISTEMA DEBE mostrar en la página «Archivo de casos» (`/archive`), enlazada desde el menú inicial, la lista de investigaciones guardadas, de la más reciente a la más antigua, con: título, nivel, fecha de creación, estado y, si está cerrada, veredicto y puntuación. | RF11 |
 | S4-R-8 | EL SISTEMA NO DEBE incluir en la lista datos de la solución ni privados; el veredicto y la puntuación solo se muestran en partidas cerradas. `level` y `created_at` pasan a ser datos públicos (decisión técnica aprobada). | RF11 |
 | S4-R-9 | CUANDO el jugador abra una investigación desde la lista, o por su URL, EL SISTEMA DEBE restaurar todo su estado: expediente, lugares inspeccionados, evidencias, conversaciones, notas, pistas usadas y, si está cerrada, el resultado en solo lectura, sin invocar a la IA. | RF10 |
 | S4-R-10 | MIENTRAS no haya investigaciones, EL SISTEMA DEBE mostrar un estado vacío con la acción de iniciar una nueva. | RF11 |
@@ -126,7 +128,7 @@ pistas).
 | ID | Requisito | RF |
 |---|---|---|
 | S4-R-30 | CUANDO la partida no exista, EL SISTEMA DEBE responder «no encontrado» en notas, pistas y apertura, sin invocar a la IA. | RF07, RF14, RF10 |
-| S4-R-31 | EL SISTEMA DEBE ofrecer, sin diseño visual elaborado: un panel de notas (listar, añadir, editar, borrar), un botón de pista con contador y la lista de investigaciones en la pantalla inicial, con estado de carga y conservación de lo escrito ante un error. | RF07, RF10, RF11, RF14 |
+| S4-R-31 | EL SISTEMA DEBE ofrecer, sin diseño visual elaborado: un panel de notas (listar, añadir, editar, borrar), un botón de pista con contador y la lista de investigaciones en la página «Archivo de casos», con estado de carga y conservación de lo escrito ante un error. | RF07, RF10, RF11, RF14 |
 
 ### 5.6 Estado de los requisitos por bloque
 
@@ -214,9 +216,9 @@ Textos y códigos: los define el architect, en el formato de errores existente.
 | S4-AC-4 | notas en dos partidas | se consulta cada una | cada partida muestra solo sus notas | S4-R-3 | RF07 |
 | S4-AC-5 | una partida cerrada con notas | se consulta, y se intenta crear, editar o borrar | se muestran; las escrituras se rechazan con error controlado | S4-R-4, S4-BR-9 | RF07 |
 | S4-AC-6 | un proveedor falso que registra solicitudes, y los logs | se crean notas y se piden pistas | ninguna solicitud a la IA ni log contiene el texto de las notas | S4-R-5, S4-NFR-7 | RF07 |
-| S4-AC-7 | dos partidas abiertas y una cerrada | se abre la pantalla inicial | lista de la más reciente a la más antigua con título, nivel, fecha y estado; la cerrada con veredicto y puntuación | S4-R-7 | RF11 |
+| S4-AC-7 | dos partidas abiertas y una cerrada | se abre el «Archivo de casos» desde el menú inicial | lista de la más reciente a la más antigua con título, nivel, fecha y estado; la cerrada con veredicto y puntuación | S4-R-7 | RF11 |
 | S4-AC-8 | partidas abiertas | se inspeccionan las respuestas de la lista | sin campos de solución ni resultado de las abiertas | S4-R-8 | RF11 |
-| S4-AC-9 | ninguna partida guardada | se abre la pantalla inicial | estado vacío con la acción de nueva investigación | S4-R-10 | RF11 |
+| S4-AC-9 | ninguna partida guardada | se abre el «Archivo de casos» | estado vacío con la acción de nueva investigación | S4-R-10 | RF11 |
 | S4-AC-10 | una partida con inspecciones, 2 turnos, 1 nota y 1 pista | se abre desde la lista o por URL | se restauran expediente, lugares, evidencias, conversaciones, notas y pistas; sin llamada a la IA | S4-R-9 | RF10 |
 | S4-AC-11 | una partida cerrada | se abre desde la lista | se muestran resultado y solución en solo lectura | S4-R-9, S4-BR-9 | RF10 |
 | S4-AC-12 | cada acción de progreso (inspección, turno, nota, pista, acusación) | se recarga la aplicación justo después | el cambio se conserva sin acción manual de guardar | S4-R-6 | RF10 |

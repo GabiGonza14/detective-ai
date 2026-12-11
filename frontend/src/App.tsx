@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 
 import {
   ApiError,
@@ -9,19 +10,17 @@ import {
   getGame,
   inspectLocation,
   listEvidence,
-  isNotFound,
   listGames,
 } from "./api";
 import type {
   AccusationResult,
   CaseFile,
   Evidence,
-  GameSummary,
   Level,
 } from "./api";
+import ArchiveView from "./components/ArchiveView";
 import CaseFileView from "./components/CaseFileView";
 import ErrorView from "./components/ErrorView";
-import GameList from "./components/GameList";
 import GeneratingView from "./components/GeneratingView";
 import LevelSelector from "./components/LevelSelector";
 import { navigate, useRoute } from "./router";
@@ -51,13 +50,18 @@ function goHome(): void {
   navigate("/");
 }
 
+/** In-app links keep their href and navigate without reloading the page. */
+function followLink(event: MouseEvent<HTMLAnchorElement>): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigate(event.currentTarget.getAttribute("href") ?? "/");
+}
+
 function HomeView() {
   const [levels, setLevels] = useState<Level[] | null>(null);
   const [levelsError, setLevelsError] = useState<Failure | null>(null);
   const [loadKey, setLoadKey] = useState(0);
-  const [games, setGames] = useState<GameSummary[] | null>(null);
-  const [gamesLoading, setGamesLoading] = useState(true);
-  const [gamesError, setGamesError] = useState<string | null>(null);
+  const [gameCount, setGameCount] = useState<number | null>(null);
   const [generating, setGenerating] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const mounted = useRef(true);
@@ -90,18 +94,12 @@ function HomeView() {
 
   useEffect(() => {
     let cancelled = false;
-    // The saved list is optional: a failure leaves it hidden and never blocks the levels.
+    // Only the count for the menu: a failure hides it and never blocks the levels.
     listGames().then(
       (result) => {
-        if (cancelled) return;
-        setGames(result);
-        setGamesLoading(false);
+        if (!cancelled) setGameCount(result.length);
       },
-      (error: unknown) => {
-        if (cancelled) return;
-        setGamesLoading(false);
-        if (!isNotFound(error)) setGamesError(toFailure(error).message);
-      },
+      () => undefined,
     );
     return () => {
       cancelled = true;
@@ -161,23 +159,28 @@ function HomeView() {
   if (levels === null) return <GeneratingView message="Cargando niveles…" />;
 
   return (
-    <>
-      {gamesLoading && <p className="muted">Cargando investigaciones…</p>}
-      {gamesError !== null && (
-        <p role="alert" className="error-message">
-          {gamesError}
-        </p>
-      )}
-      {games !== null && (
-        <GameList
-          games={games}
-          onOpen={(gameId) => {
-            navigate(`/games/${encodeURIComponent(gameId)}`);
-          }}
-        />
-      )}
-      <LevelSelector levels={levels} onSelect={start} />
-    </>
+    <div className="home">
+      <nav aria-label="Menú principal" className="home-menu">
+        <a className="home-menu-new" href="#levels-heading">
+          Nuevo caso{" "}
+          <span className="home-menu-sub">Abrir un expediente</span>
+        </a>
+        <a className="home-menu-archive" href="/archive" onClick={followLink}>
+          Archivo de casos
+          {gameCount !== null && (
+            <>
+              {" "}
+              <span className="home-count">{String(gameCount)}</span>
+            </>
+          )}
+        </a>
+      </nav>
+      <div className="home-scene" aria-hidden="true" />
+      <div className="home-desk">
+        <LevelSelector levels={levels} onSelect={start} />
+      </div>
+      <p className="home-footer">IA local · los casos y personajes son ficticios</p>
+    </div>
   );
 }
 
@@ -310,12 +313,16 @@ function GameView({ gameId }: { gameId: string }) {
 export default function App() {
   const route = useRoute();
   return (
-    <main className="app">
+    <main className={`app app-${route.name}`}>
       <header className="app-header">
-        <h1>Detective AI</h1>
-        <p className="tagline">Revisa el expediente, inspecciona los lugares y descubre evidencias.</p>
+        <h1>
+          <span className="title-main">Detective</span>{" "}
+          <span className="title-ai">AI</span>
+        </h1>
+        <p className="tagline">Casos de robo ficticios. Interroga, deduce, acusa.</p>
       </header>
       {route.name === "home" && <HomeView />}
+      {route.name === "archive" && <ArchiveView onNavigate={followLink} />}
       {route.name === "game" && (
         <GameView key={route.gameId} gameId={route.gameId} />
       )}

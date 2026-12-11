@@ -53,37 +53,39 @@ export default function CaseFileView({
         <ResultView result={result} hintsUsed={hintsUsed} />
       )}
 
-      <section>
-        <h3>Víctima</h3>
-        <p>
-          <strong>{caseFile.victim.name}</strong>{" "}
-          <span className="muted">({caseFile.victim.relation})</span>
-        </p>
-        <p>{caseFile.victim.description}</p>
-      </section>
+      <div className="case-board case-board-people">
+        <section className="case-victim">
+          <h3>Víctima</h3>
+          <p>
+            <strong>{caseFile.victim.name}</strong>{" "}
+            <span className="muted">({caseFile.victim.relation})</span>
+          </p>
+          <p>{caseFile.victim.description}</p>
+        </section>
 
-      <section>
-        <h3>Objeto robado</h3>
-        <p>
-          <strong>{caseFile.stolen_item.name}</strong>
-        </p>
-        <p>{caseFile.stolen_item.description}</p>
-      </section>
+        <section className="case-item">
+          <h3>Objeto robado</h3>
+          <p>
+            <strong>{caseFile.stolen_item.name}</strong>
+          </p>
+          <p>{caseFile.stolen_item.description}</p>
+        </section>
 
-      <section>
-        <h3>Sospechosos</h3>
-        <ul className="suspect-list">
-          {caseFile.suspects.map((suspect) => (
-            <li key={suspect.id} className="suspect-card">
-              <p>
-                <strong>{suspect.name}</strong>{" "}
-                <span className="muted">({suspect.role})</span>
-              </p>
-              <p>{suspect.description}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+        <section className="case-suspects">
+          <h3>Sospechosos</h3>
+          <ul className="suspect-list">
+            {caseFile.suspects.map((suspect) => (
+              <li key={suspect.id} className="suspect-card">
+                <p>
+                  <strong>{suspect.name}</strong>{" "}
+                  <span className="muted">({suspect.role})</span>
+                </p>
+                <p>{suspect.description}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
 
       <InterrogationPanel
         gameId={caseFile.game_id}
@@ -91,38 +93,42 @@ export default function CaseFileView({
         closed={closed}
       />
 
-      <NotesPanel gameId={caseFile.game_id} closed={closed} />
+      <div className="case-desk">
+        <NotesPanel gameId={caseFile.game_id} closed={closed} />
 
-      <HintPanel
-        gameId={caseFile.game_id}
-        closed={closed}
-        onChange={setHintsUsed}
-      />
-
-      <section>
-        <h3>Lugares</h3>
-        {closed && (
-          <p className="muted">
-            La investigación está cerrada: ya no se pueden inspeccionar lugares.
-          </p>
-        )}
-        <LocationsPanel
-          locations={caseFile.locations}
-          busyIds={busyIds}
-          onInspect={onInspect}
+        <HintPanel
+          gameId={caseFile.game_id}
           closed={closed}
+          onChange={setHintsUsed}
         />
-        {inspectError !== null && (
-          <p role="alert" className="error-message">
-            {inspectError}
-          </p>
-        )}
-      </section>
+      </div>
 
-      <section>
-        <h3>Evidencias descubiertas</h3>
-        <EvidenceList evidence={evidence} locations={caseFile.locations} />
-      </section>
+      <div className="case-board case-board-field">
+        <section className="case-locations">
+          <h3>Lugares</h3>
+          {closed && (
+            <p className="muted">
+              La investigación está cerrada: ya no se pueden inspeccionar lugares.
+            </p>
+          )}
+          <LocationsPanel
+            locations={caseFile.locations}
+            busyIds={busyIds}
+            onInspect={onInspect}
+            closed={closed}
+          />
+          {inspectError !== null && (
+            <p role="alert" className="error-message">
+              {inspectError}
+            </p>
+          )}
+        </section>
+
+        <section className="case-evidence">
+          <h3>Evidencias descubiertas</h3>
+          <EvidenceList evidence={evidence} locations={caseFile.locations} />
+        </section>
+      </div>
 
       {!closed && accusing && (
         <AccusationForm

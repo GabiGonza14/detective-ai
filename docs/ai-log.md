@@ -4357,6 +4357,11 @@
     subtítulo es explícito.
 
   Verificado en local: `tsc` 0, Vitest 245/245, build y Playwright 32/32.
+  El reanálisis de `5df0302` siguió fallando en la misma declaración, ahora
+  en el `),` que cierra el degradado: el analizador no acepta `calc()`
+  dentro de un degradado del atajo `background`. Se dividió en
+  `background-color` y `background-image`, con el mismo resultado visual;
+  build y Playwright 32/32.
 - Estado: implementado, revisado y aceptado; PR abierto, pendiente del
   merge del director. Quedan para una mejora posterior los textos
   decorativos dibujados en los SVG. También queda pendiente su decisión sobre los textos

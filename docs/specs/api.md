@@ -430,9 +430,11 @@ message)`; las de S3, `fetchMotives()`, `submitAccusation(gameId, input)` y
 `getAccusation(gameId)`; las de S4, `listGames()`, `listNotes`,
 `createNote`, `updateNote`, `deleteNote` (204 sin cuerpo), `listHints` y
 `requestHint`, con el timeout por defecto. Un 404 en notas o pistas oculta
-el panel (`isNotFound`). La lista muestra «Cargando investigaciones…»
-mientras carga, una alerta con el mensaje del backend ante un error
-distinto de 404 y nada ante un 404; nunca bloquea el selector de nivel. Tras un 409 `GAME_CLOSED`, `HintPanel` pasa a solo lectura. Ante un error sin cuerpo válido
+el panel (`isNotFound`). La lista, en la página `/archive` (rediseño noir,
+Issue #46), muestra «Cargando investigaciones…» mientras carga, una alerta
+con el mensaje del backend ante un error distinto de 404 y nada ante un 404.
+El menú inicial también llama a `listGames()` solo para mostrar el número de
+partidas; un fallo oculta el número y nunca bloquea el selector de nivel. Tras un 409 `GAME_CLOSED`, `HintPanel` pasa a solo lectura. Ante un error sin cuerpo válido
 usa los códigos locales `UNKNOWN_ERROR`, `NETWORK_ERROR` o `CLIENT_TIMEOUT`,
 que **no** emite el backend. En desarrollo, el proxy de Vite reenvía `/api` a
 `127.0.0.1:8000` con `timeout` y `proxyTimeout` de 320 s.

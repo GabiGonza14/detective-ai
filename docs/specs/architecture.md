@@ -51,7 +51,7 @@ IA (Q-5 B), borrado de partidas e imágenes.
 ```mermaid
 flowchart TB
     subgraph UI["Interfaz - React + TypeScript + Vite"]
-        SPA["App + router propio<br/>GameList, LevelSelector, GeneratingView, CaseFileView,<br/>LocationsPanel, EvidenceList, InterrogationPanel,<br/>NotesPanel, HintPanel, AccusationForm, ResultView, ErrorView"]
+        SPA["App + router propio<br/>ArchiveView, GameList, LevelSelector, GeneratingView, CaseFileView,<br/>LocationsPanel, EvidenceList, InterrogationPanel,<br/>NotesPanel, HintPanel, AccusationForm, ResultView, ErrorView"]
         APIC["api.ts - fetch con AbortController<br/>320 s generacion, 75 s turnos y acusacion"]
         SPA --> APIC
     end
@@ -194,11 +194,11 @@ repositorio: no reciben el gate, el proveedor de IA ni ningún agente
 
 | Capa | Componente (archivo) | Responsabilidad |
 |---|---|---|
-| Interfaz | `frontend/src/App.tsx`, `router.ts`, `components/*`, `api.ts` | Selección de nivel, espera de la generación, expediente, inspección, interrogatorio y errores. Rutas `/` y `/games/{id}` sin librería de routing (D12) |
+| Interfaz | `frontend/src/App.tsx`, `router.ts`, `components/*`, `api.ts` | Selección de nivel, espera de la generación, expediente, inspección, interrogatorio y errores. Rutas `/`, `/games/{id}` y `/archive` (rediseño noir, Issue #46) sin librería de routing (D12) |
 | Interfaz | `components/InterrogationPanel.tsx` (dentro de `CaseFileView`) | Selector de sospechoso (nombre y rol), historial, campo de hasta 500 caracteres con contador, envío, carga, error y aviso de límite (S2-D-9). Con la partida cerrada, solo lectura |
 | Interfaz | `components/AccusationForm.tsx` (dentro de `CaseFileView`, S3-D-10) | Culpable (3 sospechosos), motivo (`GET /api/motives`), hasta 5 evidencias descubiertas, razonamiento con `maxLength` 1.000 y contador, casilla de confirmación «única e irreversible», carga sin reenvío; ante 409 `GAME_CLOSED` carga el resultado |
 | Interfaz | `components/ResultView.tsx` | Veredicto, puntuación, desglose, retroalimentación (o la mínima con aviso) y solución revelada; se muestra cuando `closed` es verdadero |
-| Interfaz | `components/GameList.tsx` (en `HomeView`, sobre `LevelSelector`; S4) | Lista de investigaciones: título, nivel, fecha local, estado y, si está cerrada, veredicto, puntuación y pistas usadas; estado vacío «Todavía no tienes investigaciones. Elige un nivel para empezar.»; clic → `/games/{id}`. El nombre accesible de cada fila es solo el título; el resto de datos va como descripción. Mientras carga muestra «Cargando investigaciones…»; ante un error distinto de 404 muestra una alerta (`role="alert"`) con el mensaje del backend; un 404 no muestra nada. En ningún caso bloquea el selector |
+| Interfaz | `components/GameList.tsx` (en `ArchiveView`, página `/archive` «Archivo de casos»; S4, trasladada por el rediseño noir, Issue #46) | Lista de investigaciones: título, nivel, fecha local, estado y, si está cerrada, veredicto, puntuación y pistas usadas; estado vacío «Todavía no tienes investigaciones. Elige un nivel para empezar.»; clic → `/games/{id}`. El nombre accesible de cada fila es solo el título; el resto de datos va como descripción. Mientras carga muestra «Cargando investigaciones…»; ante un error distinto de 404 muestra una alerta (`role="alert"`) con el mensaje del backend; un 404 no muestra nada. El menú de `HomeView` enlaza a `/archive` con el número de partidas; si la lista falla, el enlace no muestra el número y el selector de nivel sigue disponible |
 | Interfaz | `components/LevelSelector.tsx` (S4) | Descripción de cada nivel desde la constante del frontend `LEVEL_DESCRIPTIONS`; los niveles con `available=false` (hoy Medio y Difícil) aparecen deshabilitados con «Próximamente». `LEVEL_LABELS` se reutiliza en la lista y el expediente |
 | Interfaz | `components/NotesPanel.tsx` (dentro de `CaseFileView`; S4) | Carga sus notas, añadir con `maxLength` 500 y contador, edición en línea, borrado con confirmación, una escritura a la vez; ante error muestra el mensaje del backend y conserva el texto; con la partida cerrada, solo lectura. Un 404 oculta el panel |
 | Interfaz | `components/HintPanel.tsx` (dentro de `CaseFileView`; S4) | Carga sus pistas; botón «Pedir pista (N restantes)», lista de pistas usadas; con `limit = 0`, «Este nivel no tiene pistas» sin botón; con la partida cerrada, solo la lista. Ante 409 `HINT_LIMIT_REACHED` o `GAME_CLOSED` recarga el contador y conserva el mensaje; tras un 409 `GAME_CLOSED` el panel pasa a solo lectura (cambio de última hora, ver §8). Informa del número de pistas usadas a `ResultView` («Pistas usadas: N») |
@@ -683,7 +683,8 @@ inferencia en curso.
   se repite. Las pistas no cambian la puntuación (S4-BR-11).
 - **Logs:** `game_id` y operación; nunca el texto de notas ni de pistas
   (S4-NFR-7).
-- **Interfaz:** `GameList` en la pantalla inicial; `NotesPanel` y
+- **Interfaz:** `GameList` en la página `/archive` (rediseño noir, Issue #46;
+  antes, en la pantalla inicial); `NotesPanel` y
   `HintPanel` dentro de `CaseFileView`, cada uno con su propia carga (no la
   hace `GameView`). Cambio de última hora indicado por el orquestador: tras
   un 409 `GAME_CLOSED`, `HintPanel` pasa a solo lectura, y las filas de
@@ -941,7 +942,7 @@ gate compartido.
 | `games.level` y `created_at` internos | Públicos | S4-D-4 |
 | Agente Pistas previsto en la arquitectura original | Componente determinista (`select_hint` + `HintService`), **sin IA**, con lock propio y sin gate | S4-D-5 |
 | Nivel solo en la lista fija `LEVELS` | `levels.py` como fuente única; `IMPLEMENTED_LEVELS = {Fácil}`; contrato de S1 sin cambios | S4-D-6 |
-| — | `GameList`, `NotesPanel` y `HintPanel` en `HomeView`/`CaseFileView`, sin dependencias ni rutas nuevas | S4-D-12 |
+| — | `GameList`, `NotesPanel` y `HintPanel` en `HomeView`/`CaseFileView`, sin dependencias ni rutas nuevas. Rediseño noir (Issue #46): `GameList` pasa a la ruta de interfaz `/archive` (`ArchiveView`), sin cambios en la API | S4-D-12 |
 
 Sin cambios en S4 (B1+B2): motor, catálogo, validadores, contratos MCP,
 gateway, prompts, gate, puntuación y `AccusationResultDto`.

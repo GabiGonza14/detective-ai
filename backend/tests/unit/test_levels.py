@@ -112,14 +112,14 @@ def test_s4_ac24b_the_table_is_read_only(levels: Any) -> None:
 # ---------------------------------------------------------------------------
 # IMPLEMENTED_LEVELS
 # ---------------------------------------------------------------------------
-def test_s4_ac21_only_easy_is_implemented_in_b1_b2(levels: Any) -> None:
+def test_s4_ac21_only_easy_and_medium_are_implemented_in_b3(levels: Any) -> None:
     implemented = need(levels, "IMPLEMENTED_LEVELS")
     assert isinstance(implemented, frozenset)
-    assert implemented == frozenset({Level.EASY})
+    assert implemented == frozenset({Level.EASY, Level.MEDIUM})
 
 
-@pytest.mark.parametrize("level", [Level.MEDIUM, Level.HARD])
-def test_s4_ac21_medium_and_hard_are_not_implemented(levels: Any, level: Level) -> None:
+@pytest.mark.parametrize("level", [Level.HARD])
+def test_s4_ac21_hard_is_not_implemented(levels: Any, level: Level) -> None:
     assert level not in need(levels, "IMPLEMENTED_LEVELS")
 
 

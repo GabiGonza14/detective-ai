@@ -19,6 +19,7 @@ import unicodedata
 from types import ModuleType
 from typing import Any
 
+from app.domain.catalogs import medium_v1
 from app.domain.models import (
     AlibiClaim,
     CanonicalCase,
@@ -40,6 +41,14 @@ from app.domain.models import (
 )
 
 ENGINE_VERSION = "facts-engine-2"
+MEDIUM_ENGINE_VERSION = "facts-engine-3"
+
+_MEDIUM_SUSPECTS = 4
+_EASY_SUSPECTS = 3
+# S4-R-32: the culprit's alibi is [theft - a, theft + b]; the midpoint is >= 15 min away.
+_ALIBI_BEFORE = range(20, 61)
+_ALIBI_AFTER = range(10, 61)
+_ALIBI_MIN_GAP = 30
 
 _GRID_START = 19 * 60  # 19:00
 _GRID_SLOTS = 13  # 19:00 .. 22:00 every 15 minutes
@@ -51,6 +60,7 @@ _EVIDENCE_KIND = {
     "method_trace": EvidenceKind.METHOD_TRACE,
     "motive": EvidenceKind.MOTIVE,
     "exculpatory": EvidenceKind.ALIBI_PROOF,
+    "distractor": EvidenceKind.DISTRACTOR,
 }
 
 
@@ -85,8 +95,9 @@ def _draw_suspects(
     culprit_index: int,
     motive_place_id: str,
     innocent_place_ids: list[str],
+    count: int = _EASY_SUSPECTS,
 ) -> list[dict[str, Any]]:
-    """Build the suspect draws, sorted alphabetically and keyed s1..s3 (no rng)."""
+    """Build the suspect draws, sorted alphabetically and keyed s1..sN (no rng)."""
     # Suspects in a random draw order; the public order is alphabetical afterwards.
     draws: list[dict[str, Any]] = [
         {
@@ -94,7 +105,7 @@ def _draw_suspects(
             "culprit": i == culprit_index,
             **_role_draw(roles[i], genders[names[1 + i]]),
         }
-        for i in range(3)
+        for i in range(count)
     ]
     spare_places = iter(innocent_place_ids)
     for draw in draws:
@@ -201,34 +212,90 @@ def _evidence_specs(
     return specs, cover
 
 
+def _distractor_specs(
+    rng: random.Random,
+    *,
+    draws: list[dict[str, Any]],
+    place_ids: list[str],
+    templates: tuple[Any, ...],
+) -> list[dict[str, Any]]:
+    """Medium: one neutral, timeless distractor per place in ``place_ids`` (S4-D-8)."""
+    chosen = rng.sample(templates, len(place_ids))
+    return [
+        {
+            "kind": "distractor",
+            "place": place_id,
+            "subject": rng.choice(draws)["key"],
+            "stance": Stance.NEUTRAL,
+            "minute": None,
+            "window": None,
+            "template": template,
+        }
+        for place_id, template in zip(place_ids, chosen, strict=True)
+    ]
+
+
+def _assign_liar(
+    rng: random.Random,
+    *,
+    draws: list[dict[str, Any]],
+    place_ids: list[str],
+    scene_id: str,
+) -> None:
+    """Medium (S4-R-33): one innocent declares a place other than the scene and his own."""
+    liar = rng.choice([d for d in draws if not d["culprit"]])
+    candidates = sorted(set(place_ids) - {scene_id, liar["place"]})
+    liar["alibi_place"] = rng.choice(candidates)
+
+
+def _draw_culprit_alibi(rng: random.Random, theft: int) -> tuple[int, int]:
+    """Medium (S4-R-32): ``[theft - a, theft + b]`` with its midpoint >= 15 min from the theft."""
+    sign = rng.choice((-1, 1))
+    pairs = [
+        (before, after)
+        for before in _ALIBI_BEFORE
+        for after in _ALIBI_AFTER
+        if sign * (after - before) >= _ALIBI_MIN_GAP
+    ]
+    before, after = rng.choice(pairs)
+    return theft - before, theft + after
+
+
 class CaseFactsEngine:
     """Builds a `CanonicalCase` from a seed and a catalog module (plan section 3)."""
 
-    def __init__(self, *, catalog: ModuleType) -> None:
+    def __init__(self, *, catalog: ModuleType, medium_catalog: ModuleType = medium_v1) -> None:
         self._catalog = catalog
+        self._medium_catalog = medium_catalog
 
     def generate(self, *, level: Level, seed: int) -> CanonicalCase:
-        if level != Level.EASY:
+        if level not in (Level.EASY, Level.MEDIUM):
             raise ValueError(f"unsupported level: {level!r}")
+        medium = level == Level.MEDIUM
+        count = _MEDIUM_SUSPECTS if medium else _EASY_SUSPECTS
         cat = self._catalog
         rng = random.Random(seed)
 
         # 1. Scenario, stolen object and people.
         scenario = rng.choice(cat.SCENARIOS)
         item = rng.choice(scenario.objects)
-        names = rng.sample(cat.PERSON_NAMES, 4)
+        names = rng.sample(cat.PERSON_NAMES, count + 1)
         victim_name = names[0]
         genders = dict(cat.PERSON_GENDERS)
         victim_relation = scenario.victim_relation.for_gender(genders[victim_name])
-        roles = rng.sample(scenario.roles, 3)
-        culprit_index = rng.randrange(3)
+        roles = rng.sample(scenario.roles, count)
+        culprit_index = rng.randrange(count)
 
         # 2. Method, motive and places (scene + motive place + one per innocent).
         method = rng.choice(cat.METHODS)
         motive = rng.choice(cat.MOTIVES)
         scene_id = rng.choice(method.compatible_place_ids)
         remaining = [p.id for p in scenario.places if p.id != scene_id]
-        motive_place_id, *innocent_place_ids = rng.sample(remaining, 3)
+        picked = rng.sample(remaining, 3)
+        motive_place_id = picked[0]
+        # Easy: the 2 other places hold the 2 innocents. Medium: each of the 3 places
+        # (motive included) holds one of the 3 innocents.
+        innocent_place_ids = picked if medium else picked[1:]
         places = {p.id: p for p in scenario.places}
 
         draws = _draw_suspects(
@@ -238,6 +305,7 @@ class CaseFactsEngine:
             culprit_index=culprit_index,
             motive_place_id=motive_place_id,
             innocent_place_ids=innocent_place_ids,
+            count=count,
         )
         culprit_draw = next(d for d in draws if d["culprit"])
         culprit_key = culprit_draw["key"]
@@ -247,7 +315,22 @@ class CaseFactsEngine:
             rng, draws=draws, culprit_key=culprit_key, scene_id=scene_id
         )
 
-        # 4. Evidence (2/1/1/1), shuffled so that the list order carries no information.
+        # 4. Evidence (2/1/1/1; Medium 2/2/2/2), shuffled so that the list order carries
+        # no information.
+        extra_specs: list[dict[str, Any]] = []
+        secret_pool = cat.SECRET_TEMPLATES
+        culprit_alibi: tuple[int, int] | None = None
+        if medium:
+            medium_cat = self._medium_catalog
+            extra_specs = _distractor_specs(
+                rng,
+                draws=draws,
+                place_ids=picked[1:],
+                templates=medium_cat.DISTRACTOR_TEMPLATES,
+            )
+            _assign_liar(rng, draws=draws, place_ids=[scene_id, *picked], scene_id=scene_id)
+            culprit_alibi = _draw_culprit_alibi(rng, theft)
+            secret_pool = (*cat.SECRET_TEMPLATES, *medium_cat.EXTRA_SECRET_TEMPLATES)
         evidence, cover = self._build_evidence(
             rng,
             draws=draws,
@@ -258,10 +341,11 @@ class CaseFactsEngine:
             scene_id=scene_id,
             motive_place_id=motive_place_id,
             crime=(arrive, leave),
+            extra_specs=extra_specs,
         )
 
         # 5. Suspects: public data and authorized private context.
-        secrets = rng.sample(cat.SECRET_TEMPLATES, 3)
+        secrets = rng.sample(secret_pool, count)
         suspects = []
         for draw, secret in zip(draws, secrets, strict=True):
             suspects.append(
@@ -279,20 +363,23 @@ class CaseFactsEngine:
                     crime=(arrive, leave),
                     cover=cover.get(draw["key"]),
                     discovery=discovery,
+                    culprit_alibi=culprit_alibi,
                 )
             )
 
         # 6. Public locations in alphabetical order.
-        used = [scene_id, motive_place_id, *innocent_place_ids]
+        used = [scene_id, *picked]
         locations = tuple(
             Location(key=p.id, name=p.name, base_description=p.base_description)
             for p in sorted((places[i] for i in used), key=lambda p: _sort_key(p.name))
         )
 
         return CanonicalCase(
-            engine_version=ENGINE_VERSION,
-            catalog_version=cat.CATALOG_VERSION,
-            level=Level.EASY,
+            engine_version=MEDIUM_ENGINE_VERSION if medium else ENGINE_VERSION,
+            catalog_version=(
+                self._medium_catalog.CATALOG_VERSION if medium else cat.CATALOG_VERSION
+            ),
+            level=Level.MEDIUM if medium else Level.EASY,
             setting_id=scenario.id,
             title="Robo " + with_de(item.name),
             discovery_minute=discovery,
@@ -315,7 +402,7 @@ class CaseFactsEngine:
             scene_key=scene_id,
             motive_location_key=motive_place_id,
             locations=locations,  # type: ignore[arg-type]
-            suspects=tuple(suspects),  # type: ignore[arg-type]
+            suspects=tuple(suspects),
             evidence=evidence,
             solution=Solution(
                 culprit_key=culprit_key,
@@ -339,6 +426,7 @@ class CaseFactsEngine:
         scene_id: str,
         motive_place_id: str,
         crime: tuple[int, int],
+        extra_specs: list[dict[str, Any]],
     ) -> tuple[tuple[EvidenceFact, ...], dict[str, tuple[int, int]]]:
         """Build the shuffled evidence and the innocents' cover windows."""
         by_key = {d["key"]: d for d in draws}
@@ -350,6 +438,7 @@ class CaseFactsEngine:
             motive_place_id=motive_place_id,
             crime=crime,
         )
+        specs.extend(extra_specs)
         evidence_items = [
             self._evidence_item(
                 rng,
@@ -379,7 +468,8 @@ class CaseFactsEngine:
         method: Any,
     ) -> dict[str, Any]:
         """Pick a template with ``rng`` and render one evidence item."""
-        template = rng.choice(
+        # Distractors carry their own template (drawn earlier): no `rng` call for them.
+        template = spec.get("template") or rng.choice(
             [t for t in self._catalog.EVIDENCE_TEMPLATES if t.kind == spec["kind"]]
         )
         place_text = places[spec["place"]].in_text
@@ -432,14 +522,18 @@ class CaseFactsEngine:
         crime: tuple[int, int],
         cover: tuple[int, int] | None,
         discovery: int,
+        culprit_alibi: tuple[int, int] | None = None,
     ) -> Suspect:
         cat = self._catalog
         arrive, leave = crime
-        place_in_text = places[draw["place"]].in_text
+        # Place declared in the alibi: the real one, except for the Medium liar.
+        declared_place = draw.get("alibi_place", draw["place"])
+        place_in_text = places[declared_place].in_text
         calm = cat.CALM_FORMS.for_gender(dict(cat.PERSON_GENDERS)[draw["name"]])
         if draw["culprit"]:
-            # False alibi (BR-8): the motive place on [t-30, t+30].
-            alibi_interval = Interval(start=theft - 30, end=theft + 30)
+            # False alibi (BR-8): the motive place on [t-30, t+30] (Medium: displaced).
+            start, end = culprit_alibi or (theft - 30, theft + 30)
+            alibi_interval = Interval(start=start, end=end)
             whereabouts = ((scene_id, Interval(start=arrive, end=leave)),)
         else:
             assert cover is not None
@@ -475,7 +569,7 @@ class CaseFactsEngine:
             private=SuspectPrivate(
                 cooperative=True,
                 declared_alibi=AlibiClaim(
-                    location_key=draw["place"], interval=alibi_interval, base_text=alibi_text
+                    location_key=declared_place, interval=alibi_interval, base_text=alibi_text
                 ),
                 whereabouts=whereabouts,
                 secret=secret,

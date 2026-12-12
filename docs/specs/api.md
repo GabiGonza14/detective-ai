@@ -17,8 +17,14 @@
   RF05: interrogatorio con memoria) y de S3 (RF08 y RF09: acusación final,
   evaluación, retroalimentación y revelación), solo en el nivel fácil; de S4
   (B1+B2: RF07 notas, RF10 y RF11 lista y continuar, RF14 pistas
-  deterministas, y RF12 solo en parte: Medio y Difícil siguen no
-  disponibles). Sin imágenes.
+  deterministas, y RF12 solo en parte). Sin imágenes.
+- **Nota S4 B3 (11/12/2026, Issue #48, S4-T19):** contrastada con
+  `routes.py` y `levels.py` de la rama `feat/slice-4-medium-level`.
+  - Medio es creable.
+  - Difícil sigue no disponible: **RF12 sigue incompleto**.
+  - No hay rutas, DTO ni códigos de error nuevos.
+  - Un caso Medio se sirve con los mismos DTO: 4 sospechosos y 8 evidencias.
+    Las distractoras son evidencias más, sin marca de postura.
 
 ## 1. Convenciones
 
@@ -68,18 +74,20 @@ Detalle por ruta:
 - **`GET /api/levels`** devuelve la lista `LEVELS`, sin cambios de forma ni
   de contenido respecto a S1 (`LevelDto` sin `description`):
   `[{"id":"easy","label":"Fácil","available":true},
-  {"id":"medium","label":"Medio","available":false},
+  {"id":"medium","label":"Medio","available":true},
   {"id":"hard","label":"Difícil","available":false}]`. Desde S4,
-  `available` se deriva de `IMPLEMENTED_LEVELS` de `levels.py` (hoy solo
-  Fácil). Las descripciones son texto de la interfaz (`LEVEL_DESCRIPTIONS`).
+  `available` se deriva de `IMPLEMENTED_LEVELS` de `levels.py`: Fácil en
+  B1+B2, y Fácil y Medio desde B3 (11/12/2026, Issue #48; antes `medium`
+  tenía `available: false`). Las descripciones son texto de la interfaz
+  (`LEVEL_DESCRIPTIONS`).
 - **`POST /api/games`**, cuerpo `CreateGameRequest` (`{"level":"easy"}`).
   Si `level` no es texto o supera 32 caracteres (por ejemplo,
   `{"level": 3}`) → 422 `INVALID_REQUEST`, como en S1. Después:
-  1. si `level` es un nivel válido no implementado (`medium` o `hard`,
+  1. si `level` es un nivel válido no implementado (desde B3, solo `hard`,
      `available=false`) → 422 `LEVEL_NOT_AVAILABLE`;
   2. si `level` no es un valor del enum de dominio `Level` (`easy`,
      `medium`, `hard`) → 422 `INVALID_LEVEL`;
-  3. si no, `GameService.create_game(Level.EASY)` genera, valida y persiste
+  3. si no, `GameService.create_game(level)` (`easy` o `medium`) genera, valida y persiste
      el caso, y responde 201 con `{"game_id":"…"}`. La petición es síncrona
      (puede durar hasta 300 s; ver `architecture.md` §9).
      `GameService.create_game` repite la comprobación de
@@ -207,8 +215,8 @@ Detalle por ruta:
   también con la partida cerrada. El texto guardado y devuelto es el
   normalizado. `PUT` cambia solo el texto y `updated_at`.
 - **Pistas** (S4, deterministas, sin IA ni gate). `GET …/hints` devuelve
-  las pistas usadas por `index`, `limit` (3 en Fácil; 1 y 0 en la tabla
-  para Medio y Difícil) y `remaining`, también con la partida cerrada.
+  las pistas usadas por `index`, `limit` (3 en Fácil, 1 en Medio desde B3 y
+  0 en la tabla para Difícil) y `remaining`, también con la partida cerrada.
   `POST …/hints` comprueba, en este orden: partida (404 `GAME_NOT_FOUND`),
   cierre (409 `GAME_CLOSED`), límite del nivel (409 `HINT_LIMIT_REACHED`,
   también con límite 0) y que exista una pista nueva (si no, 409
@@ -386,7 +394,7 @@ usuario.
 |---|---|---|---|
 | 422 | `INVALID_REQUEST` | «Solicitud no válida.» | `RequestValidationError`: cuerpo mal formado o ausente, campos extra, `level` no texto o de más de 32 caracteres, `message` ausente, nulo, no texto o de más de 4.000 caracteres, `game_id`/`location_id`/`suspect_id`/`note_id` que no son UUID; en S4, `NoteRequest` sin `text`, con `text` no texto, de más de 4.000 caracteres o con campos extra; en S3, `AccusationRequest` con campos ausentes o de tipo incorrecto, `suspect_id` o algún `evidence_ids` que no son UUID, más de 10 evidencias, `reasoning` de más de 4.000 caracteres o `motive_id` de más de 64 |
 | 422 | `INVALID_LEVEL` | «Nivel no válido.» | `ApiError` en `create_game`: texto que no es un `Level` (`easy`, `medium`, `hard`) |
-| 422 | `LEVEL_NOT_AVAILABLE` | «Este nivel estará disponible próximamente.» | `ApiError` en `create_game`: nivel válido no implementado (hoy `medium` o `hard`); también `LevelNotAvailable` de `GameService.create_game` (defensa en profundidad, S4) |
+| 422 | `LEVEL_NOT_AVAILABLE` | «Este nivel estará disponible próximamente.» | `ApiError` en `create_game`: nivel válido no implementado (hoy solo `hard`; `medium` hasta B3, 11/12/2026); también `LevelNotAvailable` de `GameService.create_game` (defensa en profundidad, S4) |
 | 422 | `INVALID_NOTE` (S4) | «Escribe una nota de 1 a 500 caracteres, sin caracteres especiales de control.» | `InvalidNote`: nota vacía o solo espacios, de más de 500 caracteres tras recortar, o con caracteres de control (salvo `\n`), sustitutos o controles bidireccionales |
 | 409 | `NOTE_LIMIT_REACHED` (S4) | «Has alcanzado el máximo de 50 notas en esta investigación.» | `NoteLimitReached`: alta de la nota 51.ª, también cuando el trigger `notes_limit` aborta la escritura |
 | 404 | `NOTE_NOT_FOUND` (S4) | «No se encontró la nota.» | `NoteNotFound`: la nota no existe o es de otra partida |

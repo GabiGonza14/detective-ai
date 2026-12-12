@@ -555,7 +555,8 @@ async def test_s3t11_request_just_under_16kb_is_accepted():
         lambda r: r["result"].update(score=-1),
         lambda r: r["result"].update(pertinent_cited=4),
         lambda r: r["result"].update(culprit_correct="si"),
-        lambda r: r["case"].update(suspects=["a", "b", "c", "d"]),
+        # S4-D-10 (Issue #48): MAX_SUSPECTS = 4 (Medium), so 5 suspects are invalid.
+        lambda r: r["case"].update(suspects=["a", "b", "c", "d", "e"]),
         lambda r: r["case"].update(locations=["a", "b", "c", "d", "e"]),
         lambda r: r["solution"].update(timeline=["07:00 — x."] * 9),
         lambda r: r.update(feedback=["f"] * 5),

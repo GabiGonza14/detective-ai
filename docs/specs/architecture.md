@@ -9,7 +9,9 @@
   limitaciones de fidelidad del smoke exploratorio y la ampliación aprobada
   de F-7. S4: S4-T19 (Issue #44), bloques B1+B2, contrastada con el código
   de la rama `feat/slice-4-notes-hints` a fecha 10/12/2026 (B3 no
-  entregado; B4 pospuesto). No cambia requisitos, contratos ni código.
+  entregado; B4 pospuesto). S4 B3 (Medio): S4-T19 (Issue #48), contrastada
+  con el código de la rama `feat/slice-4-medium-level` a fecha 11/12/2026.
+  No cambia requisitos, contratos ni código.
 - **Fuentes:** specs `docs/specs/slice-1/spec.md`,
   `docs/specs/slice-2/spec.md`, `docs/specs/slice-3/spec.md` y
   `docs/specs/slice-4/spec.md`; plan `docs/specs/slice-4/plan.md` (§0 a §4,
@@ -37,14 +39,20 @@
   selector con descripciones (RF12, parcial) y pistas deterministas
   limitadas por nivel (RF14). Sin IA nueva.
 
-**RF12 está incompleto.** Solo Fácil es creable (`IMPLEMENTED_LEVELS =
-{Fácil}`); Medio y Difícil aparecen como «Próximamente» y su creación
-responde 422 `LEVEL_NOT_AVAILABLE`. B3 (Medio) está **condicionado** al
-tiempo (punto de corte 12/12/2026) y no se ha entregado; B4 (Difícil) está
-**pospuesto** fuera de este slice (spec de S4 §12.1).
+- **Slice 4 (B3, 11/12/2026, Issue #48):** nivel Medio jugable (RF12,
+  parcial). Tiene 4 sospechosos, 8 evidencias, 2 distractoras neutrales,
+  exactamente un inocente con coartada falsa y todos los sospechosos
+  cooperativos. Sin IA nueva ni prompts nuevos.
 
-Fuera de S1 a S4: niveles Medio y Difícil jugables, redacción de pistas por
-IA (Q-5 B), borrado de partidas e imágenes.
+**RF12 sigue incompleto** (nota del 11/12/2026, Issue #48):
+
+- Son creables Fácil y Medio (`IMPLEMENTED_LEVELS = {Fácil, Medio}`).
+- Difícil aparece como «Próximamente» y su creación responde 422
+  `LEVEL_NOT_AVAILABLE`.
+- B4 (Difícil) está **pospuesto** fuera de este slice (spec de S4 §12.1).
+
+Fuera de S1 a S4: nivel Difícil jugable, redacción de pistas por IA (Q-5 B),
+borrado de partidas e imágenes.
 
 ## 2. Diagrama de componentes por capa
 
@@ -64,7 +72,7 @@ flowchart TB
         GATE["GenerationGate compartido<br/>una inferencia a la vez, sin cola"]
         GS["GameService - limite 295 s"]
         GP["GenerationPolicy - plazo, 3 intentos, feedback, fallback"]
-        FE["CaseFactsEngine + catalogs/easy_v1"]
+        FE["CaseFactsEngine + catalogs/easy_v1<br/>Medio: + catalogs/medium_v1"]
         CV["CoherenceValidator - hechos"]
         NV["NarrativeValidator - N-1..N-11"]
         TR["TemplateRenderer - textos base"]
@@ -80,7 +88,7 @@ flowchart TB
         FP["FeedbackPolicy sobre RetryCore<br/>60 s compartidos, 3 intentos, sin error al agotarse"]
         FV["FeedbackValidator - F-1..F-7"]
         PORTS["Puertos: AiProvider, NarrativeWriter, SuspectResponder,<br/>FeedbackWriter, FactsEngine, CaseRepository,<br/>InterrogationRepository, AccusationRepository,<br/>NoteRepository, HintRepository, Clock"]
-        LV["levels.py - LEVEL_RULES, IMPLEMENTED_LEVELS = Facil<br/>fuente unica de parametros y limite de pistas"]
+        LV["levels.py - LEVEL_RULES, IMPLEMENTED_LEVELS = Facil y Medio<br/>fuente unica de parametros y limite de pistas"]
         NS["NoteService + notes.py<br/>sin gate ni IA"]
         HS["HintService + hints.py select_hint<br/>determinista, lock propio, sin gate ni IA"]
     end
@@ -196,10 +204,10 @@ repositorio: no reciben el gate, el proveedor de IA ni ningún agente
 |---|---|---|
 | Interfaz | `frontend/src/App.tsx`, `router.ts`, `components/*`, `api.ts` | Selección de nivel, espera de la generación, expediente, inspección, interrogatorio y errores. Rutas `/`, `/games/{id}` y `/archive` (rediseño noir, Issue #46) sin librería de routing (D12) |
 | Interfaz | `components/InterrogationPanel.tsx` (dentro de `CaseFileView`) | Selector de sospechoso (nombre y rol), historial, campo de hasta 500 caracteres con contador, envío, carga, error y aviso de límite (S2-D-9). Con la partida cerrada, solo lectura |
-| Interfaz | `components/AccusationForm.tsx` (dentro de `CaseFileView`, S3-D-10) | Culpable (3 sospechosos), motivo (`GET /api/motives`), hasta 5 evidencias descubiertas, razonamiento con `maxLength` 1.000 y contador, casilla de confirmación «única e irreversible», carga sin reenvío; ante 409 `GAME_CLOSED` carga el resultado |
+| Interfaz | `components/AccusationForm.tsx` (dentro de `CaseFileView`, S3-D-10) | Culpable (los sospechosos del caso: 3 en Fácil, 4 en Medio), motivo (`GET /api/motives`), hasta 5 evidencias descubiertas, razonamiento con `maxLength` 1.000 y contador, casilla de confirmación «única e irreversible», carga sin reenvío; ante 409 `GAME_CLOSED` carga el resultado |
 | Interfaz | `components/ResultView.tsx` | Veredicto, puntuación, desglose, retroalimentación (o la mínima con aviso) y solución revelada; se muestra cuando `closed` es verdadero |
 | Interfaz | `components/GameList.tsx` (en `ArchiveView`, página `/archive` «Archivo de casos»; S4, trasladada por el rediseño noir, Issue #46) | Lista de investigaciones: título, nivel, fecha local, estado y, si está cerrada, veredicto, puntuación y pistas usadas; estado vacío «Todavía no tienes investigaciones. Elige un nivel para empezar.»; clic → `/games/{id}`. El nombre accesible de cada fila es solo el título; el resto de datos va como descripción. Mientras carga muestra «Cargando investigaciones…»; ante un error distinto de 404 muestra una alerta (`role="alert"`) con el mensaje del backend; un 404 no muestra nada. El menú de `HomeView` enlaza a `/archive` con el número de partidas; si la lista falla, el enlace no muestra el número y el selector de nivel sigue disponible |
-| Interfaz | `components/LevelSelector.tsx` (S4) | Descripción de cada nivel desde la constante del frontend `LEVEL_DESCRIPTIONS`; los niveles con `available=false` (hoy Medio y Difícil) aparecen deshabilitados con «Próximamente». `LEVEL_LABELS` se reutiliza en la lista y el expediente |
+| Interfaz | `components/LevelSelector.tsx` (S4) | Descripción de cada nivel desde la constante del frontend `LEVEL_DESCRIPTIONS`; los niveles con `available=false` (hoy solo Difícil; Medio disponible desde el 11/12/2026, Issue #48) aparecen deshabilitados con «Próximamente». `LEVEL_LABELS` se reutiliza en la lista y el expediente |
 | Interfaz | `components/NotesPanel.tsx` (dentro de `CaseFileView`; S4) | Carga sus notas, añadir con `maxLength` 500 y contador, edición en línea, borrado con confirmación, una escritura a la vez; ante error muestra el mensaje del backend y conserva el texto; con la partida cerrada, solo lectura. Un 404 oculta el panel |
 | Interfaz | `components/HintPanel.tsx` (dentro de `CaseFileView`; S4) | Carga sus pistas; botón «Pedir pista (N restantes)», lista de pistas usadas; con `limit = 0`, «Este nivel no tiene pistas» sin botón; con la partida cerrada, solo la lista. Ante 409 `HINT_LIMIT_REACHED` o `GAME_CLOSED` recarga el contador y conserva el mensaje; tras un 409 `GAME_CLOSED` el panel pasa a solo lectura (cambio de última hora, ver §8). Informa del número de pistas usadas a `ResultView` («Pistas usadas: N») |
 | Interfaz | `CaseFileView.tsx`, `ResultView.tsx` (S4) | Muestran el nivel del expediente y, en el resultado, las pistas usadas, sin tocar `AccusationResultDto` |
@@ -208,12 +216,13 @@ repositorio: no reciben el gate, el proveedor de IA ni ningún agente
 | Dominio | `app/domain/game_service.py` | `GameService` (crear, leer, inspeccionar) y `GenerationGate` (una sola inferencia; la segunda se rechaza, no se encola) |
 | Dominio | `app/domain/generation_policy.py` | Plazo, intentos, feedback, fallback y clasificación de fallos de la generación |
 | Dominio | `app/domain/facts_engine.py`, `catalogs/easy_v1.py` | `CaseFactsEngine.generate(level, seed)`: todos los hechos canónicos y la solución |
-| Dominio | `app/domain/coherence.py` | `CoherenceValidator` sobre hechos y textos base (fallo → R-21) |
+| Dominio | `facts_engine.py`, `catalogs/medium_v1.py` (B3, 11/12/2026, Issue #48) | Fácil intacto: `ENGINE_VERSION = "facts-engine-2"`, `catalog_version = "easy-v2"`, mismos hechos por semilla (hash de 1.000 semillas `fdc034c2…8406`). Medio: `MEDIUM_ENGINE_VERSION = "facts-engine-3"`, `catalog_version = "medium-v1"`. `medium_v1` añade 5 plantillas distractoras y 4 secretos extra (8 en total); el resto lo reutiliza de `easy_v1`. 4 sospechosos, 8 evidencias (2 por lugar), 2 distractoras neutrales sin hora, exactamente 1 inocente con coartada falsa (intervalo = el de su exculpatoria, nunca en la escena), todos cooperativos; coartada del culpable desplazada ≥ 15 min de la hora del robo (V-q8) |
+| Dominio | `app/domain/coherence.py` | `CoherenceValidator` sobre hechos y textos base (fallo → R-21). B3: V-f, V-h y V-i por `LEVEL_RULES` (Medio usa V-i′: escena = presencia + rastro; motivo = móvil + exculpatoria; resto = exculpatoria + distractora); solo fuera de Fácil: V-dis (distractoras), V-fa (inocente con coartada falsa) y V-q8 (S4-R-32) |
 | Dominio | `app/domain/narrative_validator.py` | `NarrativeValidator` determinista sobre los textos generados (fallo → R-22). No juzga semántica (NFR-7) |
 | Dominio | `app/domain/lexicon.py` | Helpers léxicos compartidos por `NarrativeValidator` y `SuspectReplyValidator` (normalización, horas, nombres, idioma, ids internos), extraídos en S2-T2 sin cambio de comportamiento |
 | Dominio | `app/domain/templates.py` | `TemplateRenderer`: draft con los textos base (oráculo y fallback) |
 | Dominio | `app/domain/merge.py` | `merge_narrative`: `ApprovedCase` = hechos (misma identidad) + textos por slot + E1..E5 canónicas |
-| Dominio | `app/domain/interrogation.py` | Modelos inmutables (`InterrogationDossier`, `SuspectContext`, `Turn`); `validate_player_message`; `build_suspect_context`; `history_window` (últimos 6 turnos) |
+| Dominio | `app/domain/interrogation.py` | Modelos inmutables (`InterrogationDossier`, `SuspectContext`, `Turn`); `validate_player_message`; `build_suspect_context`; `history_window` (últimos 6 turnos). S4-BR-10 (B3): `whereabouts` solo si no es el culpable y todo su paradero está en el lugar de su coartada declarada; en Fácil equivale a D-2 de S2; el inocente con coartada falsa de Medio recibe `None` |
 | Dominio | `app/domain/interrogation_service.py` | `InterrogationService`: listar la conversación y enviar un mensaje con gate compartido, límite de 20 turnos, límite duro y persistencia de un turno por fila |
 | Dominio | `app/domain/reply_policy.py` | `RetryCore` genérico (presupuesto compartido, intentos, `MIN_ATTEMPT_S`, límite duro, clasificación de fallos; S3-D-5) y `ReplyPolicy` sobre él: plazo del turno compartido por los intentos, 3 intentos, feedback fijo |
 | Dominio | `app/domain/reply_validator.py` | `SuspectReplyValidator`: reglas deterministas S-1..S-10 y `feedback_for` (frases fijas, máximo 4) |
@@ -225,8 +234,8 @@ repositorio: no reciben el gate, el proveedor de IA ni ningún agente
 | Dominio | `app/domain/feedback_validator.py` | `FeedbackValidator`: reglas deterministas F-1..F-7 y `feedback_for` (frases fijas, máximo 4) |
 | Dominio | `app/domain/accusation_service.py` | `AccusationService`: `submit` (validación, gate, evaluación, commit atómico, Evaluador tras el commit, mínima ante cualquier fallo) y `get_result` (sin IA) |
 | Dominio | `app/domain/game_service.py`, `interrogation_service.py` (S3) | `GameClosed` en la inspección y en los mensajes de una partida cerrada (Q-6) |
-| Dominio | `app/domain/models.py`, `ports.py` | Modelos inmutables y puertos (`AiProvider.narrate_case`, `suspect_reply` y `accusation_feedback`, `SuspectResponder`, `FeedbackWriter`, `InterrogationRepository`, `AccusationRepository`, `TurnConflict`, `AccusationConflict`). S4: `Level` gana `MEDIUM` y `HARD`; `CaseRepository.list_games`; `NoteRepository`, `HintRepository` y la excepción `HintSlotTaken` (índice o clave de pista ya ocupados) |
-| Dominio | `app/domain/levels.py` (S4) | **Fuente única** de los parámetros por nivel: `LevelRules` (sospechosos, evidencias, distractoras, indirectas, evasivos, coartadas falsas de inocentes, pares contradictorios y `hint_limit`) en `LEVEL_RULES` (3/1/0 pistas) e `IMPLEMENTED_LEVELS = frozenset({Level.EASY})`. Medio y Difícil están declarados pero no son creables |
+| Dominio | `app/domain/models.py`, `ports.py` | Modelos inmutables y puertos (`AiProvider.narrate_case`, `suspect_reply` y `accusation_feedback`, `SuspectResponder`, `FeedbackWriter`, `InterrogationRepository`, `AccusationRepository`, `TurnConflict`, `AccusationConflict`). S4: `Level` gana `MEDIUM` y `HARD`; B3: `CanonicalCase.suspects: tuple[Suspect, ...]` con recuento validado por `LEVEL_RULES[level].suspects`, `Stance.NEUTRAL` y `EvidenceKind.DISTRACTOR`; `CaseRepository.list_games`; `NoteRepository`, `HintRepository` y la excepción `HintSlotTaken` (índice o clave de pista ya ocupados) |
+| Dominio | `app/domain/levels.py` (S4) | **Fuente única** de los parámetros por nivel: `LevelRules` (sospechosos, evidencias, distractoras, indirectas, evasivos, coartadas falsas de inocentes, pares contradictorios y `hint_limit`) en `LEVEL_RULES` (3/1/0 pistas) e `IMPLEMENTED_LEVELS = frozenset({Level.EASY, Level.MEDIUM})` (Medio desde el 11/12/2026, Issue #48). Difícil está declarado pero no es creable |
 | Dominio | `app/domain/notes.py`, `note_service.py` (S4) | `validate_note` (reutiliza `normalize_player_text` con 500), `MAX_NOTES = 50`, `InvalidNote`, `NoteNotFound`, `NoteLimitReached`; `NoteService` lista, añade, edita y borra sin gate ni IA |
 | Dominio | `app/domain/hints.py`, `hint_service.py` (S4) | `select_hint`, puro, sobre el progreso público con textos fijos; `HintService` lista y entrega pistas con un `asyncio.Lock` propio, sin gate, sin IA y sin lecturas privadas; `HintLimitReached`, `NoUsefulHint` |
 | Dominio | `app/domain/game_service.py` (S4) | `list_games` (lectura en hilo, sin gate); `create_game` rechaza con `LevelNotAvailable` un nivel fuera de `IMPLEMENTED_LEVELS` antes de tomar el gate (defensa en profundidad) |
@@ -236,7 +245,7 @@ repositorio: no reciben el gate, el proveedor de IA ni ningún agente
 | IA | `app/ai/mcp_provider.py` | `McpAiProvider`: `narrate_case`, `suspect_reply` y `accusation_feedback` sobre un `_call_tool` común; mapea errores sin texto del proveedor |
 | IA | `app/ai/mcp_session.py` | `GatewaySessionManager`: dueño único de la sesión y del subproceso del gateway |
 | IA | `app/ai/fake_provider.py` | `FakeAiProvider`: colas guionizadas separadas para `narrate_case`, `suspect_reply` y `accusation_feedback` (pruebas y `AI_PROVIDER=fake`) |
-| Compartido | `contracts/narrative.py`, `contracts/suspect.py`, `contracts/accusation.py` | Contratos Pydantic de la frontera MCP; no importan `app.*` |
+| Compartido | `contracts/narrative.py`, `contracts/suspect.py`, `contracts/accusation.py` | Contratos Pydantic de la frontera MCP; no importan `app.*`. B3 (11/12/2026): `MAX_OTHERS = 3`, `MAX_SUSPECTS = 4` |
 | Frontera MCP | `gateway/server.py`, `gateway/ollama_client.py`, `gateway/prompts/` | Herramientas `case_narrate`, `suspect_reply` y `accusation_feedback`: validan el request (≤ 16 KB), renderizan el prompt versionado y llaman a Ollama. No validan hechos ni reintentan |
 | Persistencia | `app/infra/sqlite_repository.py`, `schema.sql`, `schema_v2.sql`, `schema_v3.sql`, `schema_v4.sql`, `schema_sql.py`, `system_clock.py` | Migración v0..v3 → v4, inserción transaccional, lecturas públicas (incluidas `list_games`, `list_notes` y `list_hints` de S4), progreso, turnos, acusación, notas, pistas y las dos lecturas privadas (dossier y base de evaluación) (ver `data-model.md`) |
 
@@ -660,8 +669,8 @@ inferencia en curso.
   `LEVEL_NOT_AVAILABLE` y un valor desconocido con `INVALID_LEVEL`, y
   `create_game` repite la comprobación antes del gate. `HintService` toma el
   límite de `LEVEL_RULES[level].hint_limit`. El motor y el validador de
-  coherencia **no** cambian en B1+B2: siguen generando y validando solo
-  Fácil.
+  coherencia **no** cambian en B1+B2. En B3 (11/12/2026, Issue #48)
+  generan y validan también Medio (1 pista); Difícil sigue no creable.
 - **Pistas deterministas (`HintService`, RF14).** El **agente Pistas no usa
   IA**: es un componente determinista del dominio (Q-5 = A, S4-D-5), sin
   prompt, herramienta MCP ni validador de salida. Con el `asyncio.Lock`
@@ -859,9 +868,12 @@ de vida.
 - **Defecto pendiente S2-DEF-1** (plan de S2 §12): la forma de la coartada
   declarada del culpable, que S2 hace observable en el interrogatorio, puede
   dar información sobre la solución. El motor de S1 no se modifica en S2 ni
-  en S3; se tratará en un slice posterior con su propia spec. S4 lo
-  aborda solo para los niveles nuevos (S4-R-32, B3, no entregado); Fácil
-  no cambia.
+  en S3; se tratará en un slice posterior con su propia spec. **No está
+  resuelto globalmente** (11/12/2026, Issue #48): S4-R-32 (V-q8) lo evita
+  solo en Medio; Fácil no cambia y lo conserva.
+- **Medio (B3, 11/12/2026):** el inocente con coartada falsa no recibe su
+  paradero real (S4-BR-10); las distractoras no se exponen como tales (la
+  API solo devuelve su texto) y no cuentan como pertinentes.
 - **S4:** notas, lista y pistas no amplían el contexto de ningún agente. El
   texto de las notas nunca viaja a la IA ni a los logs (S4-R-5). Las pistas
   se calculan solo con el progreso público y no contienen método, motivo,
@@ -941,11 +953,14 @@ gate compartido.
 | 10 rutas | + `GET /api/games`, notas (`GET`, `POST`, `PUT`, `DELETE`; primeros `PUT`/`DELETE` de la API) y pistas (`GET`, `POST`); `level` en `CaseFileDto` | S4-D-3, S4-D-4 |
 | `games.level` y `created_at` internos | Públicos | S4-D-4 |
 | Agente Pistas previsto en la arquitectura original | Componente determinista (`select_hint` + `HintService`), **sin IA**, con lock propio y sin gate | S4-D-5 |
-| Nivel solo en la lista fija `LEVELS` | `levels.py` como fuente única; `IMPLEMENTED_LEVELS = {Fácil}`; contrato de S1 sin cambios | S4-D-6 |
+| Nivel solo en la lista fija `LEVELS` | `levels.py` como fuente única; `IMPLEMENTED_LEVELS = {Fácil}` en B1+B2 y `{Fácil, Medio}` en B3 (11/12/2026); contrato de S1 sin cambios | S4-D-6 |
 | — | `GameList`, `NotesPanel` y `HintPanel` en `HomeView`/`CaseFileView`, sin dependencias ni rutas nuevas. Rediseño noir (Issue #46): `GameList` pasa a la ruta de interfaz `/archive` (`ArchiveView`), sin cambios en la API | S4-D-12 |
+| Solo nivel fácil (3 sospechosos) | Medio: 4 sospechosos, catálogo `medium-v1` en módulo aparte, Fácil intacto; distractoras neutrales; un inocente mentiroso sin paradero en su contexto; `MAX_OTHERS = 3`, `MAX_SUSPECTS = 4` (11/12/2026, Issue #48) | S4-D-7..S4-D-10 |
 
 Sin cambios en S4 (B1+B2): motor, catálogo, validadores, contratos MCP,
-gateway, prompts, gate, puntuación y `AccusationResultDto`.
+gateway, prompts, gate, puntuación y `AccusationResultDto`. Sin cambios en
+B3: gateway, prompts (`suspect_reply.v3`), gate, puntuación, esquema SQLite,
+rutas y DTO.
 
 ## 13. Arranque local
 
@@ -1110,8 +1125,11 @@ resultados los registra el orquestador en `docs/ai-log.md`.
 
 **No ejecutado o pendiente:**
 
-- **RF12 incompleto:** solo Fácil es creable; Medio y Difícil, «Próximamente».
-- **S4-AC-34a** (evaluación con modelo real de Medio): **no ejecutado**; B3
-  no se ha entregado y, si no se entrega, pasa a pospuesto (spec §12.1).
+- **RF12 incompleto:** Fácil y Medio son creables (B3, 11/12/2026, Issue
+  #48); Difícil, «Próximamente» (pospuesto).
+- **S4-AC-34a** (evaluación con modelo real de Medio): **no ejecutado**. La
+  calidad de Medio con el modelo real (narrativa con 4 sospechosos,
+  respuestas del inocente mentiroso, latencia y RAM) **no está validada**.
+- **S2-DEF-1:** no resuelto globalmente; solo se evita en Medio (V-q8).
 - **S4-AC-34b** (ídem para Difícil): **pospuesto** con B4.
 - Evals de S4 (S4-NFR-6): no ejecutadas, sin autorización ni umbrales.

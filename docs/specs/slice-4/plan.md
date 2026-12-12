@@ -15,6 +15,14 @@
 > agente Pistas **no** se implementa con IA (es un componente determinista).
 > Convención: `S4-D-n` (decisiones), `S4-T-n` (tareas), `V-n` (reglas del
 > validador de coherencia). Los IDs de S1..S3 se citan tal cual.
+>
+> **Nota (10/12/2026, Issue #48, rama `feat/slice-4-medium-level`):** B3 se inicia. §5 se
+> revisa contra `main` (61adff3) con las 8 decisiones del director sobre B3 y la spec actualizada
+> por el PO (S4-R-33, S4-BR-10 confirmada, S4-BR-12, AC-15..17, AC-38). Cambios: S4-D-10 pasa a
+> `MAX_OTHERS = 3` / `MAX_SUSPECTS = 4` (corrección aprobada por el director); recuento de
+> sospechosos validado en el modelo por nivel; catálogo de Medio en módulo nuevo; diseño concreto
+> del inocente mentiroso (V-fa) y de las distractoras (V-dis); textos de catálogo en §5.7; lista
+> de ediciones de pruebas corregida en §5.6.
 
 ## 0. Verificación contra el código (`main` tras el PR #41)
 
@@ -25,10 +33,10 @@
 | `V-f` = 3 sospechosos | `coherence.py`: `EXPECTED_SUSPECTS = 3`, `level == EASY`, todos cooperativos, todas `direct` | Generalizar por nivel |
 | `V-h` = 5 evidencias | `EXPECTED_EVIDENCE = 5`; 3 incriminatorias (presence, method_trace, motive) del culpable; 1 exculpatoria por inocente | Generalizar; añadir distractoras |
 | `V-i` = 2/1/1/1 | `_is_location_distribution_ok`: escena 2, lugar del motivo solo `motive`, resto 1 exculpatoria | Reescribir por nivel (1–2 por lugar) |
-| `suspects ≤ 3` | `contracts/accusation.MAX_SUSPECTS = 3`, `contracts/suspect.MAX_OTHERS = 2` | Subir a 5 y 4 |
+| `suspects ≤ 3` | `contracts/accusation.MAX_SUSPECTS = 3`, `contracts/suspect.MAX_OTHERS = 2` | Subir a 4 y 3 (solo Medio; corrección del 10/12/2026, Issue #48, S4-D-10) |
 | — (no citado en la spec) | `models.py`: `Level` solo `EASY`; `CanonicalCase.suspects: tuple[Suspect, Suspect, Suspect]`; `EvidenceFact.directness: Literal["direct"]`; `Stance` binario | Cambios de modelo (B3/B4) |
 | — | `facts_engine.py`: `range(3)`, `rng.sample(..., 3)`, `generate` rechaza todo lo que no es `EASY` | Rama nueva para Medio/Difícil |
-| — | `easy_v1.SECRET_TEMPLATES` tiene 4 (Difícil necesita 5) | Tupla nueva solo para Difícil |
+| — | `easy_v1.SECRET_TEMPLATES` tiene 4 (Medio usa 4 de 8, S4-BR-12) | Tupla nueva en `catalogs/medium_v1.py` (§5.1); `easy_v1.py` intacto |
 | — | `suspect_reply.v3.md` línea 2: «Responde de buena fe, con actitud cooperativa.» | Evasivos exigen prompt nuevo (B4) |
 | — | `SuspectReplyValidator` S-4: solo horas de su coartada y del hallazgo | Testimonios con hora exigen ampliar S-4 (B4) |
 | — | `build_suspect_context`: envía el paradero real si el sospechoso no es el culpable | Inocente con coartada falsa recibiría su paradero real (S4-D-9) |
@@ -49,9 +57,9 @@
 | Dominio | `domain/notes.py`, `note_service.py` (nuevos) | B1 | `validate_note` (reutiliza `normalize_player_text`), `NoteService` | Usar IA, gate o lecturas privadas |
 | Dominio | `domain/hints.py`, `hint_service.py` (nuevos) | B2 | `select_hint` puro sobre el progreso público; `HintService` | Leer solución, dossier o base de evaluación |
 | Dominio | `game_service.py` | B1 | `list_games()` sin gate | — |
-| Dominio | `models.py`, `facts_engine.py`, `catalogs/easy_v1.py`, `coherence.py` | B3, B4 | Niveles Medio y Difícil (§4) | Cambiar la salida de Fácil |
+| Dominio | `models.py`, `facts_engine.py`, `catalogs/medium_v1.py` (nuevo; `easy_v1.py` intacto, 10/12/2026, Issue #48), `coherence.py` | B3, B4 | Niveles Medio y Difícil (§5) | Cambiar la salida de Fácil |
 | Dominio | `interrogation.py`, `reply_validator.py` | B3; B4 pospuesto | Regla del paradero (S4-D-9); S-4 con horas de sus hechos autorizados (B4, pospuesto) | Ampliar el contexto autorizado |
-| Compartido | `contracts/suspect.py`, `contracts/accusation.py` | B3 | `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5` | — |
+| Compartido | `contracts/suspect.py`, `contracts/accusation.py` | B3 | `MAX_OTHERS = 3`, `MAX_SUSPECTS = 4` (corrección del 10/12/2026, Issue #48) | — |
 | Frontera MCP | `gateway/prompts/suspect_reply.v4.md` | B4 (**POSPUESTO**) | Regla de evasivas por `cooperative` | — |
 | Persistencia | `schema_v4.sql`, `schema_sql.py`, `sqlite_repository.py`, `ports.py` | B1, B2 | Tablas `game_notes` y `game_hints`, triggers, lecturas públicas nuevas | Leer tablas privadas en lecturas nuevas |
 
@@ -244,25 +252,79 @@ restantes)», lista de pistas; con `limit = 0` muestra «Este nivel no tiene pis
 Se implementa solo si B1+B2 están integrados con margen; si no está en verde el 12/12, Medio sigue
 «Próximamente» (fuera de `IMPLEMENTED_LEVELS`) y §5 queda como diseño de referencia.
 
-### 5.1 Modelo y catálogo (S4-D-7, S4-D-8)
+### 5.1 Modelo y catálogo (S4-D-7, S4-D-8; revisado el 10/12/2026, Issue #48)
 
-- `CanonicalCase.suspects: tuple[Suspect, ...]` (el número lo valida `V-f` por nivel).
-- `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR`. Sin cambio de esquema (columnas `TEXT` sin `CHECK`).
-- Catálogo: **solo tuplas nuevas** (`DISTRACTOR_TEMPLATES`, ≥ 4 plantillas sin horas, sin palabras
-  clave de métodos o motivos, sin términos de autoría). Las tuplas existentes no cambian: Fácil sigue
-  produciendo los mismos hechos por semilla.
+- `CanonicalCase.suspects: tuple[Suspect, ...]`. **Corrección (10/12/2026, Issue #48):** el número
+  no puede quedar solo en `V-f`, porque `test_models.py:571-582` y `MODEL_REJECTED`
+  (`f_two_suspects`, `f_four_suspects`) de `test_coherence.py` exigen que un caso Fácil con 2 o 4
+  sospechosos falle **al construirse**. `_check_integrity` comprueba
+  `len(suspects) == LEVEL_RULES[level].suspects`, con import diferido de `app.domain.levels` dentro
+  del método (`levels` importa `models`: evita el ciclo). Esas pruebas no se editan.
+- `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR`; `directness` sigue `Literal["direct"]` (Difícil
+  pospuesto). Sin cambio de esquema (columnas `TEXT` sin `CHECK`).
+- **Catálogo (S4-BR-12, mecanismo decidido el 10/12/2026, Issue #48):**
+  - `catalogs/easy_v1.py` **no se modifica**: ni tuplas ni `CATALOG_VERSION = "easy-v2"`.
+    - Alargar `SECRET_TEMPLATES` cambiaría `rng.sample(SECRET_TEMPLATES, 3)` y, con ello, los
+      hechos de Fácil por semilla.
+    - Añadir tuplas a ese módulo cambiaría el contenido de `easy-v2` sin cambiar su versión, que se
+      guarda por partida.
+  - Módulo nuevo `catalogs/medium_v1.py` con `CATALOG_VERSION = "medium-v1"`,
+    `DISTRACTOR_TEMPLATES` (5) y `EXTRA_SECRET_TEMPLATES` (4); textos en §5.7. Todo lo demás
+    (escenarios, nombres, métodos, motivos, plantillas de evidencia y coartada) se reutiliza de
+    `easy_v1` por import, así que `lexicon`, `coherence`, los validadores y `case_writer` siguen
+    leyendo `easy_v1` sin cambios.
+  - `CaseFactsEngine(*, catalog, medium_catalog=medium_v1)`: argumento nuevo con valor por
+    defecto, de modo que las construcciones existentes no cambian.
+  - Fácil guarda `catalog_version = "easy-v2"` y los mismos hechos.
+  - Medio guarda `"medium-v1"` y sortea 4 secretos de
+    `easy_v1.SECRET_TEMPLATES + medium_v1.EXTRA_SECRET_TEMPLATES` (8).
+  - Si algún código compara `catalog_version` con `"easy-v2"` al leer: **no verificado**; se
+    confirma en S4-T0′.
 
 ### 5.2 Motor (`facts_engine.py`)
 
-- `generate(level, seed)`: Fácil → código actual **sin cambios**. Medio/Difícil → `_generate_level(rules, rng)`
-  que reutiliza los helpers con `n = rules.suspects`. `ENGINE_VERSION = "facts-engine-3"` (la salida de
-  Fácil es idéntica; lo fija una prueba de regresión sobre las semillas de S1).
-- Medio: 4 sospechosos; lugares escena / motivo / A / B; los 3 inocentes reparten su paradero real
-  entre motivo, A y B. Evidencias 2/2/2/2: escena = presencia + rastro; motivo = móvil + exculpatoria;
-  A y B = exculpatoria + distractora. 2 distractoras con sujeto cualquiera de los sospechosos.
-- **Coartada falsa de inocente (≥ 1, S4-D-9):** declara un lugar distinto de su paradero real en un
-  intervalo que solapa la ventana del robo; su exculpatoria (en el lugar real, cubre la ventana) la
-  contradice y a la vez lo descarta.
+- `generate(level, seed)`:
+  - Fácil → código actual **sin cambios** de lógica ni de secuencia de `rng`.
+  - Medio → `_generate_medium(rng)` (rama nueva; reutiliza helpers parametrizados por `n` sin
+    alterar la ruta de Fácil).
+  - Difícil → `ValueError` (pospuesto).
+  - **Decisión definitiva del director (10/12/2026, Issue #48):** Fácil conserva
+    `ENGINE_VERSION = "facts-engine-2"` y su catálogo `easy-v2`; solo Medio guarda
+    `"facts-engine-3"` (constante nueva `MEDIUM_ENGINE_VERSION`) y `"medium-v1"`. Los hechos de
+    Fácil son idénticos; lo fija la regresión de S4-T0′: hash de las 1.000 semillas **incluyendo
+    `engine_version` y `catalog_version`**.
+- **Medio: lugares y sospechosos.**
+  - 4 sospechosos y lugares escena / motivo / A / B.
+  - Los 3 inocentes reparten su paradero real entre motivo, A y B, uno por lugar.
+  - Cada uno tiene `cover = (arrive − U(5,30), leave + U(5,30))` y un evento STAY, como en Fácil.
+- **Medio: evidencias 2/2/2/2.**
+  - Escena = presencia + rastro.
+  - Motivo = móvil + exculpatoria del inocente cuyo paradero es ese lugar.
+  - A y B = exculpatoria + distractora.
+- **Distractoras (S4-D-8).**
+  - Plantillas `rng.sample(DISTRACTOR_TEMPLATES, 2)`: distintas, así que `(template_id, subject)` y
+    el texto son únicos (V-c).
+  - Una distractora en A y otra en B.
+  - Sujeto: `rng.choice` entre los 4 sospechosos.
+  - `minute = None`, `interval = None`, `stance = NEUTRAL`, `kind = DISTRACTOR` y
+    `mentions = (nombre,)`.
+  - Marcadores solo `{suspect}` y `{place}`.
+- **Inocente con coartada falsa (S4-R-33, S4-D-9): exactamente 1.**
+  - Elección: `rng.choice` entre los 3 inocentes en orden de clave, tras repartir los paraderos.
+  - Lugar declarado: `rng.choice(sorted(lugares − {escena, su lugar real}))`. Nunca es la escena
+    (R-33 b) y puede ser el del motivo (R-33 d).
+  - Intervalo declarado = su `cover`, es decir, el intervalo exacto de su exculpatoria (R-33 a).
+    - Contiene la ventana `[arrive, leave]`, así que ningún extremo coincide con la hora del robo.
+    - No añade información que la exculpatoria pública no dé ya (R-33 c).
+    - Tiene la misma distribución que la coartada de un inocente honesto: por su forma no lo delata.
+  - El draw lleva `alibi_place`, que por defecto es `place` (Fácil no cambia).
+    - Usan el lugar declarado: `declared_alibi.location_key`, el texto de la coartada y
+      `authorized_facts[1]` («Declara haber estado en {lugar declarado} entre …»).
+    - `whereabouts = ((lugar real, cover),)` se guarda, porque lo leen V-fa y la revelación, pero
+      no se envía (§5.4).
+  - La exculpatoria, en su lugar real y con el mismo intervalo, contradice la coartada y a la vez
+    lo descarta.
+- Secretos: `rng.sample(SECRET_TEMPLATES + EXTRA_SECRET_TEMPLATES, 4)`.
 - **Q-8 / S4-R-32:** coartada del culpable `[theft − a, theft + b]` con `a ∈ [20, 60]` y `b ∈ [10, 60]`
   (cubre la presencia en `[arrive, leave]`, necesaria para `V-k`) y `|a − b| ≥ 30`, con el signo de
   `b − a` sorteado: el punto medio queda a ≥ 15 min de la hora del robo (un paso de la rejilla de
@@ -275,12 +337,42 @@ pruebas de `test_coherence.py` no se editan). Reglas nuevas, solo fuera de Fáci
 
 | Regla | Comprueba |
 |---|---|
-| V-i′ | 1–2 evidencias por lugar; escena = presencia + rastro; total por nivel |
-| V-dis | Nº de distractoras; `stance = neutral`; sin horas, palabras clave de métodos o motivos, ni autoría |
-| V-fa | Nº de inocentes con coartada falsa; cada una contradicha por una evidencia de su sujeto en otro lugar dentro del intervalo declarado |
+| V-f (Medio) | 4 claves distintas (`LEVEL_RULES`), culpable entre ellas, **todos cooperativos** (`min_evasive = 0`; el prompt v3 es cooperativo) y todas `direct` |
+| V-h (Medio) | 8 evidencias; incriminatorias = exactamente presencia, rastro y móvil del culpable; 1 exculpatoria por inocente; `rules.distractors` (2) con `stance = neutral`, todas `kind = distractor`; ninguna otra postura |
+| V-i′ | 4 lugares; escena = {presencia, rastro}; motivo = {móvil, exculpatoria}; A y B = {exculpatoria, distractora} |
+| V-dis | Nº de distractoras; `stance = neutral`; `minute` e `interval` nulos; `template_id` ∈ `medium_v1.DISTRACTOR_TEMPLATES`; texto sin `HOUR_RES`, sin palabras clave de **todos** los métodos y motivos del catálogo (`lexicon.keywords_re`), sin `AUTHORSHIP_RE` ni verbo de autoría cerca de un nombre, sin `EVIDENCE_TERMS_RE` |
+| V-fa | Mentirosos = inocentes cuyo lugar declarado ∉ lugares de su `whereabouts`. Medio: **exactamente** `min_innocent_false_alibis` (1; AC-17). Del mentiroso: (a) intervalo declarado == intervalo de su exculpatoria; (b) lugar declarado ≠ escena; (c) inicio y fin ≠ hora del robo; (d) la exculpatoria está en un lugar ≠ declarado. Inocentes honestos: lugar declarado == paradero e intervalo == su exculpatoria |
 | V-q8 | S4-R-32: `|punto medio − hora del robo| ≥ 15` min y ni el inicio ni el fin de la coartada del culpable coinciden con la hora del robo |
 
 `V-ded` ya es genérica (cada inocente descartado; incriminatorias solo del culpable; rol exclusivo).
+
+**Única solución (S4-AC-38; 10/12/2026, Issue #48).** Las reglas se combinan así:
+
+- `V-ded`: el mentiroso, como todo inocente, tiene una exculpatoria **fuera de la escena** que
+  cubre `[arrive, leave]`; ninguna incriminatoria lo tiene por sujeto; el rol del rastro es
+  exclusivo del culpable.
+- `V-fa (b)`: nunca declara estar en la escena.
+- `V-dis`: las distractoras no llevan hora ni lo sitúan en la ventana.
+- `V-k`: solo la presencia incriminatoria del culpable contradice una coartada dentro de la
+  escena.
+
+Su mentira solo la contradice la evidencia que a la vez lo descarta: no hay segunda solución
+plausible.
+
+La cubren:
+
+1. `test_coherence_levels.py` con casos negativos construidos:
+   - mentiroso que declara la escena → V-fa;
+   - 0 o 2 mentirosos → V-fa;
+   - intervalo declarado ≠ exculpatoria → V-fa;
+   - exculpatoria del mentiroso en la escena o sin cubrir la ventana → V-ded;
+   - incriminatoria con el mentiroso por sujeto → V-h/V-ded;
+   - distractora con hora, palabra clave o autoría → V-dis.
+2. `test_facts_engine_medium.py`, 1.000 semillas, con una aserción **independiente del
+   validador**: los sospechosos con presencia incriminatoria en la escena dentro de la ventana y
+   coartada contradicha son exactamente `{culpable}`. También comprueba las condiciones (a)–(d)
+   de V-fa, y que `punto medio − hora del robo` del mentiroso toma ambos signos y ≥ 3 valores
+   (R-33 c: no se deduce restando una constante).
 
 **Verificación de S4-R-32 (S4-AC-35), en S4-T10 y S4-T11:**
 
@@ -289,20 +381,50 @@ pruebas de `test_coherence.py` no se editan). Reglas nuevas, solo fuera de Fáci
 2. Un caso Medio con coartada centrada no se persiste (falla como R-21, sin llamar a la IA).
 3. 1.000 semillas de Medio: `V-q8` aprobada en todas, desplazamiento ≥ 15 min, y el desplazamiento
    toma ambos signos y al menos 3 valores distintos (no se deduce la hora restando una constante).
-4. Fácil: `V-q8` no se aplica y el hash de hechos de S4-T0 no cambia (S2-DEF-1 sigue documentado).
+4. Fácil: `V-q8` no se aplica y el hash de hechos de S4-T0′ no cambia (S2-DEF-1 sigue documentado).
 
 ### 5.4 Interrogatorio y evaluación
 
-- Contratos: `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5` (de una vez; sirven a B3 y B4).
-- `build_suspect_context` (S4-BR-10): el paradero real se envía solo si no es el culpable **y**
-  coincide con su coartada declarada. En Fácil todos los inocentes cumplen la condición, así que el
-  contexto es exactamente el de **D-2 de S2** (`slice-2/spec.md:341`; S4-AC-36 lo comprueba); un
-  inocente mentiroso de Medio recibe solo su coartada declarada y su secreto (el contexto se reduce,
-  nunca se amplía; S4-R-18). **A confirmar por el director antes de B3:** (a) el cambio de D-2 de S2
-  en Medio; (b) el cambio de **S2-R-5** en Medio («en un inocente es verdadera»): un inocente con
-  coartada falsa responde con una coartada declarada que no es verdadera.
-- `SuspectReplyValidator`, `FeedbackValidator` y `build_evaluator_input` ya iteran sobre los
-  sospechosos; se prueban con 4 (falsos positivos con el texto por defecto del Fake).
+- **Contratos (S4-D-10, corrección aprobada por el director el 10/12/2026, Issue #48):**
+  - `MAX_OTHERS = 3`: `others` excluye al sospechoso actual, así que en Medio son 3.
+  - `MAX_SUSPECTS = 4`.
+  - Difícil está pospuesto: no se sube a 4/5.
+  - Sin cambios: `MAX_LOCATIONS = 4` y `MAX_TIMELINE_LINES = 8` (Medio usa 3 + 3 + 1 = 7).
+    Tampoco cambia `MAX_CITED_EVIDENCE = 5`: el jugador cita hasta 5 de 8 y
+    `accusation_evidence.position` admite 0..4.
+- **Presupuesto de contexto (estimado; medido por el orquestador con `worst_case_request` de
+  `test_gateway_suspect_reply.py`):**
+  - Con 2 `others`: prompt de 8.144 / 11.088 caracteres (`CONTEXT_BUDGET_CHARS`) y request de
+    7.445 / 16.384 bytes.
+  - Un `other` del peor caso (nombre 20, rol 30) añade < 100 caracteres, así que cabe.
+  - La prueba de presupuesto con 3 `others` se actualiza en S4-T12 (Red/Green).
+  - Los secretos nuevos (§5.7) miden ≤ 76 caracteres: no superan el peor caso de 80 del fixture.
+- **`build_suspect_context` (S4-BR-10, confirmada por el director el 10/12/2026):**
+  - El paradero real se envía solo si el sospechoso no es el culpable **y** el lugar de todos sus
+    `whereabouts` coincide con el de su coartada declarada.
+  - En Fácil todos los inocentes lo cumplen, así que el contexto es exactamente el de **D-2 de S2**
+    (S4-AC-36).
+  - El mentiroso de Medio recibe `whereabouts = None`, igual que el culpable: la forma del contexto
+    no lo distingue. Recibe su coartada declarada, su secreto y sus hechos autorizados.
+- **S2-R-4.** Medio tiene 0 evasivos y el prompt `suspect_reply.v3` no cambia (spec §6, nota de
+  Medio).
+- **S2-R-8 y S2-AC-6 (consulta del PO; 10/12/2026, Issue #48): no exigen cambio de código.**
+  - S-6 (`reply_validator._Checks`) solo lee `declared_alibi`, nunca `whereabouts`:
+    `other_places` = todos los lugares del caso salvo el declarado.
+  - Para el mentiroso, una respuesta con su lugar y horas declarados se acepta (es la «coartada
+    declarada» de S2-AC-6). Una con su lugar real u otro, citando horas de la coartada o con un
+    verbo de presencia o movimiento en primera persona, falla por S-6.
+  - Lo único que cambia es «en un inocente es verdadera» (S2-R-5), ya cubierto por S4-BR-10.
+  - S2-R-8 se mantiene: la coartada declarada es un hecho canónico (`declared_alibi`) y el
+    validador es léxico (S2-NFR-7).
+  - Sin el cambio de texto de §5.2 (código actual), la primera respuesta del Fake, que repite el
+    texto de la coartada, mencionaría el lugar real y S-6 la rechazaría siempre. S4-T12 lo prueba.
+- **Validadores con 4 sospechosos.** `SuspectReplyValidator`, `FeedbackValidator` y
+  `build_evaluator_input` ya iteran sobre los sospechosos.
+  - Se prueban con 4 y el texto por defecto del Fake.
+  - S-10 no salta: `FAKE_FOLLOW_UP_REPLY` tiene 6 palabras, menos de 8.
+  - Riesgo residual sin medir: el modelo real podría inventar otro lugar «verdadero» y caer en
+    S-6 (sin evals, S4-NFR-6).
 
 ### 5.5 API e interfaz
 
@@ -314,14 +436,97 @@ sospechosos evasivos y sin pistas.».
 
 ### 5.6 Ediciones de pruebas existentes que exigiría B3
 
-**Requieren aprobación del director antes de iniciar B3** (además de las confirmaciones de §5.4):
+**Lista corregida (10/12/2026, Issue #48), con líneas de `main` 61adff3.**
 
-| Prueba | Edición | Motivo |
-|---|---|---|
-| `test_facts_engine.py:217` | `ENGINE_VERSION` esperado → `facts-engine-3` | S4-D-7 (la salida de Fácil no cambia) |
-| `test_facts_engine.py:225-228` | Medio deja de lanzar `ValueError`; se mantiene el caso de Difícil | Medio implementado |
-| Pruebas que fijan `MAX_OTHERS = 2` o `MAX_SUSPECTS = 3` (contratos de S2 y S3; lista exacta en S4-T0) | Nuevos valores 4 y 5 | S4-D-10 |
-| `test_api.py:47-49,213,711` (las que fijan `medium` como no disponible) | `medium` disponible; `hard` sigue como no disponible y con `LEVEL_NOT_AVAILABLE` | `MEDIUM` en `IMPLEMENTED_LEVELS` |
+- El director autoriza estas ediciones **solo donde cambia el comportamiento esperado**.
+- No se elimina cobertura ni se debilita ningún validador: cada caso «falla con N» se sustituye por
+  «falla con N + 1» y nunca se borra; cada `medium` retirado de una prueba de «no disponible» se
+  cubre con una prueba nueva de Medio disponible (S4-T13).
+
+| Prueba | Edición | Motivo | Tarea |
+|---|---|---|---|
+| `be/tests/unit/test_models.py:93-96` | Añadir `neutral` a `Stance` y `distractor` a `EvidenceKind`; **se mantiene la igualdad exacta** (detectado en el Red de S4-T9, 10/12/2026) | Valores aprobados en §5.1 | T9 |
+| `be/tests/unit/test_suspect_context.py:409-419` | El intercambio sintético del culpable en un caso Fácil convierte al antiguo culpable en un no culpable con coartada falsa: por S4-BR-10 tampoco recibe paradero. La aserción pasa a «no culpable **y** coartada = paradero» y se añade que un caso Fácil real tiene exactamente una coartada falsa (la del culpable). Sin pérdida de cobertura (detectado en el Green de S4-T12, 10/12/2026) | S4-BR-10 | T12 |
+| `be/tests/unit/test_gateway_accusation_feedback.py:558` | La mutación inválida de sospechosos pasa de 4 a 5 (detectado en la regresión de S4-T13, 11/12/2026) | S4-D-10 (4) | T12 |
+| `test_facts_engine.py:225` | Quitar `"medium"` del parámetro; se mantienen `"hard"`, `""` y `None` | Medio implementado | T11 |
+| `be/tests/unit/test_suspect_contract.py:350-356` | 3 `others` válidos; **4** → `ValidationError` (renombrar a `…_at_most_three_…`) | S4-D-10 (3) | T12 |
+| `be/tests/unit/test_gateway_suspect_reply.py:770` | Mutación con 4 `others` (base de 2 + 2) → inválida sin HTTP | S4-D-10 | T12 |
+| `test_gateway_suspect_reply.py:191`, `:243-249` | Peor caso con `range(3)` `others` (docstring «others 3»); la prueba de presupuesto (`:988`) debe seguir en verde | S4-D-10; §5.4 | T12 |
+| `be/tests/unit/test_accusation_contract.py:376-383` | 4 sospechosos válidos; **5** → `ValidationError` (renombrar a `…_four_suspects_…`) | S4-D-10 (4) | T12 |
+| `be/tests/unit/test_levels.py:115-118` | `IMPLEMENTED_LEVELS == {EASY, MEDIUM}` (renombrar a `…_in_b3`) | `MEDIUM` implementado | T13 |
+| `test_levels.py:121-123` | Parámetro solo `[Level.HARD]` | Ídem | T13 |
+| `be/tests/integration/test_api.py:48` | `medium` con `available: True` | Ídem | T13 |
+| `test_api.py:231` | Parámetro solo `["hard"]` | Ídem | T13 |
+| `be/tests/integration/test_api_levels.py:21`, `:42` | Igual que `test_api.py:48` y `:231` | Ídem | T13 |
+| `test_api_levels.py:86` | Bucle `("hard", "x")`: la prueba trata de que no se cree Difícil | Ídem | T13 |
+| `be/tests/integration/test_api_no_private_data.py:234` y `test_api_no_private_data_s4.py:67` | `"medium"` → `"hard"` (sigue el escaneo del 422); se **añade** un escaneo de una partida Medio creada (expediente, interrogatorio y acusación sin solución antes del cierre) | Ídem; no se pierde cobertura | T13 |
+| `fe/e2e/slice1.spec.ts:158-160` | Medio habilitado; «Próximamente» ×1 (solo Difícil) | S4-AC-15 (con B3) | T13 |
+| `fe/e2e/slice4.spec.ts:358-372` | Fácil y Medio disponibles con descripción; Difícil «Próximamente» y deshabilitado | S4-AC-15 (con B3) | T13 |
+
+**No se editan:**
+
+- `test_models.py:571-582` y `test_coherence.py`, gracias al recuento por nivel en el modelo
+  (§5.1).
+- `test_hint_service.py`.
+- Las pruebas de contexto y del MCP de S2: usan casos Fácil.
+- Vitest (`fe/tests/LevelSelector.test.tsx`, `App.flow.test.tsx`, `helpers.ts`): trabajan con
+  datos simulados de la API. `LevelSelector.test.tsx:87-92` ya cubre «Medio disponible». Se
+  confirma en Red (S4-T13).
+- **Contradicción con specs aprobadas: ninguna.**
+  - El E2E de S1 fijaba el selector de S1. S4-AC-15 (versión B3), aprobada por el director el
+    10/12/2026, lo sustituye.
+  - S2-R-5 y D-2 cambian solo en Medio, con nota en `slice-2/spec.md` (S4-BR-10).
+
+### 5.7 Textos de catálogo para revisión del director (10/12/2026, Issue #48)
+
+**Aprobados por el director (10/12/2026, Issue #48)**: las 5 distractoras tal como se proponen y
+los 4 secretos de la tabla final (sustituyen a la propuesta inicial). Van en
+`catalogs/medium_v1.py` (§5.1). `test_facts_engine.py:217` (`facts-engine-2`) **no se edita**.
+
+**Comprobación manual hecha por el architect.** La automática la repite V-dis en S4-T10 sobre los
+textos renderizados.
+
+- Sin dígitos: ni `HOUR_RES` ni `INTERNAL_ID_RE`.
+- Sin prefijos de ninguna palabra clave de `easy_v1.METHODS` y `MOTIVES`, que se buscan con
+  `keywords_re` desde el inicio de palabra. Ninguno contiene cerradur-, ganzú-, llave duplicada,
+  copia de llave, alarm-, código de mantenimiento, ventana de servicio, marco desencajado, carrito
+  de limpieza, escondido, réplica, sustituy-, deud-, apuest-, herenci-, testament-, despid-,
+  indemniz-, chantaj-, amenaz-, revent-, comprador-, venganz-, humillaci-, tratamiento médico ni
+  familiar enfermo.
+- Sin `AUTHORSHIP_RE` (culpable, ladrón, autor/responsable del robo, confes-, fue quien) ni verbos
+  `robar` / `llevarse` / `sustra-`.
+- Sin `EVIDENCE_TERMS_RE` ni `INTERNAL_WORD_RE`.
+- Sin verbos de presencia (estuvo, llegó, vio, entró, permaneció, pasó por, se encontraba) ni
+  términos exculpatorios (durante todo, de forma continua, confirma, intervalo).
+- Sin `{role}` ni nombres de lugares del catálogo.
+
+**Distractoras (`DISTRACTOR_TEMPLATES`; marcadores `{place}` = lugar con artículo y `{suspect}`):**
+
+| id | Texto |
+|---|---|
+| `distractor_notice` | En {place} cuelga un aviso firmado por {suspect} que pide mantener el orden. |
+| `distractor_shift_roster` | En {place} hay un cuadrante de turnos de la próxima semana con el nombre de {suspect}. |
+| `distractor_birthday_card` | En {place} hay una tarjeta de felicitación para {suspect}, firmada por varios colegas. |
+| `distractor_poetry_book` | En {place} hay un libro de poesía con una dedicatoria dirigida a {suspect}. |
+| `distractor_plant` | En {place} hay una planta con una etiqueta que indica que la cuida {suspect}. |
+
+**Secretos nuevos (`EXTRA_SECRET_TEMPLATES`).** Mismo estilo que `easy_v1.py:643-660`: tercera
+persona, sin género gramatical del sujeto y ≤ 76 caracteres. Pueden justificar mentir sobre el
+paradero sin aludir al robo.
+
+| id | Texto |
+|---|---|
+| `secret_undeclared_absence` | Cobró horas extra que nunca trabajó y teme que lo descubran. |
+| `secret_false_reference` | Falsificó una referencia en su currículum para conseguir su puesto. |
+| `secret_private_business` | Tiene un negocio particular que no ha declarado a sus superiores. |
+| `secret_fake_certificate` | Presentó un certificado de formación falso y teme que se descubra. |
+
+Nota (10/12/2026, Issue #48): la primera propuesta (`secret_left_post`, `secret_smoking_break` y
+otras) se descartó porque implicaba moverse de sitio (choque con S-6). El director propuso
+`secret_gambling_debt` («deuda de apuestas»), que el orquestador rechazó en la verificación por
+coincidir con el motivo del catálogo (palabras clave `deuda`, `apuestas`); el director aprobó
+`secret_undeclared_absence` en su lugar. Ningún secreto contiene palabras clave de métodos o
+motivos, horas ni verbos de desplazamiento (lo comprueba una prueba en S4-T9).
 
 ## 6. Diseño B4 — nivel Difícil (RF12) — **POSPUESTO**
 
@@ -359,10 +564,10 @@ sospechosos evasivos y sin pistas.».
 | S4-D-4 | `GET /api/games` con lectura pública nueva, sin gate; `level` y `created_at` públicos | Lista en el cliente (localStorage) | Fuente única en la base; reclasifica 2 metadatos | Aprobada (10/12/2026) |
 | S4-D-5 | Pistas deterministas (§4.2), lock del servicio + restricciones de la base; `NO_USEFUL_HINT` como 409 | IA (Q-5 B, §2); 200 con `hint: null` | Sin filtración ni latencia; textos repetitivos | Aprobada (10/12/2026) |
 | S4-D-6 | `levels.py` como tabla única de parámetros e `IMPLEMENTED_LEVELS`; no implementado → `LEVEL_NOT_AVAILABLE` y no válido → `INVALID_LEVEL` (contrato de S1 sin cambios) | Constantes repartidas | Un cambio de Q-3/Q-4 o de alcance se hace en un archivo; `GET /api/levels` y sus pruebas (`test_api.py:47-49,213,711`) intactos en B1+B2 | Aprobada (10/12/2026) |
-| S4-D-7 | Fácil intacto (regresión por semilla); solo tuplas de catálogo nuevas; `facts-engine-3` | Reescribir el motor genérico | Protege S1–S3; algo de duplicación en el motor | Aprobada (10/12/2026); aplica a B3 |
+| S4-D-7 | Fácil intacto (regresión por semilla); solo tuplas de catálogo nuevas; `facts-engine-3` | Reescribir el motor genérico | Protege S1–S3; algo de duplicación en el motor | Aprobada (10/12/2026); aplica a B3. Precisión (10/12/2026, Issue #48): tuplas nuevas en `catalogs/medium_v1.py` (`"medium-v1"`); `easy_v1.py` y `"easy-v2"` intactos (§5.1). Decisión definitiva: Fácil conserva `facts-engine-2`; solo Medio guarda `facts-engine-3` (§5.2) |
 | S4-D-8 | Distractoras `neutral`/`distractor`, sujeto cualquiera, sin horas | Sujeto ficticio (rompe FK y `NOT NULL`) | Sin cambio de esquema | Aprobada (10/12/2026); aplica a B3 |
-| S4-D-9 | Inocente mentiroso sin paradero real en su contexto (S4-BR-10) | Enviar paradero real | Menos contexto y menos contradicciones del modelo; cambia D-2 y S2-R-5 de S2 solo en Medio | Aprobada (10/12/2026); aplica a B3; cambios de D-2 y S2-R-5 **a confirmar antes de B3** (§5.4) |
-| S4-D-10 | `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5` | Por nivel | Simple; requests algo mayores (< 16 KB) | Aprobada (10/12/2026); aplica a B3 |
+| S4-D-9 | Inocente mentiroso sin paradero real en su contexto (S4-BR-10) | Enviar paradero real | Menos contexto y menos contradicciones del modelo; cambia D-2 y S2-R-5 de S2 solo en Medio | Aprobada (10/12/2026); aplica a B3; cambios de D-2 y S2-R-5 **confirmados por el director** (10/12/2026, Issue #48; S4-BR-10) |
+| S4-D-10 | `MAX_OTHERS = 3`, `MAX_SUSPECTS = 4` (`others` excluye al sospechoso actual) | 4/5 (preparado para Difícil); por nivel | Solo lo que Medio necesita; Difícil pospuesto; request + < 100 caracteres (§5.4) | Aprobada (10/12/2026); aplica a B3. **Corrección aprobada por el director (10/12/2026)**: antes 4/5 |
 | S4-D-11 | B4: indirecta = por oficio; testimonio estructurado; S-4 ampliada; prompt v4 | Testimonio como evidencia | Cumple «declaración de un sospechoso»; toca S2 y un prompt | Aprobada (10/12/2026); **POSPUESTA** con B4 |
 | S4-D-12 | Interfaz dentro de `HomeView`/`CaseFileView`, sin dependencias | Rutas nuevas | Menos cambios de router | Aprobada (10/12/2026) |
 
@@ -372,7 +577,7 @@ sospechosos evasivos y sin pistas.».
 |---|---|---|
 | Unitarias de dominio | `validate_note` (vacía, espacios, 501, `Cc`, `Cs`, bidi); `select_hint`: prioridad, no repetición, «sin pista útil», mismo progreso con 2 soluciones distintas → mismo tipo y objetivo (AC-25); escaneo de textos fijos y generados con palabras clave del catálogo, `HOUR_RES` y léxico de postura/autoría (AC-26); `LEVEL_RULES` 3/1/0 | Límite y no filtración de pistas |
 | Unitarias de niveles (B1) | `IMPLEMENTED_LEVELS` = {Fácil}; `LEVELS` deriva `available`; Medio y Difícil → `LEVEL_NOT_AVAILABLE`, valor desconocido → `INVALID_LEVEL` (AC-21; `test_api.py:47-49,213,711` intactas) | Reglas de cada nivel |
-| Unitarias del motor y validador (B3) | Medio, 1.000 semillas: parámetros de §6 y validador aprobado (AC-16); misma semilla y nivel → mismos hechos (AC-18); `V-q8` según §5.3 (AC-35); Fácil idéntico a la línea base de S4-T0; casos negativos por regla (AC-17); `test_coherence.py` sin editar; ediciones de §5.6 con aprobación | Reglas de cada nivel |
+| Unitarias del motor y validador (B3) | Medio, 1.000 semillas: parámetros de §6 y validador aprobado (AC-16); misma semilla y nivel → mismos hechos (AC-18); `V-q8` según §5.3 (AC-35); Fácil idéntico a la línea base de S4-T0′ (hash sin `engine_version`, con `catalog_version = "easy-v2"`); V-fa/V-dis y única solución (AC-38, §5.3); casos negativos por regla (AC-17); `test_coherence.py` sin editar; ediciones de §5.6 con aprobación | Reglas de cada nivel |
 | Unitarias de servicios | `NoteService`/`HintService`: orden de errores, 0 escrituras ante error, cerrada → `GameClosed`, sin llamadas al Fake ni gate; `caplog` sin textos; dos solicitudes concurrentes con 1 restante → 1 (AC-30) | Cuaderno con partida cerrada |
 | Unitarias de contexto (B3) | `build_suspect_context` con 4 sospechosos: ni solución ni privados de otros; inocente mentiroso sin paradero; Fácil = D-2 de S2 (AC-36) | Aislamiento del contexto |
 | Integración del repositorio | Migración v0..v3 → v4 con datos; triggers de cierre (insert/update/delete de notas, insert de pistas), límite 50, inmutabilidad de pistas; SQL sin tablas privadas | Inmutabilidad |
@@ -394,7 +599,7 @@ Punto de corte: si B3 no está en verde el 12/12, se abandona en este slice y Me
 
 | Riesgo | Mitigación |
 |---|---|
-| Cambiar Fácil al tocar motor o catálogo | Ruta de Fácil intacta; regresión por semilla (S4-T0) |
+| Cambiar Fácil al tocar motor o catálogo | Ruta de Fácil intacta; `easy_v1.py` sin tocar; regresión por semilla (S4-T0′) |
 | Falsos positivos de S-n/F-n con 4–5 sospechosos | Pruebas con 1.000 semillas y el texto del Fake |
 | Narrativa más larga (5 sospechosos × 300 caracteres) con `num_predict` 1.500 | Sin medir; se registra como pendiente (S4-NFR-4) |
 | Latencia y RAM de Medio/Difícil con `qwen2.5:3b` | No se declara viable sin medición |
@@ -424,3 +629,7 @@ determinista (sin IA).
 | 11 | Ediciones de pruebas existentes (revisión del 10/12/2026) | **Resuelta**: B1+B2 editan solo `GAME_KEYS` (`test_api.py:65-75,308`) y `user_version` (§3.4); B3 exige las de §5.6, **pendientes de aprobación antes de B3** |
 | 12 | La regla del paradero es D-2 de S2 (no S2-D-1) y Medio altera también S2-R-5 | **Corregida** en §5.4; ambos cambios **a confirmar por el director antes de B3** |
 | 13 | Textos fijos de las pistas | **Pendiente** de revisión del director antes de S4-T4; el nº 3 se reformuló (§4.2) |
+| 14 | (10/12/2026, Issue #48) `tuple[Suspect, ...]` rompía `test_models.py:571-582` y `MODEL_REJECTED` de `test_coherence.py` | **Resuelta**: recuento por nivel en `_check_integrity` (§5.1); esas pruebas no se editan |
+| 15 | (10/12/2026, Issue #48) Texto de la coartada y `authorized_facts[1]` del inocente usan su lugar real | **Resuelta**: `alibi_place` en el draw (§5.2); sin ello S-6 rechazaría siempre la 1.ª respuesta del Fake |
+| 16 | (10/12/2026, Issue #48) §5.6 omitía pruebas que fijan Medio no disponible y los contratos | **Resuelta**: lista corregida en §5.6 |
+| 17 | (10/12/2026, Issue #48) Textos de distractoras y secretos | **Pendiente** de revisión del director antes de S4-T9 (§5.7) |

@@ -231,7 +231,6 @@ async def play_everything(env: Any, count: int = GAMES) -> list[Exchange]:
         await client.post(f"/api/games/{game_id}/locations/{missing}/inspection"),
         await client.get("/api/games/not-a-uuid"),
         await client.post("/api/games", json={"level": "x"}),
-        await client.post("/api/games", json={"level": "medium"}),
         await client.post("/api/games", json={"level": "hard"}),
         await client.post(
             "/api/games", content=b"{broken", headers={"content-type": "application/json"}

@@ -2,8 +2,8 @@
 
 Spec refs: S4-R-19, S4-R-22, S4-BR-11; S4-AC-21, S4-AC-24b; decisions S4-D-6, Q-3, Q-4.
 
-This is the only source of the per-level parameters (spec section 6). Medium and Hard are
-declared here, but only the levels in `IMPLEMENTED_LEVELS` can be created.
+This is the only source of the per-level parameters (spec section 6). All three levels are
+declared here, but only the levels in `IMPLEMENTED_LEVELS` (Easy and Medium) can be created.
 """
 
 from __future__ import annotations
@@ -62,4 +62,4 @@ LEVEL_RULES: Mapping[Level, LevelRules] = MappingProxyType(
     }
 )
 
-IMPLEMENTED_LEVELS: frozenset[Level] = frozenset({Level.EASY})
+IMPLEMENTED_LEVELS: frozenset[Level] = frozenset({Level.EASY, Level.MEDIUM})

@@ -155,9 +155,9 @@ test.describe("slice 1 end to end (fake provider, valid)", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Detective AI" })).toBeVisible();
     const easy = page.getByRole("button", { name: /Fácil/ });
     await expect(easy).toBeEnabled();
-    await expect(page.getByRole("button", { name: /Medio/ })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /Medio/ })).toBeEnabled();
     await expect(page.getByRole("button", { name: /Difícil/ })).toBeDisabled();
-    await expect(page.getByText("Próximamente")).toHaveCount(2);
+    await expect(page.getByText("Próximamente")).toHaveCount(1);
 
     const caseResponse = page.waitForResponse(
       (r) => r.request().method() === "GET" && GAME_URL.test(new URL(r.url()).pathname),

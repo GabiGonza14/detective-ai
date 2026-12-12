@@ -13,6 +13,7 @@ secrets, alibis, seeds), canonical keys, the real timeline and the theft time.
 from __future__ import annotations
 
 import functools
+import importlib
 import json
 import re
 from pathlib import Path
@@ -64,7 +65,6 @@ async def play(open_api: Any) -> tuple[list[Exchange], list[Any], list[int], lis
     async with open_api(games=GAMES) as env:
         c = env.client
         rec("list_empty", None, await c.get("/api/games"))
-        rec("level_medium", None, await c.post("/api/games", json={"level": "medium"}))
         rec("level_hard", None, await c.post("/api/games", json={"level": "hard"}))
         rec("level_bad", None, await c.post("/api/games", json={"level": "x"}))
         rec("no_game_notes", None, await c.get(h.notes_path(h.MISSING_ID)))
@@ -98,6 +98,120 @@ async def play(open_api: Any) -> tuple[list[Exchange], list[Any], list[int], lis
         refs = [h.iapi.reference_case(seed) for seed in env.engine_seeds]
         seeds = (env.engine_seeds, env.narrative_seeds)
     return out, refs, seeds[0], seeds[1]
+
+
+REPLY_LABELS = {"message", "conversation"}  # a reply repeats the declared alibi on purpose
+
+
+def medium_reference(seed: int) -> Any:
+    h.unit_helpers()  # puts tests/unit on sys.path
+    return importlib.import_module("_medium_helpers").medium_case(seed)
+
+
+async def play_medium(open_api: Any) -> tuple[list[Exchange], Any, int, int]:
+    """One Medium game played through every pre-closure route, never closed (S4-T13)."""
+    out: list[Exchange] = []
+
+    def rec(label: str, response: Any) -> Any:
+        payload = response.json() if response.content else None
+        out.append(Exchange(label, 0, response.status_code, response.text, payload))
+        return response
+
+    async with open_api(games=1) as env:
+        c = env.client
+        created = rec("create", await c.post("/api/games", json={"level": "medium"}))
+        assert created.status_code == 201, created.text
+        game_id = created.json()["game_id"]
+        case = rec("case", await c.get(f"/api/games/{game_id}")).json()
+        rec("evidence_before", await c.get(f"/api/games/{game_id}/evidence"))
+        for location in case["locations"]:
+            rec("inspect", await c.post(h.aapi.inspection_path(game_id, location["id"])))
+        rec("evidence_after", await c.get(f"/api/games/{game_id}/evidence"))
+        for suspect in case["suspects"]:
+            path = h.iapi.messages_path(game_id, suspect["id"])
+            rec("message", await c.post(path, json={"message": "¿Dónde estabas?"}))
+            rec("conversation", await c.get(h.iapi.conversation_path(game_id, suspect["id"])))
+        rec("hint", await c.post(h.hints_path(game_id)))
+        rec("hint_limit", await c.post(h.hints_path(game_id)))
+        rec("hints", await c.get(h.hints_path(game_id)))
+        note = rec("note_add", await h.add_note(env, game_id, "mi nota"))
+        rec("notes", await c.get(h.notes_path(game_id)))
+        rec("result_open", await h.aapi.get_result(env, game_id))
+        rec("accusation_invalid", await c.post(h.aapi.accusation_path(game_id), json={}))
+        rec("list", await c.get("/api/games"))
+        assert note.status_code == 201, note.text
+        engine_seed, narrative_seed = env.engine_seeds[0], env.narrative_seeds[0]
+    return out, medium_reference(engine_seed), engine_seed, narrative_seed
+
+
+@pytest.mark.anyio
+async def test_s4_ac8_a_created_medium_game_is_played_through_every_pre_closure_route(
+    open_api: Any,
+):
+    out, _, _, _ = await play_medium(open_api)
+    by_label: dict[str, list[Exchange]] = {}
+    for e in out:
+        by_label.setdefault(e.label, []).append(e)
+    assert len(by_label["case"][0].payload["suspects"]) == 4
+    assert by_label["case"][0].payload["level"] == "medium"
+    assert [e.status for e in by_label["message"]] == [201] * 4
+    assert [e.status for e in by_label["hint"] + by_label["hint_limit"]] == [201, 409]
+    assert by_label["result_open"][0].status == 409
+    assert all(e.status != 500 for e in out)
+
+
+@pytest.mark.anyio
+async def test_s4_ac8_a_medium_game_has_no_private_key_before_the_closing(open_api: Any):
+    out, _, _, _ = await play_medium(open_api)
+    for e in out:
+        leaked = NEVER_KEYS.intersection(base.json_keys(e.payload))
+        assert not leaked, f"{e.label}: {sorted(leaked)}"
+
+
+@pytest.mark.anyio
+async def test_s4_ac8_a_medium_game_has_no_solution_or_private_value_before_the_closing(
+    open_api: Any,
+):
+    out, case, engine_seed, narrative_seed = await play_medium(open_api)
+    keys = base.private_keys(case)
+    everything = base.private_values(case, engine_seed, narrative_seed)
+    solution_only = [
+        str(engine_seed),
+        *(str(narrative_seed + attempt) for attempt in range(3)),
+        case.solution.method_text,
+        case.solution.motive_text,
+    ]
+    for e in out:
+        stripped, _ = base.split_evidence_descriptions(e.payload)
+        haystack = normalize_text(json.dumps(stripped, ensure_ascii=False))
+        values = solution_only if e.label in REPLY_LABELS else everything
+        found = [v for v in values if normalize_text(v) in haystack]
+        assert not found, f"{e.label}: {found}"
+        base.assert_no_keys(haystack, keys, e.label)
+
+
+@pytest.mark.anyio
+async def test_s4_ac8_a_medium_game_never_shows_the_real_timeline_or_the_theft_time(
+    open_api: Any,
+):
+    out, case, _, _ = await play_medium(open_api)
+    theft = base.theft_time(case)
+    for e in out:
+        assert not TIMELINE_RE.search(e.text), e.label
+        if e.label in REPLY_LABELS | {"case"}:
+            continue  # replies quote alibi hours; the case file shows only the discovery time
+        stripped, _ = base.split_evidence_descriptions(e.payload)
+        assert theft not in json.dumps(stripped, ensure_ascii=False), e.label
+
+
+@pytest.mark.anyio
+async def test_s4_ac8_the_open_medium_game_is_listed_without_a_result(open_api: Any):
+    out, _, _, _ = await play_medium(open_api)
+    listed = next(e for e in out if e.label == "list")
+    assert [row["level"] for row in listed.payload] == ["medium"]
+    for row in listed.payload:
+        assert set(row) == h.SUMMARY_KEYS
+        assert (row["closed"], row["verdict"], row["score"]) == (False, None, None)
 
 
 @pytest.mark.anyio

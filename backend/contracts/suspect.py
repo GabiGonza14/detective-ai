@@ -18,7 +18,7 @@ SUSPECT_PROMPT_VERSION = "suspect_reply.v3"
 MAX_MESSAGE_CHARS = 500
 MAX_REPLY_CHARS = 800
 MAX_HISTORY_TURNS = 6
-MAX_OTHERS = 2
+MAX_OTHERS = 3
 MAX_FEEDBACK = 4
 
 # S2-D-11: character budget of the prompt. It is an approximation (3 characters per token);

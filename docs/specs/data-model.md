@@ -5,7 +5,11 @@
   (Issue #44, B1+B2), 10/12/2026. Coincide tabla a tabla y columna a
   columna con `backend/app/infra/schema.sql` (`PRAGMA user_version = 1`),
   `schema_v2.sql` (`= 2`), `schema_v3.sql` (`= 3`) y `schema_v4.sql`
-  (`= 4`). No cambia el esquema.
+  (`= 4`). No cambia el esquema. S4 B3 (Medio): S4-T19 (Issue #48),
+  11/12/2026, contrastado con `schema_sql.py` y `models.py` de la rama
+  `feat/slice-4-medium-level`: **sin cambio de esquema** (`user_version`
+  sigue en 4); solo cambian los valores que se guardan (§3.1, §3.4, §3.5,
+  §3.7 y §3.8).
 - **Fuentes:** `schema.sql`, `schema_v2.sql`, `schema_v3.sql`,
   `schema_v4.sql`, `backend/app/domain/{notes,hints,levels}.py`, plan de S4
   §3.1 y §3.3,
@@ -134,11 +138,11 @@ erDiagram
 | Columna | Tipo y restricciones | Clase | Contenido |
 |---|---|---|---|
 | `id` | `TEXT PRIMARY KEY` | Pública | UUID v4 de la partida (`game_id`) |
-| `level` | `TEXT NOT NULL` (sin `CHECK`) | Pública (desde S4) | Nivel; hoy siempre `easy` (único creable). `CaseFileDto.level` y `GameSummaryDto.level` |
+| `level` | `TEXT NOT NULL` (sin `CHECK`) | Pública (desde S4) | Nivel: `easy` o, desde B3 (11/12/2026), `medium`; `hard` no es creable. `CaseFileDto.level` y `GameSummaryDto.level` |
 | `origin` | `TEXT NOT NULL CHECK (origin IN ('llm', 'template'))` | Pública | Origen de la narrativa (`CaseFileDto.origin`) |
 | `created_at` | `TEXT NOT NULL` | Pública (desde S4) | Fecha ISO 8601 en UTC; `GameSummaryDto.created_at` y orden de la lista |
-| `engine_version` | `TEXT NOT NULL` | Interna | Versión del motor (hoy `facts-engine-2`) |
-| `catalog_version` | `TEXT NOT NULL` | Interna | Versión del catálogo (hoy `easy-v2`) |
+| `engine_version` | `TEXT NOT NULL` | Interna | Versión del motor: `facts-engine-2` en Fácil (sin cambios) y `facts-engine-3` en Medio (B3, 11/12/2026) |
+| `catalog_version` | `TEXT NOT NULL` | Interna | Versión del catálogo: `easy-v2` en Fácil (sin cambios) y `medium-v1` en Medio (B3, 11/12/2026) |
 | `model_id` | `TEXT` (admite `NULL`) | Interna | `fake` con `AI_PROVIDER=fake`; si no, `OLLAMA_MODEL` (también cuando se usó el fallback por plantillas) |
 | `attempts` | `INTEGER NOT NULL` | Interna | Número de llamadas al escritor narrativo (LLM) en la generación (AC-36) |
 
@@ -173,7 +177,10 @@ No existe ninguna columna pública con la hora real del robo (AC-33).
 
 Restricción: `UNIQUE (game_id, id)`. Sin columna de recuento de evidencias.
 
-### 3.4 `suspects_public` — parte pública de los sospechosos (3 por partida)
+### 3.4 `suspects_public` — parte pública de los sospechosos (3 por partida en Fácil, 4 en Medio)
+
+Nota (11/12/2026, Issue #48): en Medio, `display_order` va de 0 a 3 (slots
+`P1`..`P4`). La columna no tiene `CHECK`, así que no hay cambio de esquema.
 
 | Columna | Tipo y restricciones | Clase | Contenido |
 |---|---|---|---|
@@ -186,7 +193,11 @@ Restricción: `UNIQUE (game_id, id)`. Sin columna de recuento de evidencias.
 
 Restricción: `UNIQUE (game_id, id)`.
 
-### 3.5 `evidence_public` — texto público de las evidencias (5 por partida, 2/1/1/1)
+### 3.5 `evidence_public` — texto público de las evidencias (5 por partida, 2/1/1/1, en Fácil; 8, 2/2/2/2, en Medio)
+
+Nota (11/12/2026, Issue #48): en Medio, `display_order` va de 0 a 7, sin
+`CHECK`. Las distractoras se guardan como cualquier otra evidencia; su
+condición solo consta en `evidence_private` (§3.8).
 
 | Columna | Tipo y restricciones | Clase | Contenido |
 |---|---|---|---|
@@ -234,14 +245,25 @@ dossier de S2 lee **solo** `culprit_suspect_id`; `load_evaluation_basis`
 Restricción: `FOREIGN KEY (game_id, suspect_id) REFERENCES suspects_public
 (game_id, id)`. El dossier de S2 lee todas sus columnas.
 
+Nota (11/12/2026, Issue #48): en Medio, el inocente con coartada falsa
+guarda en `declared_alibi_json` un lugar distinto del de su
+`whereabouts_json` (paradero real). Su paradero real se guarda, pero
+`build_suspect_context` no lo envía (S4-BR-10). Todos los sospechosos de
+Medio tienen `cooperative = 1`.
+
 ### 3.8 `evidence_private` — datos privados de cada evidencia (**privada**)
 
 | Columna | Tipo y restricciones | Clase | Contenido |
 |---|---|---|---|
 | `evidence_id` | `TEXT PRIMARY KEY` | Privada | UUID de la evidencia |
 | `game_id` | `TEXT NOT NULL` | Privada | Partida |
-| `kind` | `TEXT NOT NULL` | Privada | `presence`, `method_trace`, `motive` o `alibi_proof` |
-| `stance` | `TEXT NOT NULL` | Privada | `incriminating` o `exculpatory` |
+| `kind` | `TEXT NOT NULL` | Privada | `presence`, `method_trace`, `motive` o `alibi_proof`; en Medio también `distractor` (B3, 11/12/2026) |
+| `stance` | `TEXT NOT NULL` | Privada | `incriminating` o `exculpatory`; en Medio también `neutral` (distractoras; B3, 11/12/2026) |
+
+Nota (11/12/2026, Issue #48): `kind` y `stance` son `TEXT NOT NULL` **sin
+`CHECK`** (`schema_sql.py`, `SCHEMA_V1_SQL`), así que `distractor` y
+`neutral` no requieren migración. Una distractora no es pertinente: la
+pertinencia sigue siendo `stance = 'incriminating'` con sujeto = culpable.
 | `subject_suspect_id` | `TEXT NOT NULL` | Privada | UUID del sospechoso al que se refiere |
 | `fact_json` | `TEXT NOT NULL` | Privada | `EvidenceFact` completo serializado |
 
@@ -464,7 +486,8 @@ Observaciones:
 | `SavedAccusation` (`scoring.py`) | Lectura de `get_accusation`: reconstruye `culprit_points` (40 o 0), `motive_points` (30 o 0) y el veredicto desde `culprit_correct`, y `pertinent_ids` / `not_pertinent_ids` desde `accusation_evidence.pertinent` |
 | Texto de la retroalimentación aprobada | `accusation_feedback.text` (con `FEEDBACK_PROMPT_VERSION`) |
 | `EvaluationBasis` (`accusation.py`) | Lectura privada de §5.2; nunca se persiste ni se serializa hacia la interfaz |
-| `Level` (`models.py`: `easy`, `medium`, `hard`) | `games.level` (hoy solo `easy`; `IMPLEMENTED_LEVELS` de `levels.py`) |
+| `Level` (`models.py`: `easy`, `medium`, `hard`) | `games.level` (`easy` o `medium` desde el 11/12/2026; `IMPLEMENTED_LEVELS` de `levels.py`) |
+| `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR` (B3, 11/12/2026) | `evidence_private.stance = 'neutral'` y `kind = 'distractor'` (sin `CHECK`, sin migración) |
 | Nota (`dict` `id`, `text`, `created_at`, `updated_at`; texto de `validate_note`) | `game_notes` |
 | `Hint` (`hints.py`: `key`, `kind`, `target_id`, `text`) | `game_hints` (`hint_key`, `text`; `hint_index` = pistas ya usadas). `kind` y `target_id` no se persisten |
 | `LevelRules` / `LEVEL_RULES` (`levels.py`) | No se persiste: constantes de código |

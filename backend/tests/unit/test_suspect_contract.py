@@ -347,13 +347,17 @@ def test_rf04_ac12_history_allows_up_to_six_turns(contract: Any):
         model.model_validate(twenty_turns)
 
 
-def test_rf04_ac12_others_allows_at_most_two_suspects(contract: Any):
+def test_rf04_ac12_others_allows_at_most_three_suspects(contract: Any):
+    # S4-D-10 (Issue #48): `others` excludes the current suspect, so Medium has 3 (MAX_OTHERS = 3).
     model = contract.SuspectReplyRequest
     base = valid_request()
     third = {"name": "Dario Ruiz", "role": "Archivista"}
+    fourth = {"name": "Elena Mora", "role": "Cartera"}
+    assert contract.MAX_OTHERS == 3
     assert len(model.model_validate(base).others) == 2
+    assert len(model.model_validate({**base, "others": [*base["others"], third]}).others) == 3
     with pytest.raises(ValidationError):
-        model.model_validate({**base, "others": [*base["others"], third]})
+        model.model_validate({**base, "others": [*base["others"], third, fourth]})
 
 
 def test_rf04_ac12_player_message_is_one_to_500_characters(contract: Any):

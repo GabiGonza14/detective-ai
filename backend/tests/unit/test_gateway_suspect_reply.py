@@ -188,8 +188,8 @@ def worst_case_request() -> dict[str, Any]:
     """Largest request the real system can build, field by field.
 
     Where the contract (`contracts/suspect.py`) bounds a field, the bound is used:
-    player_message 500, history 6 questions of 500 (S2-D-13: no replies), others 2, feedback 4
-    entries.
+    player_message 500, history 6 questions of 500 (S2-D-13: no replies), others 3 (S4-D-10:
+    Medium has 4 suspects and `others` excludes the current one), feedback 4 entries.
     Where the contract leaves a string unbounded, the bound is what the domain can really
     produce (a smaller number than "unbounded", documented per field):
 
@@ -245,7 +245,7 @@ def worst_case_request() -> dict[str, Any]:
                 "name": fill("Sebastián Aguirre", 20),
                 "role": fill("el encargado de mantenimiento", 30),
             }
-            for _ in range(2)
+            for _ in range(3)
         ],
         "history": [{"player": fill("¿Dónde estaba usted? ", 500)} for _ in range(6)],
         "player_message": fill("¿Qué vio usted esa noche? ", 500),
@@ -767,7 +767,10 @@ async def test_s2t12_ac14_request_over_16kb_is_invalid_without_http():
         # S2-D-13: a stored reply in the history is an invalid request (extra="forbid")
         lambda r: r.update(history=[{"player": "a", "suspect": "b"}]),
         lambda r: r.update(history=[{"player": "a"}, {"player": "b", "suspect": "respuesta"}]),
-        lambda r: r.update(others=r["others"] + [{"name": "Z", "role": "r"}]),
+        # S4-D-10: 3 `others` are valid (Medium); 4 are not (the 2 of the fixture + 2 more)
+        lambda r: r.update(
+            others=r["others"] + [{"name": "Y", "role": "r"}, {"name": "Z", "role": "r"}]
+        ),
         lambda r: r.update(feedback=["f"] * 5),
         lambda r: r.update(player_message=123),
     ],
@@ -788,6 +791,16 @@ async def test_s2t12_ac14_non_object_request_is_invalid_without_http(bad: Any):
     captured: list[httpx.Request] = []
     assert await run_reply(ok_handler(captured), request=bad) == {"error": "INVALID_REQUEST"}
     assert captured == []
+
+
+@pytest.mark.anyio
+async def test_s4t12_ac36_three_others_are_a_valid_request_and_reach_the_model():
+    # S4-D-10: in Medium `others` has 3 entries (4 suspects minus the current one).
+    request = make_request()
+    request["others"] = [*request["others"], {"name": "Dario Ruiz", "role": "archivista"}]
+    payload = await sent_payload(request)
+    data = json.loads(data_block(payload["messages"][1]["content"]))
+    assert [o["name"] for o in data["others"]] == ["Luis Prado", "Eva Soto", "Dario Ruiz"]
 
 
 @pytest.mark.anyio

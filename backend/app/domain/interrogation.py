@@ -179,9 +179,13 @@ def build_suspect_context(dossier: InterrogationDossier, suspect_id: str) -> Sus
         raise LookupError("unknown suspect")
     names = {loc.key: loc.name for loc in dossier.locations}
     alibi = me.declared_alibi
+    # S4-BR-10: real whereabouts only for a non-culprit whose stays are all at his declared place.
+    hide_whereabouts = me.id == dossier.culprit_id or any(
+        s.location_key != alibi.location_key for s in me.whereabouts
+    )
     whereabouts = (
         None
-        if me.id == dossier.culprit_id
+        if hide_whereabouts
         else tuple(
             StayContext(place=names[s.location_key], start=_clock(s.start), end=_clock(s.end))
             for s in me.whereabouts

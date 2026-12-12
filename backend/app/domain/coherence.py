@@ -19,10 +19,13 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
-from app.domain.catalogs import easy_v1
+from app.domain.catalogs import easy_v1, medium_v1
+from app.domain.levels import LEVEL_RULES
 from app.domain.models import (
+    AlibiClaim,
     CanonicalCase,
     EventKind,
+    EvidenceFact,
     EvidenceKind,
     Level,
     Stance,
@@ -95,9 +98,20 @@ HOUR_RES = (
 )
 
 MIN_NAME_TOKEN_CHARS = 3
-EXPECTED_SUSPECTS = 3
 EXPECTED_LOCATIONS = 4
-EXPECTED_EVIDENCE = 5
+
+# V-dis: keywords of every method and motive of the catalog, matched at a word start (same
+# criterion as `lexicon.keywords_re`; `lexicon` imports this module, so it is not imported here).
+_CATALOG_KEYWORDS_RE = re.compile(
+    "|".join(
+        rf"\b{re.escape(normalize_text(keyword))}"
+        for template in (*easy_v1.METHODS, *easy_v1.MOTIVES)
+        for keyword in template.keywords
+    )
+)
+_DISTRACTOR_TEMPLATE_IDS = frozenset(t.id for t in medium_v1.DISTRACTOR_TEMPLATES)
+# S4-R-32: minimum displacement (minutes, doubled to stay in integers) of the culprit's alibi.
+MIN_ALIBI_SHIFT_DOUBLED = 30
 
 
 def _actor_spans(events: Iterable[TimelineEvent]) -> list[tuple[str, int, int]]:
@@ -244,13 +258,17 @@ class CoherenceValidator:
         self._check_duplicates(case, out)  # V-c
         self._check_concrete_solution(case, out)  # V-d
         self._check_internal_ids(case, out)  # V-e
-        self._check_easy_level(case, out)  # V-f
+        self._check_level(case, out)  # V-f
         self._check_evidence_stances(case, out)  # V-h
         self._check_distribution(case, out)  # V-i
         self._check_authorship(case, out)  # V-j
         self._check_contradicted_alibi(case, out)  # V-k
         self._check_deducibility(case, out)  # V-ded
         self._check_location_texts(case, out)  # V-loc
+        if case.level != Level.EASY:
+            _check_distractors(case, out)  # V-dis
+            _check_false_alibis(case, out)  # V-fa
+            _check_culprit_alibi_shift(case, out)  # V-q8
         violations = tuple(out.items)
         return CoherenceResult(ok=not violations, violations=violations)
 
@@ -304,19 +322,21 @@ class CoherenceValidator:
 
     # -- V-f -----------------------------------------------------------------
     @staticmethod
-    def _check_easy_level(case: CanonicalCase, out: _Collector) -> None:
+    def _check_level(case: CanonicalCase, out: _Collector) -> None:
         suspects = case.suspects
         keys = [s.public.key for s in suspects]
-        if case.level != Level.EASY:
-            out.add("V-f", "level must be easy")
-        if len(suspects) != EXPECTED_SUSPECTS or len(set(keys)) != len(keys):
-            out.add("V-f", "easy level requires exactly 3 distinct suspects")
+        level = case.level.value
+        if case.level not in (Level.EASY, Level.MEDIUM):
+            out.add("V-f", "level must be easy or medium")
+        expected = LEVEL_RULES[case.level].suspects
+        if len(suspects) != expected or len(set(keys)) != len(keys):
+            out.add("V-f", f"{level} level requires exactly {expected} distinct suspects")
         if case.solution.culprit_key not in keys:
             out.add("V-f", "the culprit must be one of the suspects")
         if any(not s.private.cooperative for s in suspects):
-            out.add("V-f", "all suspects must be cooperative at easy level")
+            out.add("V-f", f"all suspects must be cooperative at {level} level")
         if any(e.directness != "direct" for e in case.evidence):
-            out.add("V-f", "all evidence must be direct at easy level")
+            out.add("V-f", f"all evidence must be direct at {level} level")
 
     # -- V-h -----------------------------------------------------------------
     @staticmethod
@@ -324,8 +344,9 @@ class CoherenceValidator:
         culprit = case.solution.culprit_key
         evidence = case.evidence
         innocents = [s.public.key for s in case.suspects if s.public.key != culprit]
-        if len(evidence) != EXPECTED_EVIDENCE:
-            out.add("V-h", "the case must have exactly 5 evidence items")
+        rules = LEVEL_RULES[case.level]
+        if len(evidence) != rules.evidence:
+            out.add("V-h", f"the case must have exactly {rules.evidence} evidence items")
 
         incriminating = [e for e in evidence if e.stance == Stance.INCRIMINATING]
         kinds = sorted(str(e.kind) for e in incriminating)
@@ -338,6 +359,16 @@ class CoherenceValidator:
         exculpatory = Counter(e.subject_key for e in evidence if e.stance == Stance.EXCULPATORY)
         if exculpatory != Counter(innocents):
             out.add("V-h", "expected exactly 1 exculpatory item per innocent suspect")
+
+        neutral = [
+            e
+            for e in evidence
+            if e.stance == Stance.NEUTRAL or e.kind == EvidenceKind.DISTRACTOR
+        ]
+        if len(neutral) != rules.distractors or any(
+            e.stance != Stance.NEUTRAL or e.kind != EvidenceKind.DISTRACTOR for e in neutral
+        ):
+            out.add("V-h", f"expected exactly {rules.distractors} neutral distractor items")
 
     # -- V-i -----------------------------------------------------------------
     @staticmethod
@@ -355,8 +386,11 @@ class CoherenceValidator:
         by_location = _evidence_by_location(case, known)
         for key in keys:
             items = by_location.get(key, [])
-            if not _is_location_distribution_ok(key, items, scene, motive):
-                out.add("V-i", "evidence distribution violates 2/1/1/1 (BR-13)")
+            if case.level == Level.EASY:
+                if not _is_location_distribution_ok(key, items, scene, motive):
+                    out.add("V-i", "evidence distribution violates 2/1/1/1 (BR-13)")
+            elif not _is_medium_location_distribution_ok(key, items, scene, motive):
+                out.add("V-i", "evidence distribution violates the 2/2/2/2 layout of the level")
 
     # -- V-j -----------------------------------------------------------------
     @staticmethod
@@ -524,6 +558,123 @@ def _is_location_distribution_ok(
     if key == motive:
         return kinds == [str(EvidenceKind.MOTIVE)]
     return len(items) == 1 and items[0][1] == str(Stance.EXCULPATORY)
+
+
+def _is_medium_location_distribution_ok(
+    key: str, items: list[tuple[str, str]], scene: str, motive: str
+) -> bool:
+    """V-i' (Medium): scene = presence + trace; motive = motive + exculpatory; others =
+    exculpatory + distractor."""
+    roles = sorted(
+        str(EvidenceKind.DISTRACTOR)
+        if kind == str(EvidenceKind.DISTRACTOR)
+        else str(Stance.EXCULPATORY)
+        if stance == str(Stance.EXCULPATORY)
+        else kind
+        for kind, stance in items
+    )
+    if key == scene:
+        return roles == sorted(str(k) for k in (EvidenceKind.PRESENCE, EvidenceKind.METHOD_TRACE))
+    if key == motive:
+        return roles == sorted((str(EvidenceKind.MOTIVE), str(Stance.EXCULPATORY)))
+    return roles == sorted((str(EvidenceKind.DISTRACTOR), str(Stance.EXCULPATORY)))
+
+
+def _theft_minute(case: CanonicalCase) -> int | None:
+    thefts = [e.minute for e in case.solution.timeline.events if e.kind == EventKind.THEFT]
+    return thefts[0] if len(thefts) == 1 else None
+
+
+def _distractor_text_problem(case: CanonicalCase, text: str) -> bool:
+    """V-dis: hours, method/motive keywords, authorship or evidence terms in a distractor."""
+    normalized = normalize_text(text)
+    names = _name_tokens(s.public.name for s in case.suspects)
+    return (
+        any(r.search(normalized) for r in HOUR_RES)
+        or _CATALOG_KEYWORDS_RE.search(normalized) is not None
+        or AUTHORSHIP_RE.search(normalized) is not None
+        or _has_authorship_verb_near_name(normalized, names)
+        or EVIDENCE_TERMS_RE.search(normalized) is not None
+    )
+
+
+def _check_distractors(case: CanonicalCase, out: _Collector) -> None:
+    """V-dis: the distractors are neutral, timeless, from the catalog and lexically clean."""
+    distractors = [e for e in case.evidence if e.kind == EvidenceKind.DISTRACTOR]
+    expected = LEVEL_RULES[case.level].distractors
+    if len(distractors) != expected:
+        out.add("V-dis", f"expected exactly {expected} distractor items")
+    for e in distractors:
+        if e.stance != Stance.NEUTRAL:
+            out.add("V-dis", "a distractor must have a neutral stance")
+        if e.minute is not None or e.interval is not None:
+            out.add("V-dis", "a distractor must not carry a minute or an interval")
+        if e.template_id not in _DISTRACTOR_TEMPLATE_IDS:
+            out.add("V-dis", "a distractor must come from a distractor template")
+        if _distractor_text_problem(case, e.base_text):
+            out.add(
+                "V-dis", "a distractor text has an hour, a keyword, authorship or evidence term"
+            )
+
+
+def _check_false_alibis(case: CanonicalCase, out: _Collector) -> None:
+    """V-fa (S4-R-33): exactly the required number of lying innocents, each one cleared.
+
+    A liar declares a place that is not among their real whereabouts. They never declare the
+    scene, their declared interval equals the interval of the exculpatory evidence that clears
+    them (so it adds nothing), neither end is the theft minute and that evidence is placed
+    elsewhere than the declared place. An honest innocent declares their real place and the
+    same interval as their exculpatory evidence.
+    """
+    culprit = case.solution.culprit_key
+    theft = _theft_minute(case)
+    liars = 0
+    for suspect in case.suspects:
+        if suspect.public.key == culprit:
+            continue
+        claim = suspect.private.declared_alibi
+        cleared = [
+            e
+            for e in case.evidence
+            if e.stance == Stance.EXCULPATORY and e.subject_key == suspect.public.key
+        ]
+        if claim.interval not in [e.interval for e in cleared]:
+            out.add("V-fa", "an innocent's declared interval differs from their exculpatory one")
+        if claim.location_key in {loc for loc, _ in suspect.private.whereabouts}:
+            continue
+        liars += 1
+        _check_liar(case, claim, cleared, theft, out)
+    required = LEVEL_RULES[case.level].min_innocent_false_alibis
+    if liars != required:
+        out.add("V-fa", f"expected exactly {required} innocent suspects with a false alibi")
+
+
+def _check_liar(
+    case: CanonicalCase,
+    claim: AlibiClaim,
+    cleared: list[EvidenceFact],
+    theft: int | None,
+    out: _Collector,
+) -> None:
+    """V-fa: the rules that only apply to a lying innocent."""
+    if claim.location_key == case.scene_key:
+        out.add("V-fa", "a lying innocent must not declare the scene")
+    if theft is not None and theft in (claim.interval.start, claim.interval.end):
+        out.add("V-fa", "a lying innocent's declared interval must not end at the theft")
+    if any(e.location_key == claim.location_key for e in cleared):
+        out.add("V-fa", "the exculpatory item of a liar must not be at the declared place")
+
+
+def _check_culprit_alibi_shift(case: CanonicalCase, out: _Collector) -> None:
+    """V-q8 (S4-R-32): the culprit's alibi is displaced from the theft and no end gives it away."""
+    culprit = _find_suspect(case, case.solution.culprit_key)
+    theft = _theft_minute(case)
+    if culprit is None or theft is None:
+        return
+    interval = culprit.private.declared_alibi.interval
+    shift_doubled = abs(interval.start + interval.end - 2 * theft)
+    if shift_doubled < MIN_ALIBI_SHIFT_DOUBLED or theft in (interval.start, interval.end):
+        out.add("V-q8", "the culprit's alibi is centered on, or has an end at, the theft")
 
 
 def _check_innocents_cleared(

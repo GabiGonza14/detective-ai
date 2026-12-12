@@ -40,6 +40,7 @@ class EventKind(StrEnum):
 class Stance(StrEnum):
     INCRIMINATING = "incriminating"
     EXCULPATORY = "exculpatory"
+    NEUTRAL = "neutral"
 
 
 class EvidenceKind(StrEnum):
@@ -47,6 +48,7 @@ class EvidenceKind(StrEnum):
     METHOD_TRACE = "method_trace"
     MOTIVE = "motive"
     ALIBI_PROOF = "alibi_proof"
+    DISTRACTOR = "distractor"
 
 
 def _require_unique(values: Iterable[object], label: str) -> None:
@@ -196,12 +198,20 @@ class CanonicalCase(Frozen):
     scene_key: str
     motive_location_key: str
     locations: tuple[Location, Location, Location, Location]
-    suspects: tuple[Suspect, Suspect, Suspect]
+    suspects: tuple[Suspect, ...]
     evidence: tuple[EvidenceFact, ...]
     solution: Solution
 
     @model_validator(mode="after")
     def _check_integrity(self) -> Self:
+        # Deferred import: `levels` imports this module (avoids a circular import).
+        from app.domain.levels import LEVEL_RULES
+
+        expected_suspects = LEVEL_RULES[self.level].suspects
+        if len(self.suspects) != expected_suspects:
+            raise ValueError(
+                f"level {self.level.value} requires exactly {expected_suspects} suspects"
+            )
         location_keys = [loc.key for loc in self.locations]
         suspect_keys = [s.public.key for s in self.suspects]
         _require_unique(location_keys, "location key")

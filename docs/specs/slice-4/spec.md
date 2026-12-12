@@ -4,6 +4,10 @@
   condicionado al tiempo; B4 (Difícil) pospuesto. Q-1..Q-8 resueltas en §11.
 - **RF trazados:** RF07, RF10, RF11, RF12, RF14 (apoyo ya implementado: RF03, RF04, RF06, RF08, RF09)
 - **Issue:** #42 · **Rama:** `docs/slice-4-spec`
+- **B3 (Medio), 10/12/2026:** B3 se inicia con el Issue #48 (rama `feat/slice-4-medium-level`). Las
+  decisiones S4-B3 del director (10/12/2026) se reflejan en S4-R-33, S4-BR-10, S4-BR-12, S4-AC-15..AC-17,
+  S4-AC-36, S4-AC-38, §3, §6, §13 y en las notas de `slice-2/spec.md`. El estado «APROBADA» no cambia,
+  pero estos cambios quedan **pendientes de aprobación final del director** antes de implementar.
 - **Fecha:** 10/12/2026
 - **Autor:** product-owner (borrador) · **Aprobación:** director
 - **Convención de IDs:** prefijo `S4-` (`S4-HU-n`, `S4-R-n`, `S4-BR-n`, `S4-NFR-n`, `S4-AC-n`).
@@ -54,7 +58,8 @@ pistas).
 | Pista | Ayuda breve que orienta la investigación sin revelar la solución. Se pide a demanda y tiene límite por nivel. |
 | Evidencia distractora | Evidencia que no incrimina ni exculpa a nadie respecto al robo (Medio). |
 | Evidencia indirecta | Evidencia que solo permite vincular a un sospechoso al combinarla con otra evidencia o testimonio (Difícil). |
-| Coartada falsa | Coartada declarada que contradice un hecho verificable del caso. El culpable siempre la tiene (BR-8 de S1). |
+| Coartada falsa | Coartada declarada que contradice un hecho verificable del caso. El culpable siempre la tiene (BR-8 de S1). En Medio (B3), **además** del culpable, exactamente un sospechoso inocente la tiene; esa coartada falsa del inocente es distinta de la del culpable (S4-R-33). (10/12/2026, Issue #48, decisión del director) |
+| Ventana exculpatoria | Intervalo horario en que la evidencia exculpatoria de un inocente lo sitúa fuera de la escena del crimen. Abarca toda la ventana del robo. |
 | Sospechoso evasivo | Sospechoso con `cooperative = false`: responde con vaguedad dentro de su contexto autorizado. |
 | Testimonio contradictorio | Declaración de un sospechoso que contradice la coartada declarada de otro, verificable por código con los hechos canónicos. |
 | Error controlado | Mensaje genérico y fijo, sin datos internos (S1 a S3). |
@@ -108,6 +113,7 @@ pistas).
 | S4-R-19 | CUANDO el valor no sea un nivel, EL SISTEMA DEBE rechazar la creación con `INVALID_LEVEL` (como hoy). CUANDO sea un nivel válido no implementado (Difícil, y Medio mientras no se entregue B3), DEBE rechazarla con 422 `LEVEL_NOT_AVAILABLE` («Este nivel estará disponible próximamente.»). Contrato de S1 sin cambios (`api.md`). | RF12 |
 | S4-R-20 | EL SISTEMA DEBE mostrar el nivel en el expediente y en la lista. | RF12 |
 | S4-R-32 | (Q-8, condicionado a B3) EL SISTEMA NO DEBE generar, en los niveles nuevos, una coartada del culpable centrada en la hora del robo (S2-DEF-1): el punto medio del intervalo declarado no puede coincidir con la hora real del robo ni revelarla. El validador de coherencia lo verifica. Fácil no se toca. | RF12 |
+| S4-R-33 | (B3; 10/12/2026, Issue #48, decisión del director) EN Medio, EL SISTEMA DEBE generar **exactamente un** sospechoso inocente con coartada falsa, además de la del culpable, y DEBE cumplir: a) el intervalo declarado es igual a su ventana exculpatoria (la de su evidencia exculpatoria); b) su lugar declarado nunca es la escena del crimen; c) su coartada no permite deducir la hora del robo; d) puede declarar el lugar del motivo. El validador de coherencia lo verifica. Los demás inocentes conservan coartada verdadera. Fácil no se toca. | RF12 |
 
 ### 5.4 Pistas (RF14)
 
@@ -136,7 +142,7 @@ pistas).
 |---|---|
 | B1 | S4-R-1..R-5, R-7, R-8, R-10, R-11, R-12, R-19, R-20, R-30, R-31 (notas, lista, continuar; R-6 y R-9 en B1 para lo existente y notas) |
 | B2 | S4-R-21..R-29 (pistas); la parte de pistas de R-6, R-9, R-30 y R-31 |
-| B3 (condicionado) | S4-R-32; Medio de R-13, R-14, R-15, R-16, R-17 y R-18 |
+| B3 (condicionado) | S4-R-32, S4-R-33; S4-BR-10 y S4-BR-12; Medio de R-13, R-14, R-15, R-16, R-17 y R-18 |
 | B4 (pospuesto) | Difícil de R-13, R-14, R-15, R-16, R-17; R-18 en lo relativo a sospechosos evasivos, indirectas y testimonios contradictorios |
 
 ## 6. Reglas de negocio y parámetros por nivel
@@ -152,8 +158,9 @@ pistas).
 | S4-BR-7 | Las notas y el texto del jugador son datos, nunca instrucciones ni contexto de IA. |
 | S4-BR-8 | «Propias» = todas las partidas de la base local. Sin cuentas, sin filtro por usuario (BR-12 de S1). |
 | S4-BR-9 | Una partida cerrada es de solo lectura: se consultan notas, pistas, resultado y lo descubierto; no se crea ni se edita nada (P-3 de S3). |
-| S4-BR-10 | (B3, condicionado) Un inocente con coartada falsa no recibe en su contexto su paradero real: nunca recibe la solución ni el contexto privado de otros. Cambia, solo para los niveles nuevos, D-2 de S2 (`slice-2/spec.md:341`) y S2-R-5 («en un inocente es verdadera», `slice-2/spec.md:80`), que Fácil conserva. **Ambos cambios: a confirmar por el director antes de iniciar B3.** |
+| S4-BR-10 | (B3, condicionado) Un inocente con coartada falsa no recibe en su contexto su paradero real: nunca recibe la solución ni el contexto privado de otros. Cambia, **exclusivamente para Medio**, D-2 de S2 (`slice-2/spec.md`, §13) y S2-R-5 («en un inocente es verdadera»), que **Fácil conserva**. **Confirmado por el director (10/12/2026, Issue #48, decisión del director).** Los textos originales de S2 no se reescriben: llevan una nota que remite a esta regla. |
 | S4-BR-11 | Las pistas no penalizan la puntuación (Q-6). Límites aprobados: Fácil 3, Medio 1, Difícil 0. |
+| S4-BR-12 | (B3; 10/12/2026, Issue #48, decisión del director) Medio: exactamente un inocente con coartada falsa, además del culpable (S4-R-33). Las evidencias distractoras tienen al menos 4 plantillas y el catálogo de secretos se amplía a 8, sin cambiar los resultados históricos de Fácil; el texto concreto lo propone el architect. |
 
 **Parámetros por nivel.** Sospechosos, evidencias y disponibilidad de pistas salen de `scope.md`. Los
 parámetros en cursiva fueron **aprobados el 10/12/2026 (Q-3, Q-4)**. Aplican a Medio solo si se
@@ -170,10 +177,14 @@ entrega B3; la columna Difícil queda como referencia, **pospuesta (B4)**, salvo
 | Distractoras | 0 | *2* | *0* |
 | Indirectas | 0 | *0* | *≥ 2 de las 7, y ≥ 1 incriminatoria* |
 | Sospechosos evasivos (`cooperative = false`) | 0 (todos cooperativos) | *0* | *≥ 2* |
-| Coartadas falsas de inocentes (además del culpable) | 0 | *≥ 1* | *≥ 2* |
+| Coartadas falsas de inocentes (además del culpable) | 0 | *1 (exactamente; además del culpable)* | *≥ 2* |
 | Testimonios contradictorios | 0 | *0* | *≥ 1 par* |
 | Pistas por partida | *3* | *1* | *0* (scope: «Sin pistas») |
-| Culpable deducible de forma única con todas las evidencias | sí | sí | sí |
+| Culpable deducible de forma única con todas las evidencias | sí | sí (única solución válida) | sí |
+
+Notas de Medio (10/12/2026, Issue #48, decisión del director): las 2 distractoras no apuntan a ningún
+sospechoso como autor, no incriminan ni exculpan y **no cuentan como pertinentes**; las pertinentes
+siguen siendo 3 (S4-BR-4). Todos los sospechosos de Medio son cooperativos (0 evasivos).
 
 Los lugares se mantienen en 4 para no tocar los límites de la narrativa y de los contratos
 (S1 a S3). El motor y el validador de coherencia (`V-f`, `V-h`, `V-i` de S1) hoy fijan 3, 5 y 2/1/1/1:
@@ -188,7 +199,7 @@ el architect decide cómo generalizarlos por nivel.
 | S4-NFR-3 | El dominio (niveles, pistas, notas) no depende de ningún proveedor de IA. |
 | S4-NFR-4 | Notas, lista y pistas (opción A) no hacen inferencia: no usan el gate ni añaden latencia de modelo. La latencia de generar casos medio y difícil con el modelo real **se mide y se registra** antes de declararla viable (CLAUDE.md §11); no se asume. |
 | S4-NFR-5 | TDD obligatorio en: parámetros y validación de cada nivel, límite y no filtración de pistas, inmutabilidad y aislamiento de notas, lista sin datos de la solución. Pruebas con `AI_PROVIDER=fake`. |
-| S4-NFR-6 | Evals con modelo real (qa-engineer) de la narrativa y del interrogatorio en Medio y Difícil: **no ejecutadas** hasta autorización aparte del director; umbrales por definir y aprobar antes (como S3-NFR-6). |
+| S4-NFR-6 | Evals con modelo real (qa-engineer) de la narrativa y del interrogatorio en Medio y Difícil: **no ejecutadas** hasta autorización aparte del director; umbrales por definir y aprobar antes (como S3-NFR-6). La calidad de Medio con el modelo real **no se declara validada** sin esas evals (AC-34a: «no ejecutado»; 10/12/2026, Issue #48). |
 | S4-NFR-7 | No se registran en logs el texto de notas, de pistas ni de mensajes; solo identificadores, códigos y duraciones. |
 
 ## 8. Errores y comportamiento visible para el jugador
@@ -224,9 +235,9 @@ Textos y códigos: los define el architect, en el formato de errores existente.
 | S4-AC-12 | cada acción de progreso (inspección, turno, nota, pista, acusación) | se recarga la aplicación justo después | el cambio se conserva sin acción manual de guardar | S4-R-6 | RF10 |
 | S4-AC-13 | una inferencia en curso | se pide la lista | responde sin esperar y sin tomar el gate | S4-R-11 | RF11 |
 | S4-AC-14 | una base con partidas de S1, S2 y S3 | arranca la versión nueva | todas aparecen en la lista como nivel fácil y se abren como antes | S4-R-12 | RF10, RF11 |
-| S4-AC-15 | el selector de nivel | se abre | solo los niveles implementados aparecen disponibles, con descripción; los demás se muestran como «Próximamente» y no son seleccionables. Sin B3: solo Fácil. Con B3: Fácil y Medio; Difícil sigue «Próximamente» | S4-R-13 | RF12 |
-| S4-AC-16 | cada nivel implementado (Medio, B3; Difícil, B4) y un conjunto de semillas (tamaño: qa-engineer; S1 usó 1.000) | el motor genera los hechos | cumplen los parámetros de §6 y el validador los aprueba | S4-R-14, S4-R-15 | RF12, RF02 |
-| S4-AC-17 | casos de Medio (B3) o Difícil (B4) que violan una regla (nº de sospechosos, evidencia incriminatoria extra, sin distractoras, culpable no deducible de forma única, etc.) | se validan | el validador los rechaza y no se persisten | S4-R-15 | RF12, RF02 |
+| S4-AC-15 | el selector de nivel | se abre | solo los niveles implementados aparecen disponibles, con descripción; los demás se muestran como «Próximamente» y no son seleccionables. Sin B3: solo Fácil. Con B3: Fácil y Medio disponibles, con descripción, y Difícil «Próximamente» y no seleccionable (10/12/2026, Issue #48, decisión del director) | S4-R-13 | RF12 |
+| S4-AC-16 | cada nivel implementado (Medio, B3; Difícil, B4) y un conjunto de semillas (tamaño: qa-engineer; S1 usó 1.000) | el motor genera los hechos | cumplen los parámetros de §6 y el validador los aprueba. En Medio (10/12/2026, Issue #48): existe una **única solución válida**; las distractoras no apuntan a ningún sospechoso como autor, no incriminan ni exculpan y **no cuentan como pertinentes** (las pertinentes siguen siendo 3, S4-BR-4); exactamente un inocente con coartada falsa además del culpable (S4-R-33) | S4-R-14, S4-R-15, S4-R-33 | RF12, RF02 |
+| S4-AC-17 | casos de Medio (B3) o Difícil (B4) que violan una regla (nº de sospechosos, evidencia incriminatoria extra, sin distractoras, culpable no deducible de forma única, etc.) | se validan | el validador los rechaza y no se persisten. En Medio también rechaza: una distractora que apunte a un sospechoso, incrimine, exculpe o cuente como pertinente; más o menos de un inocente con coartada falsa; y un caso con más de una solución válida (10/12/2026, Issue #48) | S4-R-15, S4-R-33 | RF12, RF02 |
 | S4-AC-18 | la misma semilla y nivel | se generan los hechos dos veces | son idénticos | S4-R-16 | RF12 |
 | S4-AC-19a | un caso Medio con proveedor falso (B3, condicionado) | se abre el expediente | muestra 4 sospechosos y el nivel | S4-R-14, S4-R-20 | RF12 |
 | S4-AC-19b | un caso Difícil con proveedor falso (B4, pospuesto) | se abre el expediente | muestra 5 sospechosos y el nivel | S4-R-14, S4-R-20 | RF12 |
@@ -250,6 +261,7 @@ Textos y códigos: los define el architect, en el formato de errores existente.
 | S4-AC-34b | ídem para Difícil (B4, pospuesto) | ídem | ídem | S4-NFR-6 | RF12 |
 | S4-AC-35 | (B3, condicionado) 1.000 semillas de Medio | el validador revisa la coartada del culpable | ninguna está centrada en la hora del robo ni la revela; un caso que lo incumple se rechaza. Fácil sin cambios | S4-R-32 | RF12 |
 | S4-AC-36 | (B3, condicionado) un caso Medio con un inocente de coartada falsa y un proveedor falso que registra solicitudes | se interroga a ese inocente | la solicitud no contiene su paradero real, la solución ni el contexto de otros; en Fácil el contexto es el de D-2 de S2 | S4-BR-10, S4-R-18 | RF12, RF04 |
+| S4-AC-38 | (B3, condicionado; 10/12/2026, Issue #48, decisión del director) 1.000 semillas de Medio | el validador revisa al inocente con coartada falsa y el conjunto completo de evidencias | su coartada falsa tiene intervalo igual a su ventana exculpatoria, su lugar declarado no es la escena del crimen y no permite deducir la hora del robo; su evidencia exculpatoria lo sitúa fuera de la escena durante toda la ventana del robo, así que su mentira **no lo convierte en una segunda solución plausible** y el culpable sigue siendo la única solución válida. Un caso que lo incumple se rechaza | S4-R-33, S4-BR-10 | RF12 |
 | S4-AC-37 | `GET` de la lista y del expediente | se inspecciona | `level` y `created_at` figuran como datos públicos, sin campos de la solución | S4-R-8, S4-R-20 | RF11, RF12 |
 
 ### 9.1 Estado de los AC por bloque
@@ -258,7 +270,7 @@ Textos y códigos: los define el architect, en el formato de errores existente.
 |---|---|
 | B1 | AC-1..AC-9, AC-11, AC-13, AC-14, AC-15 (solo Fácil disponible; el resto «Próximamente»), AC-21, AC-37; AC-10, AC-12, AC-32 y AC-33 en lo relativo a inspecciones, turnos, notas, lista y apertura |
 | B2 | AC-23, AC-24b, AC-25..AC-31; AC-10, AC-12, AC-32 y AC-33 en lo relativo a pistas |
-| B3 (condicionado) | AC-15 (solo la parte «Medio pasa a disponible»), AC-16, AC-17, AC-18, AC-20, AC-19a, AC-24a, AC-34a, AC-35, AC-36 (solo la parte Medio) |
+| B3 (condicionado) | AC-15 (variante B3: Fácil y Medio disponibles; Difícil «Próximamente»), AC-16, AC-17, AC-18, AC-20, AC-19a, AC-24a, AC-34a, AC-35, AC-36 (solo la parte Medio), AC-38 |
 | B4 (pospuesto) | AC-19b, AC-22, AC-24c, AC-34b, y la parte Difícil de AC-16, AC-17, AC-18, AC-20 |
 
 AC-15 sin B3 se cumple con solo Fácil disponible (B1). AC-21 aplica desde B1: Difícil se rechaza
@@ -323,7 +335,7 @@ RF12 queda **incompleto**. Pendiente, conservado para trazabilidad:
 - AC: S4-AC-19b, AC-22, AC-24c, AC-34b y la parte Difícil de AC-16, AC-17, AC-18 y AC-20.
 - Decisiones técnicas del plan: discrepancias de S-4 (testimonios sin horas, S2) y prompt `suspect_reply`
   v4 (S4-D-11).
-- Si B3 no se entrega: también la parte Medio de esos requisitos y AC, y S4-R-32, S4-BR-10, AC-35 y AC-36.
+- Si B3 no se entrega: también la parte Medio de esos requisitos y AC, y S4-R-32, S4-R-33, S4-BR-10, S4-BR-12, AC-35, AC-36 y AC-38.
 - Mejora futura (no es RF12): redacción de pistas por IA (Q-5 B).
 
 ## 13. Pendientes de slices anteriores
@@ -338,7 +350,7 @@ cerrados. Verificados en las specs y en `docs/ai-log.md` (LOG-021, LOG-022).
 | S2 | Evaluación oficial (102 turnos) | **No ejecutada ni aprobada** | LOG-021 |
 | S2 | Rúbrica de la evaluación oficial | Pendiente | LOG-021 |
 | S2 | Defectos menores y limitaciones | Pendientes, documentados en el plan de S2 §13 | LOG-021; LOG-022 |
-| S2 | S2-DEF-1 (el punto medio de la coartada del culpable revela la hora del robo) | **Pendiente**, sin tocar el motor de S1 (decisión del 07/12/2026). Relacionado con Q-8 | S2 spec §12 |
+| S2 | S2-DEF-1 (el punto medio de la coartada del culpable revela la hora del robo) | **Pendiente globalmente**, sin tocar el motor de S1 (decisión del 07/12/2026). **No se declara resuelto**: S4-R-32 lo evita solo en Medio (B3) y Fácil lo conserva (10/12/2026, Issue #48, decisión del director). Relacionado con Q-8 | S2 spec §12 |
 | S3 | S3-AC-30 (rúbrica humana de la retroalimentación con modelo real) | **«No ejecutado»**; sin aprobar | S3 spec AC-30; LOG-022 |
 | S3 | S3-NFR-6 (umbrales de las evals) | **Sin aprobar** | S3 spec NFR-6; LOG-022 |
 | S3 | S3-NFR-4 (latencia definitiva; plazo de 60 s provisional) | Pendiente de medir y aprobar | S3 spec NFR-4; LOG-022 |

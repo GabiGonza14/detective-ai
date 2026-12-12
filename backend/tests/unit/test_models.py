@@ -90,9 +90,10 @@ def test_rf01_r3_enum_values_match_plan(models):
     assert {e.value for e in models.EventKind} == {
         "arrive", "leave", "stay", "theft", "discovery",
     }
-    assert {e.value for e in models.Stance} == {"incriminating", "exculpatory"}
+    # S4-T9 (plan 5.1, Issue #48): Medium adds `neutral` and `distractor`.
+    assert {e.value for e in models.Stance} == {"incriminating", "exculpatory", "neutral"}
     assert {e.value for e in models.EvidenceKind} == {
-        "presence", "method_trace", "motive", "alibi_proof",
+        "presence", "method_trace", "motive", "alibi_proof", "distractor",
     }
 
 

@@ -7,6 +7,10 @@
   tras el merge de esta documentación; **B3 condicionado** al tiempo (punto de corte: 12/12);
   **B4 POSPUESTO** (sus tareas quedan como referencia, fuera de este slice). RF12 no queda completo
   y el agente Pistas es determinista (sin IA).
+- **Nota (10/12/2026, Issue #48, rama `feat/slice-4-medium-level`):** B3 se inicia. El director
+  aprobó las decisiones de B3 (plan §5, nota de cabecera). Se añade S4-T0′ (línea base de Fácil) y
+  se revisan S4-T9..T13: `MAX_OTHERS = 3` / `MAX_SUSPECTS = 4` (corrección de S4-D-10), catálogo
+  `medium_v1`, V-fa/V-dis, AC-38 y la lista de ediciones de pruebas de plan §5.6.
 
 **Convenciones:**
 
@@ -29,12 +33,13 @@
 | S4-T6 | API: notas, lista, pistas, `level` en el expediente, niveles desde `levels.py` (sin cambiar `LevelDto`) | `be/app/api/{routes,dto,errors}.py`, `be/app/main.py`, `be/tests/integration/{test_api_notes,test_api_games_list,test_api_hints,test_api_levels,test_api_no_private_data}.py`, `be/tests/architecture/test_imports.py`; edición de `GAME_KEYS` en `test_api.py:65-75,308` (añade `level`; derivada de S4-D-4/AC-37) | T3, T5 | qa → developer → reviewer | 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 21, 23, 28, 29, 30, 31, 32, 37 | Códigos y mensajes (plan §3.4, §4.4); lista: abiertas con `verdict`/`score` nulos; escaneo de solución y privados en todas las respuestas nuevas; base de S3 → lista y apertura; crear `medium` o `hard` → 422 `LEVEL_NOT_AVAILABLE` y valor desconocido → 422 `INVALID_LEVEL` (`test_api.py:47-49,213,711` intactas; ninguna partida Difícil se crea); dos POST de pista concurrentes → un 201; misma acusación con y sin pistas → misma puntuación; Fake: ningún request con texto de notas | M |
 | S4-T7 | Interfaz: `GameList`, `NotesPanel`, `HintPanel`, `LevelSelector`, nivel y pistas en resultado | `fe/src/{api.ts,App.tsx}`, `fe/src/components/{GameList,NotesPanel,HintPanel,LevelSelector,CaseFileView,ResultView}.tsx`, `fe/tests/{GameList,NotesPanel,HintPanel,LevelSelector}.test.tsx` | T6 | qa → developer → reviewer | 1, 3, 5, 7, 9, 10, 11, 15, 23, 28, 29, 31, 33 | Lista y estado vacío; notas: añadir, editar, borrar, contador, texto conservado ante error, solo lectura si cerrada; pista: contador, oculta con límite 0, 409 → mensaje; selector: descripciones desde la constante `LEVEL_DESCRIPTIONS` del frontend, Fácil disponible, Medio y Difícil «Próximamente» deshabilitados; resultado y lista con pistas usadas | M |
 | S4-T8 | E2E de B1+B2 | `fe/e2e/slice4.spec.ts` | T7 | qa | 10, 11, 12, 15, 23, 28, 33 | Partida con inspección, 2 turnos, 1 nota y 1 pista → recarga y apertura desde la lista lo restauran todo; cada acción persiste tras recargar; cerrada en solo lectura; DOM y red sin solución antes del cierre. **Cierra el PR de B1+B2** | P |
-| **B3 Medio (condicionado; otro Issue y PR). Antes de iniciarlo, el director debe aprobar las ediciones de pruebas de plan §5.6 y confirmar los cambios de D-2 y S2-R-5 de S2 (plan §5.4)** | | | | | | | |
-| S4-T9 | Modelo y catálogo para Medio | `be/app/domain/models.py`, `catalogs/easy_v1.py`, `be/tests/unit/{test_models,test_facts_engine}.py` | T8 | qa → developer → reviewer | 18 | `suspects` variable; `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR`; tuplas nuevas sin horas ni palabras clave; Fácil idéntico a la línea base de T0 | P |
-| S4-T10 | Validador por nivel (Medio), incluida `V-q8` | `be/app/domain/coherence.py`, `be/tests/unit/test_coherence_levels.py` | T9 | qa → developer → reviewer | 17, 35 | Negativos: 3 o 5 sospechosos, incriminatoria extra, sin distractoras, distractora con hora o palabra clave, sin coartada falsa, no deducible; `V-q8` según plan §5.3 (centrada, desplazada 7 min, extremo = hora del robo → rechazo; 15 min → aceptada); `test_coherence.py` sin editar | M |
-| S4-T11 | Motor: nivel Medio | `be/app/domain/facts_engine.py`, `be/tests/unit/test_facts_engine_medium.py`; ediciones aprobadas de `test_facts_engine.py:217` (`facts-engine-3`) y `:225-228` (Medio sin `ValueError`) | T10 | qa → developer → reviewer | 16, 18, 35 | 1.000 semillas: parámetros de §6 y validador aprobado; desplazamiento de la coartada del culpable ≥ 15 min, con ambos signos y ≥ 3 valores; caso centrado no se persiste; determinismo; Fácil sin cambios | M |
-| S4-T12 | Contratos, contexto y validadores con 4 sospechosos | `be/contracts/{suspect,accusation}.py`, `be/app/domain/interrogation.py`, `be/tests/unit/{test_suspect_context,test_reply_validator,test_feedback_validator,test_evaluator_input}.py`; ediciones aprobadas de las pruebas que fijan `MAX_OTHERS`/`MAX_SUSPECTS` | T11 | qa → developer → reviewer | 20, 36 | `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5`; inocente mentiroso: sin paradero, solución ni contexto de otros (Fake que registra); Fácil = D-2 de S2; texto del Fake aceptado por S-n y F-n con 1.000 semillas de Medio | M |
-| S4-T13 | Medio disponible y E2E | `be/app/domain/levels.py`, `fe/e2e/slice4-medium.spec.ts`, `be/tests/integration/{test_api_levels,test_api_hints}.py`; ediciones aprobadas de `test_api.py:47-49,213,711` (`medium` disponible) | T12 | qa → developer → reviewer | 15, 19a, 20, 24a | `MEDIUM` en `IMPLEMENTED_LEVELS`; selector con Fácil y Medio, Difícil «Próximamente»; expediente con 4 sospechosos y nivel; 1 pista y la 2.ª rechazada; acusación 40/30/30 sin solución antes del cierre. **Cierra B3** | P |
+| **B3 Medio (Issue #48, rama `feat/slice-4-medium-level`, un PR). Decisiones de D-2, S2-R-5 y ediciones de plan §5.6 aprobadas por el director (10/12/2026); textos de plan §5.7 pendientes de revisión antes de S4-T9** | | | | | | | |
+| S4-T0′ | Habilitadora: línea base de B3 sobre `main` (61adff3), antes de cualquier cambio | — (el hash se fija como constante en `be/tests/unit/test_facts_engine_medium.py` en T9) | T8 | orquestador | 18 | Ver criterios de finalización | P |
+| S4-T9 | Modelo y catálogo para Medio | `be/app/domain/models.py`, `be/app/domain/catalogs/medium_v1.py` (nuevo; **`easy_v1.py` sin cambios**), `be/tests/unit/{test_models_levels,test_catalog_medium,test_facts_engine_medium}.py` | T0′ + revisión de §5.7 | qa → developer → reviewer | 16, 18 | `suspects: tuple[Suspect, ...]` con recuento por `LEVEL_RULES[level]` en `_check_integrity` (Fácil con 2 o 4 falla; Medio con 4 se construye); `test_models.py` y `test_coherence.py` sin editar y en verde; `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR`; `medium_v1`: `CATALOG_VERSION = "medium-v1"`, 5 distractoras y 4 secretos de §5.7, ids únicos, solo `{suspect}`/`{place}`, sin dígitos, palabras clave, autoría ni `EVIDENCE_TERMS_RE`, secretos ≤ 76; hash de Fácil de T0′ idéntico | P |
+| S4-T10 | Validador por nivel (Medio): V-f, V-h, V-i′, V-dis, V-fa, V-q8 | `be/app/domain/coherence.py`, `be/tests/unit/test_coherence_levels.py` | T9 | qa → developer → reviewer | 16, 17, 35, 38 | Negativos (plan §5.3): 3 o 5 sospechosos; evasivo; incriminatoria extra; sin distractoras, distractora con hora, palabra clave, autoría, postura no neutral o plantilla ajena → V-dis; 0 o 2 mentirosos, mentiroso en la escena, intervalo ≠ exculpatoria, extremo = hora del robo → V-fa; exculpatoria del mentiroso en la escena o sin cubrir la ventana → V-ded; `V-q8` (centrada, 7 min, extremo = hora del robo → rechazo; 15 min → aceptada); `test_coherence.py` sin editar | M |
+| S4-T11 | Motor: nivel Medio | `be/app/domain/facts_engine.py`, `be/tests/unit/test_facts_engine_medium.py`; edición aprobada de `test_facts_engine.py:225` (quitar `"medium"`); `:217` no se edita (Fácil conserva `facts-engine-2`; Medio guarda `facts-engine-3`) | T10 | qa → developer → reviewer | 16, 18, 35, 38 | 1.000 semillas: parámetros de §6, validador aprobado, `catalog_version = "medium-v1"`; 1 mentiroso con (a)–(d) de V-fa; textos de coartada y `authorized_facts[1]` con el lugar declarado; distractoras en A y B; aserción independiente de única solución (plan §5.3); desplazamiento de la coartada del culpable ≥ 15 min, ambos signos y ≥ 3 valores; punto medio del mentiroso con ambos signos y ≥ 3 valores; caso centrado no se persiste; determinismo (AC-18); hash de Fácil de T0′ idéntico | M |
+| S4-T12 | Contratos, contexto y validadores con 4 sospechosos | `be/contracts/{suspect,accusation}.py`, `be/app/domain/interrogation.py`, `be/tests/unit/{test_suspect_context_medium,test_reply_validator_medium,test_feedback_validator,test_evaluator_input}.py`; ediciones aprobadas (plan §5.6) de `test_suspect_contract.py:350-356`, `test_gateway_suspect_reply.py:191,243-249,770`, `test_accusation_contract.py:376-383` | T11 | qa → developer → reviewer | 20, 36 | `MAX_OTHERS = 3` (4 falla), `MAX_SUSPECTS = 4` (5 falla); peor caso con 3 `others` dentro de `CONTEXT_BUDGET_CHARS` y `MAX_REQUEST_BYTES`; mentiroso: `whereabouts = None`, sin solución ni contexto de otros (Fake que registra); Fácil = D-2 de S2; S-6 del mentiroso: lugar declarado aceptado, lugar real con horas de la coartada → S-6; 1.ª respuesta del Fake aceptada por S-1..S-10 y F-n con 1.000 semillas de Medio | M |
+| S4-T13 | Medio disponible y E2E | `be/app/domain/levels.py`, `fe/e2e/slice4-medium.spec.ts`, `be/tests/integration/{test_api_medium,test_api_hints}.py`; ediciones aprobadas (plan §5.6) de `test_levels.py:115-123`, `test_api.py:48,231`, `test_api_levels.py:21,42,86`, `test_api_no_private_data.py:234`, `test_api_no_private_data_s4.py:67`, `fe/e2e/slice1.spec.ts:158-160`, `fe/e2e/slice4.spec.ts:358-372` | T12 | qa → developer → reviewer | 15, 19a, 20, 24a | `MEDIUM` en `IMPLEMENTED_LEVELS`; `hard` sigue → 422 `LEVEL_NOT_AVAILABLE`; selector con Fácil y Medio, Difícil «Próximamente»; expediente con 4 sospechosos y nivel; escaneo sin solución ni privados de una partida Medio (sustituye a `medium` en las pruebas de 422); 1 pista y la 2.ª rechazada; acusación 40/30/30 con distractora citada no pertinente. **Cierra B3** | P |
 | **B4 Difícil (POSPUESTO; referencia, fuera de este slice)** | | | | | | | |
 | S4-T14 | Modelo y catálogo de Difícil | `models.py`, `catalogs/easy_v1.py` | T13 | — | 18 (Difícil) | `directness` indirecta; `Testimony`; secretos extra; exculpatorias por oficio | P |
 | S4-T15 | Validador de Difícil | `coherence.py` | T14 | — | 17 (Difícil) | `V-ind`, `V-ev`, `V-t`, ≥ 2 coartadas falsas | M |
@@ -45,7 +50,8 @@
 | S4-T19 | Habilitadora: documentación viva | `docs/specs/{architecture,data-model,api}.md` | T8 (y T13 si se entrega B3) | architect | 34a | Ver criterios de finalización | P |
 
 **Orden:** T0 → T1 → T2 → (T3 ∥ T4) → T5 → T6 → T7 → T8 [**un PR: B1+B2**] → T19 (B1+B2) → si hay
-tiempo: T9 → T10 → T11 → T12 → T13 [B3] → T19 (ampliación). T14..T18 no se ejecutan en este slice.
+tiempo: T0′ → T9 → T10 → T11 → T12 → T13 [B3, Issue #48] → T19 (ampliación). T14..T18 no se
+ejecutan en este slice. Estimación de B3: 1,5–2 días; punto de corte 12/12 (plan §9).
 
 ## Criterios de finalización de las tareas habilitadoras
 
@@ -60,6 +66,23 @@ tiempo: T9 → T10 → T11 → T12 → T13 [B3] → T19 (ampliación). T14..T18 
    verde sin editarse; listar las de plan §5.6 (B3) con su línea; confirmar que `TemplateRenderer`, `merge_narrative`, `NarrativeValidator`,
    `SuspectReplyValidator`, `FeedbackValidator` y `build_evaluator_input` no suponen 3 sospechosos.
 5. `references/`, `experiments/` y `.env` sin cambios.
+
+**S4-T0′ (10/12/2026, Issue #48)**
+
+1. Sobre `main` 61adff3, antes de tocar el código: suite en verde (`pytest`, `ruff check`,
+   `vitest run`, `tsc --noEmit`, `vite build`, `playwright test` con Fake), registrada.
+2. Hash de regresión de Fácil:
+   - Semillas: las mismas 1.000 del fixture `cases` de `test_facts_engine.py`; la lista exacta la
+     confirma el qa.
+   - Cálculo: SHA-256 de `"\n".join(case.model_dump_json())`, en orden de semilla (decisión
+     definitiva del director, 10/12/2026: Fácil conserva `facts-engine-2`).
+   - Incluye `catalog_version` (`"easy-v2"`) y `engine_version` (`"facts-engine-2"`) en todas.
+   - Se registran el valor y la versión de Python (3.13). T9 lo fija como constante.
+3. Confirmar si algún código depende de `catalog_version` o `engine_version` al leer (plan §5.1;
+   «no verificado» hasta ahora).
+4. Confirmar que las líneas de plan §5.6 siguen siendo las de `main` y que no hay otras pruebas que
+   fijen Medio no disponible, `MAX_OTHERS = 2` o `MAX_SUSPECTS = 3`.
+5. Sin instalaciones; `references/`, `experiments/` y `.env` sin cambios.
 
 **S4-T19**
 
@@ -94,9 +117,9 @@ Estado según spec §9.1: **B1**, **B2**, **B3 (cond.)** = condicionado, **B4 (p
 | 13 | B1 | T3, T6 | 34a | B3 (cond.) | T19 («no ejecutado») |
 | 14 | B1 | T2, T6 | 34b | B4 (posp.) | — |
 | 15 | B1 (solo Fácil disponible); B3 (cond., añade Medio) | T7, T8 (B1); T13 (B3) | 35 | B3 (cond.) | T10, T11 |
-| 16 | B3 (cond.); Difícil posp. | T11; (T16) | 36 | B3 (cond.) | T12 |
+| 16 | B3 (cond.); Difícil posp. | T9, T10, T11; (T16) | 36 | B3 (cond.) | T12 |
 | 17 | B3 (cond.); Difícil posp. | T10; (T15) | 37 | B1 | T2, T6 |
-| 18 | B3 (cond.); Difícil posp. | T9, T11; (T14, T16) | | | |
+| 18 | B3 (cond.); Difícil posp. | T0′, T9, T11; (T14, T16) | 38 | B3 (cond.; 10/12/2026, Issue #48) | T10, T11 |
 | 19a | B3 (cond.) | T13 | | | |
 | 19b | B4 (posp.) | (T18) | | | |
 | 20 | B3 (cond.); Difícil posp. | T12, T13; (T18) | | | |
@@ -104,10 +127,11 @@ Estado según spec §9.1: **B1**, **B2**, **B3 (cond.)** = condicionado, **B4 (p
 | 22 | B4 (posp.) | (T17) | | | |
 | 23 | B2 | T5, T6, T7, T8 | | | |
 
-**Cobertura:** 100 % de los AC no pospuestos (37 de 41 IDs, contando los divididos).
+**Cobertura:** 100 % de los AC no pospuestos (38 de 42 IDs, contando los divididos y AC-38,
+añadido el 10/12/2026, Issue #48).
 - **B1+B2:** 28 AC con pruebas automatizadas, incluido AC-15 con solo Fácil disponible.
-- **B3 (condicionado):** AC-15 (Medio), AC-16, AC-17, AC-18, AC-19a, AC-20, AC-24a, AC-35 y AC-36 con
-  pruebas; AC-34a solo con una evaluación autorizada aparte y hasta entonces «no ejecutado» (T19).
+- **B3 (condicionado):** AC-15 (Medio), AC-16, AC-17, AC-18, AC-19a, AC-20, AC-24a, AC-35, AC-36 y
+  AC-38 con pruebas; AC-34a solo con una evaluación autorizada aparte y hasta entonces «no ejecutado» (T19).
   Si B3 no se entrega, pasan a pospuestos (spec §12.1).
 - **Pospuestos (B4):** AC-19b, AC-22, AC-24c, AC-34b y la parte Difícil de AC-16, 17, 18 y 20. Sus
   tareas entre paréntesis son solo de referencia.

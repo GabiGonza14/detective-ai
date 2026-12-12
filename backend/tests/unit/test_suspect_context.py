@@ -407,16 +407,27 @@ def test_rf04_ac13_culprit_and_innocents_differ_only_by_the_whereabouts_field(do
 
 
 def test_rf04_ac13_culprit_label_depends_only_on_the_dossier_culprit_id(domain: Any):
-    """Swap the culprit id: only the whereabouts of the affected suspects change (D-2)."""
+    """Swap the culprit id: only the whereabouts of the affected suspects change (D-2).
+
+    S4-BR-10 (Issue #48): a non-culprit whose whereabouts differ from the declared alibi (a
+    liar) never receives them either. In a real easy case only the culprit differs, so the
+    easy context is unchanged; in this synthetic swap the former culprit becomes such a liar.
+    """
     case = helpers.generate_case(helpers.SEEDS[0])
     dossier = helpers.dossier_from_canonical(case)
     ids = [s.id for s in dossier.suspects]
+    honest = {
+        s.id
+        for s in dossier.suspects
+        if all(w.location_key == s.declared_alibi.location_key for w in s.whereabouts)
+    }
+    assert len(honest) == len(ids) - 1, "an easy case has exactly one false alibi (the culprit)"
     for culprit_id in ids:
         variant = dossier.model_copy(update={"culprit_id": culprit_id})
         for suspect_id in ids:
             context = domain.build_suspect_context(variant, suspect_id)
             has_whereabouts = getattr(context.me, "whereabouts", None) is not None
-            assert has_whereabouts is (suspect_id != culprit_id)
+            assert has_whereabouts is (suspect_id != culprit_id and suspect_id in honest)
 
 
 # ---------------------------------------------------------------------------

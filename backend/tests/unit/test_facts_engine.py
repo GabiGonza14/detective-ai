@@ -222,7 +222,7 @@ def test_rf01_r3_engine_version_constant_is_stamped_on_the_case(engine_module, e
     assert case.level == Level.EASY
 
 
-@pytest.mark.parametrize("bad_level", ["hard", "medium", "", None])
+@pytest.mark.parametrize("bad_level", ["hard", "", None])
 def test_rf01_r2_level_other_than_easy_is_a_controlled_error(engine, bad_level):
     with pytest.raises(ValueError):
         engine.generate(level=bad_level, seed=1)

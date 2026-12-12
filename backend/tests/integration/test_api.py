@@ -45,7 +45,7 @@ SUSPECT_COUNT = 3
 
 LEVELS = [
     {"id": "easy", "label": "Fácil", "available": True},
-    {"id": "medium", "label": "Medio", "available": False},
+    {"id": "medium", "label": "Medio", "available": True},
     {"id": "hard", "label": "Difícil", "available": False},
 ]
 MSG_INVALID_LEVEL = ("INVALID_LEVEL", "Nivel no válido.")
@@ -228,7 +228,7 @@ async def test_rf01_ac1_creating_an_easy_game_returns_201_with_only_the_game_id(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("level_id", ["medium", "hard"])
+@pytest.mark.parametrize("level_id", ["hard"])
 async def test_rf12_ac1_unavailable_levels_are_rejected_before_generating(
     api_factory: Any, level_id: str
 ):

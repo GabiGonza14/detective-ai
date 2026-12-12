@@ -84,6 +84,8 @@ posteriores.
 | S2-R-34 | MIENTRAS el jugador no le pregunte directamente por su secreto, EL SISTEMA DEBE hacer que el sospechoso no revele su propio secreto (D-13). Se aplica en el prompt del agente Sospechoso; no existe regla determinista en el validador. Si el jugador le pregunta directamente por él, el sospechoso puede responder con su secreto autorizado. | RF04 |
 | S2-R-35 | EL SISTEMA DEBE hacer que el sospechoso no estime cuánto tiempo transcurrió desde el robo ni cuándo ocurrió («hace varias horas», «hace un rato»). Del robo solo conoce la hora del hallazgo, si figura entre sus hechos autorizados (D-13). Se aplica en el prompt; no existe regla determinista en el validador. | RF04 |
 
+> Nota bajo S2-R-4 y S2-R-5 (10/12/2026, Issue #48, decisión del director): los textos originales no se reescriben y **Fácil conserva su comportamiento**. Solo para el nivel Medio (Slice 4, B3): (a) S2-R-4 se amplía a «MIENTRAS el nivel sea fácil o medio, cada sospechoso responde de forma cooperativa»; todos los sospechosos de Medio son cooperativos. (b) S2-R-5 deja de cumplirse en «En un inocente es verdadera» para exactamente un inocente de Medio, cuya coartada declarada es falsa (además de la del culpable). Detalle y condiciones en S4-BR-10 y S4-R-33 de `docs/specs/slice-4/spec.md`.
+
 ### 5.2 Contexto autorizado y protección (prioridad 5)
 
 | ID | Requisito | RF |
@@ -350,6 +352,8 @@ pregunta Q-n del borrador.
 | D-11 | Si hay otra inferencia en curso (turno o generación), rechazo inmediato con error controlado, sin cola. | A | S2-R-27, S2-AC-34 |
 | D-12 | Sin regeneración de respuestas: cada turno tiene una sola respuesta. | A | S2-R-21, S2-BR-9, S2-AC-28 |
 | D-13 (08/12/2026; en el plan, S2-D-13) | a) El modelo recibe solo las preguntas anteriores del jugador (ventana de hasta 6 turnos, presupuesto por caracteres sin cambios), no las respuestas anteriores del sospechoso. SQLite conserva los turnos completos, igual que la API y la conversación visible; S-10 valida contra los turnos guardados completos. Sin cambios en la persistencia (S2-R-18) ni en D-8: sin fallback ni respuesta enlatada. b) El sospechoso no revela su propio secreto salvo pregunta directa del jugador (prompt, sin regla en el validador). c) El sospechoso no estima cuánto tiempo pasó desde el robo ni cuándo ocurrió; solo conoce la hora del hallazgo si es un hecho autorizado (prompt, sin regla en el validador). | Director | S2-R-9, S2-R-17, S2-R-34, S2-R-35, S2-AC-21, S2-AC-41, S2-AC-42, §6 |
+
+> Nota bajo D-2 (10/12/2026, Issue #48, decisión del director): el texto de D-2 no se reescribe y **Fácil lo conserva**. Solo para el nivel Medio (Slice 4, B3), el inocente con coartada falsa **no recibe su paradero real** (recibe su coartada declarada falsa, su secreto y los hechos autorizados); el resto de los inocentes de Medio sigue como en D-2. Ver S4-BR-10 y S4-R-33 de `docs/specs/slice-4/spec.md`.
 
 No quedan preguntas abiertas. D-10 es un parámetro provisional con
 procedimiento de cierre definido, no una ambigüedad: no bloquea la planificación.

@@ -4367,3 +4367,133 @@
   decorativos dibujados en los SVG. También queda pendiente su decisión sobre los textos
   decorativos dibujados en los SVG («La Gaceta del Detective», «COARTADA
   ¿falsa?», etc.).
+- Seguimiento (registrado en LOG-026): el director integró el PR #47
+  (merge `61adff3`) y el Issue #46 quedó cerrado.
+
+### LOG-026 - Slice 4, bloque B3 (nivel Medio)
+
+- Fecha: 10/12/2026 y 11/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 4 B3 (Specify/Clarify, Plan,
+  Implement y Verify).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador, architect y reviewer) y Sonnet
+  (product-owner, qa-engineer y developer).
+- Modo: ODD para las precisiones de specs y SDD + TDD para la
+  implementación, con proveedor Fake; sin Ollama, sin inferencias, sin
+  evals y sin dependencias nuevas.
+- Agente / Rol:
+  - orquestador: verificación del merge del PR #47 y de la sincronía de
+    `main`, análisis contra el código, Gate A (Issue #48 y rama
+    `feat/slice-4-medium-level`), medición del presupuesto de contexto,
+    línea base, ejecución de todos los comandos, verificación de cada Red,
+    correcciones menores de pruebas y documentación, y este registro;
+  - product-owner: análisis de brechas (7) y actualización de
+    `slice-4/spec.md` y de las notas de `slice-2/spec.md`;
+  - architect: revisión del diseño de B3 contra el código, actualización
+    de `plan.md` y `tasks.md`, propuesta de textos de catálogo y
+    documentación viva (S4-T19);
+  - qa-engineer: pruebas Red de S4-T9 a S4-T13 y refactor de pruebas sin
+    `noqa`;
+  - developer: implementación Green de S4-T9 a S4-T13;
+  - reviewer: revisión independiente.
+- Tarea: hacer jugable el nivel Medio (RF12 parcial) según la spec, el plan
+  y las decisiones del director del 10/12/2026, sin tocar Difícil, imágenes
+  ni el diseño visual.
+- Resultado:
+  - specs: S4-R-33 (exactamente un inocente con coartada falsa, además del
+    culpable), S4-BR-10 confirmada solo para Medio, S4-BR-12, S4-AC-38,
+    AC-15 a AC-17 precisados, notas en S2-R-4, S2-R-5 y D-2 (Fácil sin
+    cambios), S2-DEF-1 declarado **no resuelto globalmente**;
+  - plan: `MAX_OTHERS = 3` y `MAX_SUSPECTS = 4` (corrección de S4-D-10,
+    `others` excluye al sospechoso actual); Fácil conserva
+    `facts-engine-2` y `easy-v2`; Medio usa `facts-engine-3` y
+    `catalogs/medium_v1.py` (`medium-v1`);
+  - modelo: `suspects` de longitud variable con recuento por nivel;
+    `Stance.NEUTRAL` y `EvidenceKind.DISTRACTOR`; sin migración;
+  - catálogo `medium_v1`: 5 plantillas distractoras y 4 secretos extra
+    (8 en total), con los textos aprobados por el director;
+  - validador: V-f, V-h y V-i por nivel; V-i′, V-dis, V-fa y V-q8 solo
+    fuera de Fácil;
+  - motor de Medio: 4 sospechosos, 8 evidencias (2 distractoras
+    neutrales), un inocente mentiroso cuyo intervalo es su ventana
+    exculpatoria y que nunca declara la escena, coartada del culpable
+    desplazada al menos 15 min;
+  - contexto: el inocente mentiroso no recibe su paradero real
+    (S4-BR-10); contratos con 3 `others` y 4 sospechosos;
+  - Medio disponible (`IMPLEMENTED_LEVELS = {Fácil, Medio}`); Difícil
+    sigue «Próximamente» con `LEVEL_NOT_AVAILABLE`;
+  - pruebas nuevas de unidad, integración y E2E (`slice4-medium.spec.ts`);
+  - documentación viva: `architecture.md`, `data-model.md` y `api.md`.
+- Problemas detectados y resueltos:
+  - los secretos propuestos primero implicaban moverse de sitio (choque
+    con S-6); el director los sustituyó;
+  - el secreto aprobado `secret_gambling_debt` («deuda de apuestas»)
+    coincidía con el motivo del catálogo (palabras clave `deuda` y
+    `apuestas`); el orquestador lo detectó en la verificación pedida y el
+    director aprobó `secret_undeclared_absence` en su lugar;
+  - pruebas existentes que fijaban comportamiento cambiado por la spec y no
+    estaban en la lista inicial del plan, actualizadas sin perder
+    cobertura y registradas en plan §5.6: `test_models.py` (enums, igualdad
+    exacta mantenida), `test_suspect_context.py` (intercambio sintético del
+    culpable, S4-BR-10) y `test_gateway_accusation_feedback.py` (mutación
+    inválida de 4 a 5 sospechosos);
+  - dos defectos de pruebas nuevas: un falso positivo de fuga (la semilla
+    100 coincidía con la puntuación 100) y un índice de pista esperado en 1
+    cuando es 0;
+  - reviewer (aprobable, hallazgos menores): `# ruff: noqa: E501` en tres
+    archivos de prueba nuevos, contra la consigna (se partieron las 47
+    líneas sin `noqa`), y un caso `hard` duplicado (eliminado);
+  - un `git add -N` del orquestador para generar el diff de revisión se
+    deshizo con `git restore --staged`; el índice quedó vacío.
+- Intervención humana: el director pidió el análisis sin cambios de código,
+  aprobó las ocho decisiones de B3 con precisiones, autorizó el Gate A,
+  aprobó las specs actualizadas, las distractoras, los secretos y los dos
+  ajustes (versión del motor por nivel y sustitución de secretos), resolvió
+  el secreto sustituto y autorizó la implementación sin commit, push ni PR.
+- Validación (resultados reales, `AI_PROVIDER=fake`):
+  - línea base en `main` (`61adff3`): ruff limpio, Vitest 245/245, `tsc` 0,
+    build correcto, Playwright 32/32; hash SHA-256 de 1.000 semillas de
+    Fácil `fdc034c2…8406` (Python 3.13.3), que sigue igual al final;
+  - cada Red se vio fallar por funcionalidad ausente: T9/T10 123 fallos;
+    T11 10 fallos y 28 errores; T12 124 fallos; T13 19 fallos de backend y
+    4 E2E;
+  - regresión final: ruff limpio y pytest 4858/4858; Vitest 245/245, `tsc`
+    0, build correcto y Playwright 34/34 (32 anteriores y 2 de Medio). El
+    frontend corrió antes del último refactor de pruebas del backend, que
+    no lo afecta.
+- Limitaciones pendientes:
+  - calidad de Medio con el modelo real **no validada**: S4-AC-34a «no
+    ejecutado»; latencia y RAM sin medir (S4-NFR-4);
+  - S2-DEF-1 sigue pendiente en Fácil;
+  - la coartada del culpable de Medio puede terminar después de la hora del
+    descubrimiento (observación del reviewer; no incumple ninguna regla);
+  - RF12 sigue incompleto: Difícil pospuesto (B4).
+- SonarCloud (PR #49, commit `e6d6b39`): Quality Gate fallido por Security
+  Rating C en código nuevo. El orquestador leyó las incidencias con la
+  sesión del director en el panel del navegador:
+  - 5 vulnerabilidades `python:S2245` en `facts_engine.py` (líneas 282, 286,
+    287, 294 y 348): las mismas llamadas a `random.Random(seed)` que el
+    director aceptó el 05/12/2026 en `main`, desplazadas o reescritas por la
+    rama de Medio. El 11/12/2026, por decisión del director, el orquestador
+    las marcó como *Accepted* en SonarCloud desde el panel del navegador,
+    con la sesión del director, y un comentario que reutiliza la
+    justificación del 05/12/2026. No se usó `NOSONAR` ni se desactivó
+    ninguna regla. Después de aceptarlas, el Quality Gate del PR quedó en OK
+    (Security Rating A);
+  - complejidad cognitiva 16 de 15 en `_check_false_alibis`: con
+    autorización del director, se extrajeron las reglas del mentiroso a
+    `_check_liar`, sin cambio de comportamiento (validador anterior y nuevo
+    comparados en 9.200 casos de Fácil y Medio, reales y mutados, 6.000 con
+    violaciones V-fa: 0 diferencias; regresión completa del backend en
+    verde);
+  - pendientes por decisión del director (sin corregir, fuera del alcance):
+    12 avisos de estilo en pruebas nuevas (aserciones compuestas, pruebas de
+    excepción con varias llamadas y un `try/except`) y `_build_suspect` con
+    14 parámetros (máximo 13);
+  - fuera del PR: en `main` queda una incidencia S2245 abierta y sin
+    comentario en `facts_engine.py:448`.
+- Evidencia: Issue #48, rama `feat/slice-4-medium-level`, commit `e6d6b39` y
+  el commit del refactor de complejidad, PR #49.
+- Estado: implementado, en verde y revisado (reviewer: aprobable); PR #49
+  abierto, Quality Gate de SonarCloud en OK, pendiente del merge del
+  director.

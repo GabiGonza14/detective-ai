@@ -4474,8 +4474,12 @@
   - 5 vulnerabilidades `python:S2245` en `facts_engine.py` (líneas 282, 286,
     287, 294 y 348): las mismas llamadas a `random.Random(seed)` que el
     director aceptó el 05/12/2026 en `main`, desplazadas o reescritas por la
-    rama de Medio. Pendientes de la revisión del director en SonarCloud; no
-    se usó `NOSONAR` ni se desactivó ninguna regla;
+    rama de Medio. El 11/12/2026, por decisión del director, el orquestador
+    las marcó como *Accepted* en SonarCloud desde el panel del navegador,
+    con la sesión del director, y un comentario que reutiliza la
+    justificación del 05/12/2026. No se usó `NOSONAR` ni se desactivó
+    ninguna regla. Después de aceptarlas, el Quality Gate del PR quedó en OK
+    (Security Rating A);
   - complejidad cognitiva 16 de 15 en `_check_false_alibis`: con
     autorización del director, se extrajeron las reglas del mentiroso a
     `_check_liar`, sin cambio de comportamiento (validador anterior y nuevo
@@ -4491,5 +4495,5 @@
 - Evidencia: Issue #48, rama `feat/slice-4-medium-level`, commit `e6d6b39` y
   el commit del refactor de complejidad, PR #49.
 - Estado: implementado, en verde y revisado (reviewer: aprobable); PR #49
-  abierto, pendiente de la revisión de las incidencias S2245 y del merge del
+  abierto, Quality Gate de SonarCloud en OK, pendiente del merge del
   director.

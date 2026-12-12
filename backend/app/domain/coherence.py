@@ -271,7 +271,7 @@ class CoherenceValidator:
         if case.level != Level.EASY:
             _check_distractors(case, out)  # V-dis
             _check_false_alibis(case, out)  # V-fa
-            _check_culprit_alibi_shift(case, out)  # V-q8
+        _check_culprit_alibi_shift(case, out)  # V-q8
         if case.level == Level.HARD:
             _check_indirect(case, out)  # V-ind
             _check_companions(case, out)  # V-t

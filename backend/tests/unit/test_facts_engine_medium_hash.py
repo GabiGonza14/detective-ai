@@ -22,7 +22,12 @@ from app.domain.facts_engine import CaseFactsEngine
 from app.domain.models import Level
 
 SEEDS = range(1000)
-MEDIUM_FACTS_SHA256 = "1efbbdd9f08672cc03ff6606355f74b43ebf0d4cdbcc91f1407bc92d3e7afe55"
+# Sustituido el 12/12/2026, Issue #52, versión anterior (facts-engine-3, franja centrada).
+MEDIUM_FACTS_SUPERSEDED_SHA256 = (
+    "1efbbdd9f08672cc03ff6606355f74b43ebf0d4cdbcc91f1407bc92d3e7afe55"
+)
+# Fijado el 12/12/2026 (Issue #52) tras la auditoria con semillas reservadas 60000..60999.
+MEDIUM_FACTS_SHA256 = "e7caa0539faac96d3c47636b7d959ee02154edc8b1e8e260768e51485adb2a7f"
 
 
 @pytest.fixture(scope="module")
@@ -43,6 +48,6 @@ def test_s4_ac18_medium_keeps_four_suspects_eight_evidence_items_and_its_version
     assert {case.level for case in medium_cases} == {Level.MEDIUM}
     assert {len(case.suspects) for case in medium_cases} == {4}
     assert {len(case.evidence) for case in medium_cases} == {8}
-    assert {case.engine_version for case in medium_cases} == {"facts-engine-3"}
+    assert {case.engine_version for case in medium_cases} == {"facts-engine-6"}
     assert {case.catalog_version for case in medium_cases} == {"medium-v1"}
     assert {e.directness for case in medium_cases for e in case.evidence} == {"direct"}

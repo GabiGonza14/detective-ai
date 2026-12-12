@@ -13,10 +13,11 @@ Target module `app/domain/interrogation.py` (does not exist yet; pure domain, no
 
 The exact fields of the three models are documented in `_interrogation_helpers.py`.
 
-S2-DEF-1 (known, pending, NOT tested and NOT fixed here): the culprit's declared alibi is
-[theft - 30, theft + 30], so its midpoint is the real theft hour. These tests only require that
-the theft hour and the real crime window never appear as strings and that the declared alibi
-is received as is.
+S2-DEF-1 (fixed in Issue #52, 12/12/2026; status in slice-2 spec §12): the culprit's declared
+alibi used to be [theft - 30, theft + 30]; every suspect now declares a franja
+[theft - before, theft + after] that is never centered. These tests require that the theft
+hour and the real crime window never appear as strings and that the declared alibi is
+received as is.
 """
 
 from __future__ import annotations
@@ -339,6 +340,30 @@ def test_rf04_ac13_real_theft_hour_and_crime_window_are_never_detectable(domain:
         text = blob(context)
         found = [label for label, m in times.items() if helpers.hhmm(m) in text]
         assert not found, f"seed {seed}, suspect {key}: {found}"
+
+
+@pytest.mark.parametrize("level", ["easy", "medium", "hard"])
+def test_i52_ac13_declared_franja_extremes_never_reveal_the_crime_hours_in_any_level(
+    domain: Any, level: str
+):
+    """Issue #52: no franja extreme coincides with the arrival, leaving or theft of the
+    culprit, and those HH:MM never appear in the context of any suspect (~100 seeds)."""
+    from app.domain import facts_engine
+    from app.domain.catalogs import easy_v1
+    from app.domain.models import Level
+
+    engine = facts_engine.CaseFactsEngine(catalog=easy_v1)
+    for seed in range(100):
+        case = engine.generate(level=Level(level), seed=seed)
+        secret = set(helpers.crime_minutes(case).values())
+        dossier = helpers.dossier_from_canonical(case)
+        ids = helpers.suspect_ids(case)
+        for suspect in case.suspects:
+            alibi = suspect.private.declared_alibi.interval
+            assert not {alibi.start, alibi.end} & secret, (level, seed, suspect.public.key)
+            text = blob(domain.build_suspect_context(dossier, ids[suspect.public.key]))
+            found = [m for m in secret if helpers.hhmm(m) in text]
+            assert not found, (level, seed, suspect.public.key, found)
 
 
 def test_rf04_ac13_context_has_no_uuid_nor_canonical_key(domain: Any):

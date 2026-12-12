@@ -813,13 +813,35 @@ def _lenient_case(m: Any, d: dict[str, Any]) -> Any:
     )
 
 
+def _expected_codes(data: dict[str, Any]) -> set[str]:
+    """Codes declared by the fixture plus V-q8 when its culprit alibi breaks V-q8.
+
+    Issue #52 (12/12/2026): V-q8 now also applies to Easy. The pilot fixtures are historical
+    Easy cases of the old engine whose culprit alibi is not shifted at least 15 min from the
+    theft; that extra code is expected. The fixtures themselves are pilot evidence and
+    are not modified.
+    """
+    case = data["case"]
+    thefts = [e["minute"] for e in case["solution"]["timeline"]["events"] if e["kind"] == "theft"]
+    key = case["solution"]["culprit_key"]
+    culprit = next(s for s in case["suspects"] if s["public"]["key"] == key)
+    interval = culprit["private"]["declared_alibi"]["interval"]
+    codes = set(data["expected"]["codes"])
+    # V-q8 (S4-R-32) is checked only with a single theft: midpoint shifted < 15 min from it,
+    # or an end at it.
+    start, end = interval["start"], interval["end"]
+    if len(thefts) == 1 and (abs(start + end - 2 * thefts[0]) < 30 or thefts[0] in (start, end)):
+        codes.add("V-q8")
+    return codes
+
+
 @pytest.mark.parametrize("name", PILOT_FIXTURES)
 def test_rf02_pilot_fixture_is_flagged_with_exactly_the_expected_code(models, validate, name):
     data = _load_fixture(name)
     case = _lenient_case(models, data["case"])
     result = validate(case)
     assert result.ok is False
-    assert codes_of(result) == set(data["expected"]["codes"]), sorted(codes_of(result))
+    assert codes_of(result) == _expected_codes(data), sorted(codes_of(result))
 
 
 @pytest.mark.parametrize("name", PILOT_FIXTURES)
@@ -844,4 +866,6 @@ def test_rf02_pilot_fixture_bases_are_otherwise_valid(models, validate):
     d["solution"]["method_text"] = method.text
     d["solution"]["motive_text"] = motive.text
     case = models.CanonicalCase.model_validate(d)
-    assert validate(case).violations == ()
+    # Issue #52: this historical Easy case has the culprit's franja centered (theft +-30), so
+    # the only violation allowed is V-q8; nothing else.
+    assert codes_of(validate(case)) == {"V-q8"}

@@ -30,9 +30,10 @@ Data contract the engine must honour (taken from plan section 3 and the catalog)
     t-[10..20], THEFT in t, LEAVE in t+[5..10], STAY of every innocent at their own
     place with minute in [t-45, t+45], DISCOVERY (actor None) in t+[45..120] and
     <= 1439. W = [ARRIVE, LEAVE].
-  * Culprit's declared alibi: motive place, interval [t-30, t+30] (false, BR-8).
-    Innocents declare the truth: their own place, which is where their single
-    exculpatory evidence is.
+  * Culprit's declared alibi: motive place, interval [t-before, t+after] (false, BR-8) with
+    before in [20, 60], after in [10, 60] and |after-before| >= 30 (Issue #52, 12/12/2026;
+    it was [t-30, t+30]). Innocents declare the truth with the same mechanism: their own
+    place and a franja that is also the window of their single exculpatory evidence.
   * Public order of suspects and locations is alphabetical (by name).
 
 Tests that loop over seeds 0..999 share one module-scoped generation. They stay in
@@ -214,7 +215,7 @@ def internal_keys(case: CanonicalCase) -> list[str]:
 def test_rf01_r3_engine_version_constant_is_stamped_on_the_case(engine_module, engine):
     assert isinstance(engine_module.ENGINE_VERSION, str)
     assert engine_module.ENGINE_VERSION.strip()
-    assert engine_module.ENGINE_VERSION == "facts-engine-2"
+    assert engine_module.ENGINE_VERSION == "facts-engine-5"  # Issue #52 (was facts-engine-2)
     case = engine.generate(level=Level.EASY, seed=1)
     assert isinstance(case, CanonicalCase)
     assert case.engine_version == engine_module.ENGINE_VERSION
@@ -249,7 +250,8 @@ def test_rf01_ac30_same_seed_gives_identical_case(engine, seed):
 # Regenerado (05/12/2026, aprobado por el director, Issue #20, LOG-015): las 10
 # semillas con easy-v2 / facts-engine-2. Solo cambian textos gramaticales y las
 # versiones; comparacion campo a campo de 1.000 semillas sin cambios de hechos.
-GOLDEN_CASE_SHA256 = {
+# Sustituido el 12/12/2026, Issue #52, versión anterior (facts-engine-2, franja centrada).
+GOLDEN_CASE_SUPERSEDED_SHA256 = {
     0: "85c3cc361fe570d0f9d802f354d5c97ffa5a3224ea55ff01020b44bdf5f055e4",
     1: "db2a816acd7f905484555a4eb620c8cd0125aaa33492342dbb1beaf497388fcc",
     2: "607ea9f7756f2c25bbbfdadfc5ad723e118c063cd59eb986bda0dd62e09ec057",
@@ -260,6 +262,21 @@ GOLDEN_CASE_SHA256 = {
     123: "e11a79018ecb52820e52b3359fb646c4fd73efa96cea5c4d0689edeb8f6c5879",
     500: "70aff56d39249cd3ee2bdeb6b38479255295922962c419d5bdb7e711771fc0d3",
     999: "cee74ebfdacd3c59439c70ca1d82de4975b54f506d4ccad523ef463e9c609447",
+}
+
+# Regenerado el 12/12/2026 (Issue #52, facts-engine-5) tras la auditoria con semillas
+# reservadas; los valores anteriores quedan arriba como sustituidos.
+GOLDEN_CASE_SHA256 = {
+    0: "3c9af4921458d0f8f1fe6841ab8ad749c6462fc6851e942d03cea877eafc5aa1",
+    1: "6f6a9de824bbe3c29136095c9fd9154151557502d5c013e0ab32c3d190938c39",
+    2: "5e395fe154eae9833a6a048011c70b2ed4a36d1f3d1b2ce231d7f3a03d1a89f5",
+    3: "8ad09531350fb76aa8e585327014196bf6ba1b14a00a1fa6484e4bcb40aa61cf",
+    7: "dab0a7d63ddbf31297bd0ed793263350f8ace16ab213c7e079690ee2b41fecc0",
+    42: "bd1651ed8526161c73f7878f46d619e3427b4a83334c5c18aa1ee25eb2006633",
+    99: "c2c030372aee25914d163ed365a0a12d3985ce082eead28f2eaa091b9c2b31fd",
+    123: "7cd53a49a3702b93c3908d3240178376c89621045c08539592a4796ac6ab1e3e",
+    500: "c566d8e5cd120a41b5c4b45bf2fa5af45e64919646029f142fd7edeeb40e6fc9",
+    999: "6d18f6fe95f7f911aae7f4ff4791488a804b9908aa140b86f28c7678bea54475",
 }
 
 
@@ -674,6 +691,7 @@ def test_rf01_ac19_culprit_alibi_is_false_and_contradicted_by_evidence(cases):
     def ok(c: CanonicalCase) -> bool:
         t = theft_minute(c)
         alibi = culprit(c).private.declared_alibi
+        before, after = t - alibi.interval.start, alibi.interval.end - t
         contradicted = any(
             e.kind == EvidenceKind.PRESENCE
             and e.subject_key == c.solution.culprit_key
@@ -685,12 +703,18 @@ def test_rf01_ac19_culprit_alibi_is_false_and_contradicted_by_evidence(cases):
         return (
             alibi.location_key == c.motive_location_key
             and alibi.location_key != c.scene_key
-            and alibi.interval.start == t - 30
-            and alibi.interval.end == t + 30
+            and 20 <= before <= 60
+            and 10 <= after <= 60
+            and abs(after - before) >= 30
             and contradicted
         )
 
-    assert_all(cases, ok, "culprit declares the motive place on [t-30, t+30] and presence evidence contradicts it")
+    assert_all(
+        cases,
+        ok,
+        "culprit declares the motive place on a franja [t-before, t+after] of the common "
+        "support (Issue #52) and presence evidence contradicts it",
+    )
 
 
 def test_rf01_ac19_culprit_whereabouts_include_the_scene_during_the_crime_window(cases):
@@ -1201,10 +1225,15 @@ def reference_facts(seed: int) -> SimpleNamespace:
         ("method_trace", scene_id, culprit_key, INCRIMINATING, None, None),
         ("motive", motive_place_id, culprit_key, INCRIMINATING, None, None),
     ]
+    # Issue #52: every suspect declares a franja drawn with the same mechanism. ASSUMED ORDER
+    # (as in Medium and Hard): the culprit's franja first, then the innocents' in draw order.
+    # If the developer picks another order, this oracle is aligned by the orchestrator.
+    draw_franja = importlib.import_module("app.domain.facts_engine")._draw_culprit_alibi
+    culprit_franja = draw_franja(rng, theft, arrive=arrive, leave=leave)  # AC-13 filter
     cover: dict[str, tuple[int, int]] = {}
     for d in draws:
         if not d["culprit"]:
-            cover[d["key"]] = (arrive - rng.randint(5, 30), leave + rng.randint(5, 30))
+            cover[d["key"]] = draw_franja(rng, theft, arrive=arrive, leave=leave)
             specs.append(("exculpatory", d["place"], d["key"], EXCULPATORY, None, cover[d["key"]]))
     by_key = {d["key"]: d for d in draws}
     items = []
@@ -1233,7 +1262,7 @@ def reference_facts(seed: int) -> SimpleNamespace:
     suspects = []
     for d, secret in zip(draws, secrets, strict=True):
         if d["culprit"]:
-            alibi = (theft - 30, theft + 30)
+            alibi = culprit_franja
             whereabouts = ((scene_id, (arrive, leave)),)
         else:
             alibi = cover[d["key"]]

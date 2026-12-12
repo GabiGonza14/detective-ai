@@ -80,6 +80,7 @@ def _features(case: CanonicalCase, key: str) -> dict[str, int]:
         "duration": end - start,
         "start_minus_discovery": start - found,
         "end_minus_discovery": end - found,
+        "mid_minus_discovery": (start + end) // 2 - found,
         "start_minus_theft": start - theft,
         "end_minus_theft": end - theft,
     }
@@ -160,6 +161,7 @@ def _culprit_and_liar_samples(cases: list[CanonicalCase], feature: str) -> tuple
         "duration",
         "start_minus_discovery",
         "end_minus_discovery",
+        "mid_minus_discovery",
         "start_minus_theft",
         "end_minus_theft",
     ],
@@ -239,6 +241,40 @@ def test_b4_a_frequency_table_trained_on_the_original_seeds_does_not_find_the_cu
 ) -> None:
     accuracy = _table_accuracy(original_cases, independent_cases)
     assert accuracy <= MAX_ACCURACY, accuracy
+
+
+def test_i52_combined_temporal_traits_do_not_beat_chance_plus_margin(
+    original_cases: list[CanonicalCase], independent_cases: list[CanonicalCase]
+) -> None:
+    """Issue #52: all the traits together (blocks of 15 min, midpoint included).
+
+    Chance 1/3 among the 3 non-honest suspects (the honest pair is legitimately deduced) and
+    1/5 among the whole set of 5.
+    """
+    names = tuple(_features(original_cases[0], original_cases[0].solution.culprit_key))
+    for label, pick, chance in (
+        ("three_non_honest", _non_honest_keys, 1 / 3),
+        ("all_five", lambda case: list(h.by_key(case)), 1 / 5),
+    ):
+        culprit: Counter = Counter()
+        others: Counter = Counter()
+        for case in original_cases:
+            for key in pick(case):
+                target = culprit if key == case.solution.culprit_key else others
+                target[tuple(_features(case, key)[n] // BLOCK for n in names)] += 1
+        n_c, n_o = sum(culprit.values()), sum(others.values())
+        buckets = len(set(culprit) | set(others)) + 1
+        total = 0.0
+        for case in independent_cases:
+            scores = {}
+            for key in pick(case):
+                t = tuple(_features(case, key)[n] // BLOCK for n in names)
+                p_culprit = (culprit[t] + 1) / (n_c + buckets)
+                p_other = (others[t] + 1) / (n_o + buckets)
+                scores[key] = p_culprit / p_other
+            total += _credit(scores, case.solution.culprit_key)
+        accuracy = total / len(independent_cases)
+        assert accuracy <= chance + 0.07, (label, accuracy, chance)
 
 
 @pytest.mark.parametrize("name", SET_NAMES)

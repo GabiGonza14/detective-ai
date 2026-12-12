@@ -1,0 +1,41 @@
+== easy all (n=3, chance=0.333, limit=0.403)
+   KS duration     D=0.020 crit=0.075 OK
+   KS start_disc   D=0.014 crit=0.075 OK
+   KS end_disc     D=0.026 crit=0.075 OK
+   KS mid_disc     D=0.021 crit=0.075 OK
+   KS start_theft  D=0.015 crit=0.075 OK
+   KS end_theft    D=0.020 crit=0.075 OK
+   ends after discovery: culprit 0.085 others 0.094
+   20 table/rule checks; max rule earliest start = 0.337; over: none
+   AC-13 leaks 0/1000; validator rejections 0; unique 1000/1000
+== medium all (n=4, chance=0.250, limit=0.320)
+   KS duration     D=0.060 crit=0.071 OK
+   KS start_disc   D=0.034 crit=0.071 OK
+   KS end_disc     D=0.044 crit=0.071 OK
+   KS mid_disc     D=0.040 crit=0.071 OK
+   KS start_theft  D=0.039 crit=0.071 OK
+   KS end_theft    D=0.046 crit=0.071 OK
+   ends after discovery: culprit 0.073 others 0.070
+   20 table/rule checks; max duration+start_disc+mid_disc = 0.285; over: none
+   AC-13 leaks 0/1000; validator rejections 0; unique 1000/1000
+== hard all (n=5, chance=0.200, limit=0.270)
+   KS duration     D=0.027 crit=0.069 OK
+   KS start_disc   D=0.024 crit=0.069 OK
+   KS end_disc     D=0.027 crit=0.069 OK
+   KS mid_disc     D=0.026 crit=0.069 OK
+   KS start_theft  D=0.042 crit=0.069 OK
+   KS end_theft    D=0.040 crit=0.069 OK
+   ends after discovery: culprit 0.070 others 0.077
+   20 table/rule checks; max duration+start_disc = 0.231; over: none
+== hard remaining (n=3, chance=0.333, limit=0.403)
+   KS duration     D=0.031 crit=0.075 OK
+   KS start_disc   D=0.027 crit=0.075 OK
+   KS end_disc     D=0.028 crit=0.075 OK
+   KS mid_disc     D=0.026 crit=0.075 OK
+   KS start_theft  D=0.038 crit=0.075 OK
+   KS end_theft    D=0.036 crit=0.075 OK
+   ends after discovery: culprit 0.070 others 0.071
+   20 table/rule checks; max duration+start_disc = 0.359; over: none
+   AC-13 leaks 0/1000; validator rejections 0; unique 1000/1000
+
+FAILURES: none

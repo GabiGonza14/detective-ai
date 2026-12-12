@@ -198,9 +198,14 @@ def test_rf01_r7_extra_fields_are_rejected(build, models):
         models.EvidenceFact(**evidence)
 
 
-def test_rf01_r7_evidence_directness_only_direct(build, models):
+def test_rf01_r7_evidence_directness_accepts_direct_and_indirect_only(build, models):
+    # S4-D-15 (B4): `indirect` is a valid model value; the level rules (V-f) decide where it may
+    # appear. An unknown value is still rejected.
     data = build.evidence()[0].model_dump()
-    data["directness"] = "indirect"
+    for value in ("direct", "indirect"):
+        data["directness"] = value
+        assert models.EvidenceFact(**data).directness == value
+    data["directness"] = "other"
     with pytest.raises(ValidationError):
         models.EvidenceFact(**data)
 

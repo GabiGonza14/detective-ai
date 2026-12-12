@@ -66,6 +66,30 @@ NOTE_LIMIT = 50
 MISSING_ID = "00000000-0000-4000-8000-000000000000"
 
 
+def simulate_unimplemented_hard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make `hard` a valid level that is not implemented (S4-T18, plan 6.8).
+
+    `IMPLEMENTED_LEVELS` is imported by name in `app.domain.game_service` (defense in depth at
+    creation) and in `app.api.routes`, where it is consumed once at import time to build `LEVELS`
+    (`GET /api/levels`) and `_UNAVAILABLE_IDS` (the 422 check of `POST /api/games`). All four
+    bindings are replaced, so the simulation holds even if the route stops using the derived ones.
+    """
+    level = importlib.import_module("app.domain.models").Level
+    routes = importlib.import_module("app.api.routes")
+    implemented = frozenset({level.EASY, level.MEDIUM})
+    levels = [
+        routes.LevelDto(id=dto.id, label=dto.label, available=level(dto.id) in implemented)
+        for dto in routes.LEVELS
+    ]
+    monkeypatch.setattr("app.domain.game_service.IMPLEMENTED_LEVELS", implemented)
+    monkeypatch.setattr("app.api.routes.IMPLEMENTED_LEVELS", implemented)
+    monkeypatch.setattr("app.api.routes.LEVELS", levels)
+    monkeypatch.setattr(
+        "app.api.routes._UNAVAILABLE_IDS",
+        frozenset(dto.id for dto in levels if not dto.available),
+    )
+
+
 def unit_helpers() -> Any:
     """`tests/unit/_s4_helpers.py` (old databases and closed games, shared with the repo tests)."""
     if str(UNIT_DIR) not in sys.path:

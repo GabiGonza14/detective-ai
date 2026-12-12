@@ -25,6 +25,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import _s4_api_helpers as s4h
 import pytest
 
 ENGINE_BASE = 8_113_572_906_448_120_577
@@ -46,7 +47,7 @@ SUSPECT_COUNT = 3
 LEVELS = [
     {"id": "easy", "label": "Fácil", "available": True},
     {"id": "medium", "label": "Medio", "available": True},
-    {"id": "hard", "label": "Difícil", "available": False},
+    {"id": "hard", "label": "Difícil", "available": True},
 ]
 MSG_INVALID_LEVEL = ("INVALID_LEVEL", "Nivel no válido.")
 MSG_NOT_AVAILABLE = ("LEVEL_NOT_AVAILABLE", "Este nivel estará disponible próximamente.")
@@ -230,8 +231,10 @@ async def test_rf01_ac1_creating_an_easy_game_returns_201_with_only_the_game_id(
 @pytest.mark.anyio
 @pytest.mark.parametrize("level_id", ["hard"])
 async def test_rf12_ac1_unavailable_levels_are_rejected_before_generating(
-    api_factory: Any, level_id: str
+    api_factory: Any, monkeypatch: pytest.MonkeyPatch, level_id: str
 ):
+    # S4-T18: Hard is implemented now; a valid level that is not implemented is simulated.
+    s4h.simulate_unimplemented_hard(monkeypatch)
     async with api_factory(seeds=seed_pairs(1)) as env:
         response = await create_game(env, level_id)
         assert response.status_code == 422

@@ -31,6 +31,7 @@ from contracts.accusation import (
 from contracts.accusation import serialize_request_data as serialize_feedback_data
 from contracts.narrative import PROMPT_VERSION, NarrativeDraft, NarrativeRequest
 from contracts.suspect import (
+    EVASIVE_PROMPT_VERSION,
     SUSPECT_NUM_PREDICT,
     SUSPECT_PROMPT_VERSION,
     SuspectReplyDraft,
@@ -50,6 +51,7 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "case_narrate.v3.md"
 SUSPECT_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "suspect_reply.v3.md"
+EVASIVE_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "suspect_reply.evasive.v1.md"
 ACCUSATION_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "accusation_feedback.v1.md"
 FEEDBACK_NUM_PREDICT = 500
 DATA_OPEN = "<<<DATOS_JSON"
@@ -86,6 +88,12 @@ def _prompt_template() -> tuple[str, str]:
 @cache
 def _suspect_prompt() -> tuple[str, str]:
     raw = SUSPECT_PROMPT_PATH.read_bytes()
+    return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+
+
+@cache
+def _evasive_prompt() -> tuple[str, str]:
+    raw = EVASIVE_PROMPT_PATH.read_bytes()
     return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
 
 
@@ -221,7 +229,10 @@ async def suspect_reply_body(
         validated = _validate(SuspectReplyRequest, request, timeout_s, seed)
         if validated is None:
             return None
-        system, digest = _suspect_prompt()
+        version = SUSPECT_PROMPT_VERSION if validated.me.cooperative else EVASIVE_PROMPT_VERSION
+        if validated.prompt_version != version:
+            return None
+        system, digest = _suspect_prompt() if validated.me.cooperative else _evasive_prompt()
         # Same serialization the agent measures (`<` and `>` escaped, see the contract).
         data = serialize_request_data(validated)
         return _Call(
@@ -231,7 +242,7 @@ async def suspect_reply_body(
             ],
             SuspectReplyDraft.model_json_schema(),
             SUSPECT_NUM_PREDICT,
-            SUSPECT_PROMPT_VERSION,
+            version,
             digest,
         )
 

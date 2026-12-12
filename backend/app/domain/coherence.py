@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
-from app.domain.catalogs import easy_v1, medium_v1
+from app.domain.catalogs import easy_v1, hard_v1, medium_v1
 from app.domain.levels import LEVEL_RULES
 from app.domain.models import (
     AlibiClaim,
@@ -110,6 +110,9 @@ _CATALOG_KEYWORDS_RE = re.compile(
     )
 )
 _DISTRACTOR_TEMPLATE_IDS = frozenset(t.id for t in medium_v1.DISTRACTOR_TEMPLATES)
+_ROLE_TEMPLATE_IDS = frozenset(t.id for t in hard_v1.EXCULPATORY_ROLE_TEMPLATES)
+_DIRECTNESS_VALUES = frozenset({"direct", "indirect"})
+HONEST_PAIR_SIZE = 2
 # S4-R-32: minimum displacement (minutes, doubled to stay in integers) of the culprit's alibi.
 MIN_ALIBI_SHIFT_DOUBLED = 30
 
@@ -269,6 +272,9 @@ class CoherenceValidator:
             _check_distractors(case, out)  # V-dis
             _check_false_alibis(case, out)  # V-fa
             _check_culprit_alibi_shift(case, out)  # V-q8
+        if case.level == Level.HARD:
+            _check_indirect(case, out)  # V-ind
+            _check_companions(case, out)  # V-t
         violations = tuple(out.items)
         return CoherenceResult(ok=not violations, violations=violations)
 
@@ -326,13 +332,14 @@ class CoherenceValidator:
         suspects = case.suspects
         keys = [s.public.key for s in suspects]
         level = case.level.value
-        if case.level not in (Level.EASY, Level.MEDIUM):
-            out.add("V-f", "level must be easy or medium")
         expected = LEVEL_RULES[case.level].suspects
         if len(suspects) != expected or len(set(keys)) != len(keys):
             out.add("V-f", f"{level} level requires exactly {expected} distinct suspects")
         if case.solution.culprit_key not in keys:
             out.add("V-f", "the culprit must be one of the suspects")
+        if case.level == Level.HARD:
+            _check_hard_suspects(case, out)
+            return
         if any(not s.private.cooperative for s in suspects):
             out.add("V-f", f"all suspects must be cooperative at {level} level")
         if any(e.directness != "direct" for e in case.evidence):
@@ -383,14 +390,11 @@ class CoherenceValidator:
         if any(e.location_key not in known for e in case.evidence):
             out.add("V-i", "evidence placed in an unknown location")
 
-        by_location = _evidence_by_location(case, known)
-        for key in keys:
-            items = by_location.get(key, [])
-            if case.level == Level.EASY:
-                if not _is_location_distribution_ok(key, items, scene, motive):
-                    out.add("V-i", "evidence distribution violates 2/1/1/1 (BR-13)")
-            elif not _is_medium_location_distribution_ok(key, items, scene, motive):
+        if case.level == Level.HARD:
+            if not _is_hard_layout_ok(case, keys, scene, motive):
                 out.add("V-i", "evidence distribution violates the 2/2/2/2 layout of the level")
+            return
+        _check_location_layouts(case, keys, known, out)
 
     # -- V-j -----------------------------------------------------------------
     @staticmethod
@@ -578,6 +582,185 @@ def _is_medium_location_distribution_ok(
     if key == motive:
         return roles == sorted((str(EvidenceKind.MOTIVE), str(Stance.EXCULPATORY)))
     return roles == sorted((str(EvidenceKind.DISTRACTOR), str(Stance.EXCULPATORY)))
+
+
+def _check_location_layouts(
+    case: CanonicalCase, keys: list[str], known: set[str], out: _Collector
+) -> None:
+    """V-i (Easy and Medium): the per-location evidence layout of the level."""
+    scene, motive = case.scene_key, case.motive_location_key
+    by_location = _evidence_by_location(case, known)
+    for key in keys:
+        items = by_location.get(key, [])
+        if case.level == Level.EASY:
+            if not _is_location_distribution_ok(key, items, scene, motive):
+                out.add("V-i", "evidence distribution violates 2/1/1/1 (BR-13)")
+        elif not _is_medium_location_distribution_ok(key, items, scene, motive):
+            out.add("V-i", "evidence distribution violates the 2/2/2/2 layout of the level")
+
+
+def _honest_keys(case: CanonicalCase) -> set[str]:
+    """Innocents whose declared place is one of their real whereabouts."""
+    culprit = case.solution.culprit_key
+    return {
+        s.public.key
+        for s in case.suspects
+        if s.public.key != culprit
+        and s.private.declared_alibi.location_key in {loc for loc, _ in s.private.whereabouts}
+    }
+
+
+def _evidence_role(e: EvidenceFact) -> str:
+    if e.kind == EvidenceKind.DISTRACTOR:
+        return str(EvidenceKind.DISTRACTOR)
+    if e.stance == Stance.EXCULPATORY:
+        return str(Stance.EXCULPATORY)
+    return str(e.kind)
+
+
+def _is_hard_layout_ok(case: CanonicalCase, keys: list[str], scene: str, motive: str) -> bool:
+    """V-i'' (Hard): scene = presence + trace; motive place = motive + exculpatory; of the
+    other two places one holds the 2 honest innocents' exculpatory items and the other an
+    exculpatory item plus the distractor."""
+    items: dict[str, list[EvidenceFact]] = {k: [] for k in keys}
+    for e in case.evidence:
+        if e.location_key in items:
+            items[e.location_key].append(e)
+
+    def roles(key: str) -> list[str]:
+        return sorted(_evidence_role(e) for e in items.get(key, []))
+
+    exculpatory = str(Stance.EXCULPATORY)
+    distractor = str(EvidenceKind.DISTRACTOR)
+    others = [k for k in keys if k not in (scene, motive)]
+    pair = [k for k in others if roles(k) == [exculpatory, exculpatory]]
+    free = [k for k in others if roles(k) == sorted((distractor, exculpatory))]
+    return (
+        roles(scene) == sorted((str(EvidenceKind.PRESENCE), str(EvidenceKind.METHOD_TRACE)))
+        and roles(motive) == sorted((str(EvidenceKind.MOTIVE), exculpatory))
+        and len(pair) == 1
+        and len(free) == 1
+        and {e.subject_key for e in items[pair[0]]} == _honest_keys(case)
+    )
+
+
+def _check_hard_suspects(case: CanonicalCase, out: _Collector) -> None:
+    """V-f (Hard): distinct trades and exactly the required number of evasive suspects."""
+    suspects = case.suspects
+    if len({normalize_text(s.public.role) for s in suspects}) != len(suspects):
+        out.add("V-f", "the suspects of a hard case must have distinct trades")
+    required = LEVEL_RULES[case.level].min_evasive
+    if sum(not s.private.cooperative for s in suspects) != required:
+        out.add("V-f", f"hard level requires exactly {required} evasive suspects")
+
+
+def _has_role(normalized: str, role: str) -> bool:
+    return re.search(rf"\b{re.escape(role)}\b", normalized) is not None
+
+
+def _identified_by_trade_only(
+    e: EvidenceFact, roles: dict[str, str], names: frozenset[str]
+) -> bool:
+    """V-ind: no mentions, no suspect name, the subject's trade and no other trade."""
+    normalized = normalize_text(e.base_text)
+    subject_role = roles.get(e.subject_key)
+    if e.mentions or subject_role is None or set(_words(normalized)) & names:
+        return False
+    if not _has_role(normalized, subject_role):
+        return False
+    return not any(_has_role(normalized, r) for k, r in roles.items() if k != e.subject_key)
+
+
+def _indirect_shape_ok(case: CanonicalCase, indirect: list[EvidenceFact]) -> bool:
+    """V-ind: the indirect items are the culprit's method trace and an innocent's role item."""
+    culprit = case.solution.culprit_key
+    traces = [e for e in indirect if e.kind == EvidenceKind.METHOD_TRACE]
+    cleared = [e for e in indirect if e.stance == Stance.EXCULPATORY]
+    return (
+        len(indirect) == LEVEL_RULES[case.level].min_indirect
+        and len(traces) == 1
+        and len(cleared) == 1
+        and traces[0].subject_key == culprit
+        and cleared[0].subject_key != culprit
+        and cleared[0].template_id in _ROLE_TEMPLATE_IDS
+    )
+
+
+def _check_indirect(case: CanonicalCase, out: _Collector) -> None:
+    """V-ind (S4-R-33): exactly the required indirect items, identified only by trade."""
+    indirect = [e for e in case.evidence if e.directness == "indirect"]
+    if any(e.directness not in _DIRECTNESS_VALUES for e in case.evidence):
+        out.add("V-ind", "evidence directness must be direct or indirect")
+    if not _indirect_shape_ok(case, indirect):
+        out.add("V-ind", "expected the method trace and one exculpatory item as indirect")
+    roles = {s.public.key: normalize_text(s.public.role) for s in case.suspects}
+    names = _name_tokens(s.public.name for s in case.suspects)
+    if not all(_identified_by_trade_only(e, roles, names) for e in indirect):
+        out.add("V-ind", "an indirect item must identify its subject only by trade")
+
+
+def _named_suspects(case: CanonicalCase, text: str) -> set[str]:
+    normalized = normalize_text(text)
+    return {
+        s.public.key
+        for s in case.suspects
+        if re.search(rf"\b{re.escape(normalize_text(s.public.name))}\b", normalized)
+    }
+
+
+def _companions(case: CanonicalCase, out: _Collector) -> dict[str, str]:
+    """V-t (a): the single other suspect named in the alibi and in authorized_facts[1]."""
+    companions: dict[str, str] = {}
+    for s in case.suspects:
+        facts = s.private.authorized_facts
+        in_alibi = _named_suspects(case, s.private.declared_alibi.base_text)
+        in_fact = _named_suspects(case, facts[1]) if len(facts) > 1 else set()
+        if len(in_alibi) == 1 and in_alibi == in_fact and s.public.key not in in_alibi:
+            companions[s.public.key] = next(iter(in_alibi))
+        else:
+            out.add("V-t", "a suspect must name exactly one other suspect as companion")
+    return companions
+
+
+def _check_honest_pair(
+    case: CanonicalCase, companions: dict[str, str], declared: dict[str, str], out: _Collector
+) -> None:
+    """V-t (b): the honest innocents name each other and share the place of their evidence."""
+    pair = sorted(_honest_keys(case))
+    if len(pair) != HONEST_PAIR_SIZE:
+        out.add("V-t", f"expected exactly {HONEST_PAIR_SIZE} honest innocent suspects")
+        return
+    first, second = pair
+    if companions.get(first) != second or companions.get(second) != first:
+        out.add("V-t", "the honest innocent suspects must name each other")
+    if declared[first] != declared[second]:
+        out.add("V-t", "the honest innocent suspects must declare the same place")
+        return
+    held = {
+        e.subject_key
+        for e in case.evidence
+        if e.stance == Stance.EXCULPATORY and e.location_key == declared[first]
+    }
+    if not set(pair) <= held:
+        out.add("V-t", "the honest pair's exculpatory items must be at their declared place")
+
+
+def _check_companions(case: CanonicalCase, out: _Collector) -> None:
+    """V-t (S4-R-35): companions, honest pair and contradictory testimonies."""
+    companions = _companions(case, out)
+    declared = {s.public.key: s.private.declared_alibi.location_key for s in case.suspects}
+    _check_honest_pair(case, companions, declared, out)
+    honest = _honest_keys(case)
+    for key, companion in companions.items():
+        if key not in honest and declared[key] == declared[companion]:
+            out.add("V-t", "a dishonest suspect must not declare the companion's place")
+    contradictory = {
+        frozenset((key, companion))
+        for key, companion in companions.items()
+        if declared[key] != declared[companion]
+    }
+    if len(contradictory) < LEVEL_RULES[case.level].min_contradictory_pairs:
+        out.add("V-t", "not enough contradictory pairs of testimonies")
 
 
 def _theft_minute(case: CanonicalCase) -> int | None:

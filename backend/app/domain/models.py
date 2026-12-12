@@ -131,7 +131,7 @@ class EvidenceFact(Frozen):
     location_key: str
     subject_key: str
     stance: Stance
-    directness: Literal["direct"]
+    directness: Literal["direct", "indirect"]
     minute: Minute | None
     interval: Interval | None
     mentions: tuple[str, ...]

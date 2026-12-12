@@ -44,15 +44,60 @@
   exactamente un inocente con coartada falsa y todos los sospechosos
   cooperativos. Sin IA nueva ni prompts nuevos.
 
-**RF12 sigue incompleto** (nota del 11/12/2026, Issue #48):
+~~**RF12 sigue incompleto** (nota del 11/12/2026, Issue #48):~~
 
-- Son creables Fácil y Medio (`IMPLEMENTED_LEVELS = {Fácil, Medio}`).
-- Difícil aparece como «Próximamente» y su creación responde 422
-  `LEVEL_NOT_AVAILABLE`.
-- B4 (Difícil) está **pospuesto** fuera de este slice (spec de S4 §12.1).
+- ~~Son creables Fácil y Medio (`IMPLEMENTED_LEVELS = {Fácil, Medio}`).~~
+- ~~Difícil aparece como «Próximamente» y su creación responde 422
+  `LEVEL_NOT_AVAILABLE`.~~
+- ~~B4 (Difícil) está **pospuesto** fuera de este slice (spec de S4 §12.1).~~
 
-Fuera de S1 a S4: nivel Difícil jugable, redacción de pistas por IA (Q-5 B),
-borrado de partidas e imágenes.
+- **Slice 4 (B4, 12/12/2026, Issue #50, S4-T19′; rama
+  `feat/slice-4-hard-level`):** nivel Difícil jugable. **RF12 completo en
+  implementación**; su calidad con el modelo real **no está validada**
+  (S4-AC-34b «no ejecutado»: no se ejecutó Ollama). Pruebas con
+  `AI_PROVIDER=fake`. Esta nota prevalece sobre las menciones de «Fácil y
+  Medio», «Difícil no creable» y `MAX_OTHERS = 3` de §2, §3, §8, §12 y §14.4.
+  - **Niveles:** `IMPLEMENTED_LEVELS = {EASY, MEDIUM, HARD}`; Difícil, con
+    límite de pistas 0 (`POST` de pista → 409 `HINT_LIMIT_REACHED`). El
+    frontend no cambia de código: el selector deriva la disponibilidad de
+    `GET /api/levels`.
+  - **Motor:** `_generate_hard` se despacha al inicio de `generate`;
+    `HARD_ENGINE_VERSION = "facts-engine-4"` y catálogo
+    `catalogs/hard_v1.py` (`"hard-v1"`). 5 sospechosos, 4 lugares, 8
+    evidencias (2 indirectas por oficio, 1 distractora), 2 evasivos, 2
+    inocentes mentirosos, coartadas con acompañante (solo en el texto,
+    S4-D-16) y coartada del culpable no centrada (V-q8). Fácil
+    (`facts-engine-2`/`easy-v2`) y Medio (`facts-engine-3`/`medium-v1`)
+    intactos por hash (§14.4).
+  - **Validador de coherencia:** V-f por nivel (Difícil: 5 sospechosos,
+    roles distintos, exactamente 2 evasivos), V-i con el reparto 2/2/2/2 de
+    Difícil, y reglas nuevas V-ind (indirectas) y V-t (acompañantes), además
+    de las genéricas. Equivalencia con `main` en 9.200 casos de Fácil y
+    Medio (0 diferencias).
+  - **Agente Sospechoso y gateway (S4-D-19):** `SuspectAgent` fija
+    `prompt_version = "suspect_reply.evasive.v1"`
+    (`EVASIVE_PROMPT_VERSION`) solo si `cooperative` es `False`. El gateway
+    elige el prompt por `me.cooperative` (`suspect_reply.evasive.v1.md` o
+    `suspect_reply.v3.md`), devuelve en `meta` la versión y el SHA-256 del
+    prompt usado y responde `INVALID_REQUEST` si `prompt_version` no
+    corresponde. `suspect_reply.v3.md` está intacto y fijado por SHA-256 en
+    una prueba (AC-41). El prompt evasivo (1.164 caracteres, reserva 1.172)
+    es v3 con la línea 2 sustituida (plan de S4 §6.5).
+  - **Contratos MCP:** `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5` (S4-D-20).
+  - **Sin cambios:** esquema SQLite (`user_version` 4), rutas, DTO,
+    puntuación, gate y `case_narrate`/`accusation_feedback`.
+  - **Hashes de 1.000 semillas** (SHA-256, Python 3.13.3, 12/12/2026):
+    Fácil `fdc034c2…8406` y Medio `1efbbdd9…fe55` intactos; Difícil
+    ~~`fd5c4e66…ebb7`~~ `96a828e0…85de` (tras la corrección S4-D-23), fijado
+    como `HARD_FACTS_SHA256` en `tests/unit/test_facts_engine_hard.py`.
+  - **Franjas declaradas en Difícil (S4-D-23, 12/12/2026):** los 5
+    sospechosos sortean su franja con el mismo mecanismo
+    (`_draw_culprit_alibi`); la de cada inocente es también su ventana
+    exculpatoria. Medio conserva el mecanismo anterior (defecto conocido,
+    pendiente de corrección independiente).
+
+Fuera de S1 a S4: ~~nivel Difícil jugable,~~ redacción de pistas por IA
+(Q-5 B), borrado de partidas e imágenes.
 
 ## 2. Diagrama de componentes por capa
 

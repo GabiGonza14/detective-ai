@@ -14,6 +14,7 @@ from app.domain.interrogation import SuspectContext, Turn, history_window
 from app.domain.ports import AiProvider
 from contracts.suspect import (
     DATA_BUDGET_CHARS,
+    EVASIVE_PROMPT_VERSION,
     AlibiInfo,
     CaseInfo,
     HistoryTurn,
@@ -38,6 +39,7 @@ def _build_request(
     case, me = context.case, context.me
     alibi = me.declared_alibi
     request = SuspectReplyRequest(
+        **({} if me.cooperative else {"prompt_version": EVASIVE_PROMPT_VERSION}),
         case=CaseInfo(
             title=case.title,
             discovery_time=case.discovery_time,

@@ -112,15 +112,24 @@ def test_s4_ac24b_the_table_is_read_only(levels: Any) -> None:
 # ---------------------------------------------------------------------------
 # IMPLEMENTED_LEVELS
 # ---------------------------------------------------------------------------
-def test_s4_ac21_only_easy_and_medium_are_implemented_in_b3(levels: Any) -> None:
+def test_s4_ac21_easy_medium_and_hard_are_implemented_in_b4(levels: Any) -> None:
     implemented = need(levels, "IMPLEMENTED_LEVELS")
     assert isinstance(implemented, frozenset)
-    assert implemented == frozenset({Level.EASY, Level.MEDIUM})
+    assert implemented == frozenset({Level.EASY, Level.MEDIUM, Level.HARD})
 
 
-@pytest.mark.parametrize("level", [Level.HARD])
-def test_s4_ac21_hard_is_not_implemented(levels: Any, level: Level) -> None:
-    assert level not in need(levels, "IMPLEMENTED_LEVELS")
+@pytest.mark.parametrize("level", list(Level))
+def test_s4_ac21_every_level_is_implemented_in_b4(levels: Any, level: Level) -> None:
+    assert level in need(levels, "IMPLEMENTED_LEVELS")
+
+
+def test_s4_ac21_a_simulated_unimplemented_level_is_not_in_the_set(
+    levels: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Coverage kept from B3 (`hard` not implemented): a level absent from the set is rejected."""
+    monkeypatch.setattr(levels, "IMPLEMENTED_LEVELS", frozenset({Level.EASY, Level.MEDIUM}))
+    assert Level.HARD not in levels.IMPLEMENTED_LEVELS
+    assert levels.IMPLEMENTED_LEVELS <= set(levels.LEVEL_RULES)
 
 
 def test_s4_ac21_every_implemented_level_has_rules(levels: Any) -> None:

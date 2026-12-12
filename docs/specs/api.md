@@ -21,10 +21,33 @@
 - **Nota S4 B3 (11/12/2026, Issue #48, S4-T19):** contrastada con
   `routes.py` y `levels.py` de la rama `feat/slice-4-medium-level`.
   - Medio es creable.
-  - Difícil sigue no disponible: **RF12 sigue incompleto**.
+  - ~~Difícil sigue no disponible: **RF12 sigue incompleto**.~~ (superado por
+    la nota de B4).
   - No hay rutas, DTO ni códigos de error nuevos.
   - Un caso Medio se sirve con los mismos DTO: 4 sospechosos y 8 evidencias.
     Las distractoras son evidencias más, sin marca de postura.
+- **Nota S4 B4 (12/12/2026, Issue #50, S4-T19′):** rama
+  `feat/slice-4-hard-level`. Prevalece sobre las menciones de Difícil no
+  disponible de §2 (`GET /api/levels`, `POST /api/games`) y de la tabla de
+  errores.
+  - `GET /api/levels` marca los tres niveles disponibles:
+    `[{"id":"easy","label":"Fácil","available":true},
+    {"id":"medium","label":"Medio","available":true},
+    {"id":"hard","label":"Difícil","available":true}]`. `LevelDto` sin cambios.
+  - `POST /api/games` crea `easy`, `medium` y `hard` (201). Ningún nivel
+    válido queda sin implementar: `LEVEL_NOT_AVAILABLE` se conserva en el
+    código y en las pruebas, que lo verifican con un nivel simulado
+    (S4-D-21); un valor desconocido sigue → 422 `INVALID_LEVEL`.
+  - Un caso Difícil se sirve con los mismos DTO: 5 sospechosos, 4 lugares y
+    8 evidencias, sin solución ni datos privados antes del cierre.
+  - Pistas en Difícil: límite 0; `POST /api/games/{id}/hints` → 409
+    `HINT_LIMIT_REACHED`.
+  - Contratos MCP internos (no son API pública): `MAX_OTHERS = 4` y
+    `MAX_SUSPECTS = 5` en `contracts/suspect.py` y `contracts/accusation.py`;
+    `EVASIVE_PROMPT_VERSION = "suspect_reply.evasive.v1"` (ver
+    `architecture.md` §1).
+  - No hay rutas, DTO ni códigos de error nuevos. **RF12 completo en
+    implementación**; S4-AC-34b «no ejecutado».
 
 ## 1. Convenciones
 

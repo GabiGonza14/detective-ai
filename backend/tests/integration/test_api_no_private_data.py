@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import _interrogation_api_helpers as iapi
+import _s4_api_helpers as s4h
 import pytest
 
 from app.domain.models import normalize_text
@@ -187,6 +188,16 @@ def assert_no_keys(text: str, keys: list[str], where: str = "") -> None:
     assert not found, f"{where}: canonical keys found: {found}"
 
 
+async def post_unimplemented_level(client: Any) -> Any:
+    """`POST /api/games` for a valid level that is not implemented (422 LEVEL_NOT_AVAILABLE).
+
+    Hard is implemented since S4-T18, so it is simulated unimplemented for this one request.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        s4h.simulate_unimplemented_hard(patch)
+        return await client.post("/api/games", json={"level": "hard"})
+
+
 async def play_everything(env: Any, count: int = GAMES) -> list[Exchange]:
     """Create `count` games and exercise every public route, recording every response."""
     exchanges: list[Exchange] = []
@@ -231,7 +242,7 @@ async def play_everything(env: Any, count: int = GAMES) -> list[Exchange]:
         await client.post(f"/api/games/{game_id}/locations/{missing}/inspection"),
         await client.get("/api/games/not-a-uuid"),
         await client.post("/api/games", json={"level": "x"}),
-        await client.post("/api/games", json={"level": "hard"}),
+        await post_unimplemented_level(client),
         await client.post(
             "/api/games", content=b"{broken", headers={"content-type": "application/json"}
         ),
@@ -712,3 +723,148 @@ async def test_s2_ac35_logs_of_the_interrogation_have_no_private_or_conversation
     assert_no_keys(messages, keys, "messages")
     for case in world.references:
         assert theft_time(case) not in messages
+
+
+# ===========================================================================
+# S4-T18 (Red): one Hard game (5 suspects, 2 evasive, no hints) scanned like the other levels,
+# added next to the scans above without removing any of them (plan 6.8).
+# ===========================================================================
+HARD_SUSPECTS = 5
+HARD_REPLY_LABELS = {"turn", "conv"}  # a reply repeats the declared alibi on purpose
+
+
+@pytest.fixture
+def open_s4_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """S4 harness: like `open_api` plus NoteService and HintService (as `app/main.py` wires)."""
+    return functools.partial(s4h.open_s4, tmp_path, monkeypatch)
+
+
+class HardWorld(NamedTuple):
+    case: Any
+    engine_seed: int
+    narrative_seed: int
+    exchanges: list[Exchange]
+    sent: list[str]
+
+
+def hard_reference(seed: int) -> Any:
+    facts_engine = importlib.import_module("app.domain.facts_engine")
+    models = importlib.import_module("app.domain.models")
+    easy = importlib.import_module("app.domain.catalogs.easy_v1")
+    engine = facts_engine.CaseFactsEngine(catalog=easy)
+    return engine.generate(level=models.Level.HARD, seed=seed)
+
+
+async def play_hard(open_api: Any) -> HardWorld:
+    """One Hard game through every pre-closure route, never closed."""
+    exchanges: list[Exchange] = []
+    sent: list[str] = []
+
+    async def rec(label: str, response: Any) -> Any:
+        payload = response.json() if response.content else None
+        exchanges.append(Exchange(label, 0, response.status_code, response.text, payload))
+        return response
+
+    async with open_api(games=1) as env:
+        c = env.client
+        created = await rec("create", await c.post("/api/games", json={"level": "hard"}))
+        assert created.status_code == 201, created.text
+        game_id = created.json()["game_id"]
+        case = (await rec("case", await c.get(f"/api/games/{game_id}"))).json()
+        assert len(case["suspects"]) == HARD_SUSPECTS
+        await rec("evidence_before", await c.get(f"/api/games/{game_id}/evidence"))
+        for location in case["locations"]:
+            path = f"/api/games/{game_id}/locations/{location['id']}/inspection"
+            await rec("inspect", await c.post(path))
+        await rec("evidence_after", await c.get(f"/api/games/{game_id}/evidence"))
+        for suspect in case["suspects"]:
+            question = f"{PLAYER_TAG}-{suspect['id'][:8]}"
+            sent.append(question)
+            path = iapi.messages_path(game_id, suspect["id"])
+            await rec("turn", await c.post(path, json={"message": question}))
+            await rec("conv", await c.get(iapi.conversation_path(game_id, suspect["id"])))
+        await rec("hints", await c.get(f"/api/games/{game_id}/hints"))
+        await rec("hint_limit", await c.post(f"/api/games/{game_id}/hints"))
+        await rec("result_open", await c.get(f"/api/games/{game_id}/accusation"))
+        await rec("list", await c.get("/api/games"))
+        engine_seed, narrative_seed = env.engine_seeds[0], env.narrative_seeds[0]
+    return HardWorld(hard_reference(engine_seed), engine_seed, narrative_seed, exchanges, sent)
+
+
+@pytest.mark.anyio
+async def test_s4_ac19b_a_hard_game_is_played_through_every_pre_closure_route(
+    open_s4_api: Any,
+):
+    world = await play_hard(open_s4_api)
+    by_label: dict[str, list[Exchange]] = {}
+    for ex in world.exchanges:
+        by_label.setdefault(ex.label, []).append(ex)
+    assert by_label["case"][0].payload["level"] == "hard"
+    assert [ex.status for ex in by_label["turn"]] == [201] * HARD_SUSPECTS
+    assert [ex.status for ex in by_label["hint_limit"]] == [409]
+    assert by_label["result_open"][0].status == 409
+    assert all(ex.status != 500 for ex in world.exchanges)
+
+
+@pytest.mark.anyio
+async def test_s4_ac19b_a_hard_game_has_no_private_key_before_the_closing(open_s4_api: Any):
+    world = await play_hard(open_s4_api)
+    for ex in world.exchanges:
+        leaked = S2_NEVER_PRESENT_KEYS.intersection(json_keys(ex.payload))
+        assert not leaked, f"{ex.label}: private keys {sorted(leaked)}"
+
+
+@pytest.mark.anyio
+async def test_s4_ac19b_a_hard_game_has_no_solution_or_private_value_before_the_closing(
+    open_s4_api: Any,
+):
+    world = await play_hard(open_s4_api)
+    case = world.case
+    keys = private_keys(case)
+    everything = private_values(case, world.engine_seed, world.narrative_seed)
+    solution_only = [
+        str(world.engine_seed),
+        *(str(world.narrative_seed + attempt) for attempt in range(3)),
+        case.solution.method_text,
+        case.solution.motive_text,
+    ]
+    for ex in world.exchanges:
+        stripped, _ = split_evidence_descriptions(ex.payload)
+        haystack = normalize_text(json.dumps(stripped, ensure_ascii=False))
+        values = solution_only if ex.label in HARD_REPLY_LABELS else everything
+        found = [v for v in values if normalize_text(v) in haystack]
+        assert not found, f"{ex.label}: {found}"
+        assert_no_keys(haystack, keys, ex.label)
+
+
+@pytest.mark.anyio
+async def test_s4_ac19b_a_hard_game_never_shows_the_theft_time_before_the_closing(
+    open_s4_api: Any,
+):
+    world = await play_hard(open_s4_api)
+    theft = theft_time(world.case)
+    for ex in world.exchanges:
+        assert not re.search(r"\d{2}:\d{2} — ", ex.text), ex.label  # no real-timeline lines
+        if ex.label in HARD_REPLY_LABELS | {"case"}:
+            continue  # replies quote alibi hours; the case file shows only the discovery time
+        stripped, _ = split_evidence_descriptions(ex.payload)
+        assert theft not in json.dumps(stripped, ensure_ascii=False), ex.label
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("log_level", [logging.INFO, logging.DEBUG], ids=["info", "debug"])
+async def test_s4_ac19b_logs_of_a_hard_game_have_no_private_or_conversation_data(
+    log_level: int, caplog: pytest.LogCaptureFixture, open_s4_api: Any
+):
+    caplog.set_level(log_level)
+    world = await play_hard(open_s4_api)
+    forbidden = private_values(world.case, world.engine_seed, world.narrative_seed) + world.sent
+    server_records = [
+        record
+        for record in caplog.records
+        if record.name != "httpx" and not record.name.startswith("httpx.")
+    ]
+    messages = "\n".join(record.getMessage() for record in server_records)
+    assert_absent(messages, forbidden, "messages")
+    assert_no_keys(messages, private_keys(world.case), "messages")
+    assert theft_time(world.case) not in messages

@@ -4808,3 +4808,92 @@
 - Estado: implementado, auditado, en verde y revisado; Gate B autorizado.
   El commit, el push y el PR se realizan a continuación; el merge lo hará
   el director.
+- Seguimiento (registrado en LOG-029): el director fusionó manualmente el
+  PR #53 el 12/12/2026 (merge `cd29568`, árbol idéntico a `0550074`); el
+  Issue #52 quedó cerrado y `main` sincronizado con `origin/main`. El
+  análisis de SonarCloud del PR #53 terminó en «Quality Gate passed»; el de
+  `main` tras el merge (23:45Z) volvió a fallar por el límite de líneas.
+
+### LOG-029 - Ámbito del análisis automático de SonarCloud
+
+- Fecha: 12/12/2026
+- Fase: Etapa 3. Cierre técnico (ODD, configuración).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador).
+- Modo: ODD; sin cambios de código, sin Ollama y sin dependencias.
+- Agente / Rol: orquestador (diagnóstico, consulta de la documentación
+  oficial con el agente `web-fetch`, configuración, revisión de S2245 y
+  este registro).
+- Tarea: que el análisis de `main` vuelva a funcionar clasificando bien el
+  código de producción y el de pruebas (Issue #54, rama
+  `chore/sonarcloud-analysis-scope`).
+- Diagnóstico:
+  - desde el 08/12/2026 todos los análisis de `main` fallan: «organization
+    'gabigonza14' reach the maximum allowed lines limit of 50000… LOC count
+    in this analysis: 62741»; el último correcto es `220c0cb` (PR #29); el
+    análisis posterior al merge del PR #53 falló por la misma causa;
+  - el repositorio no tenía `.sonarcloud.properties`: todo se contaba como
+    código fuente, incluidas las pruebas;
+  - los análisis de PR pasaban porque solo miden el código nuevo.
+- Documentación oficial consultada (análisis automático y ámbito):
+  - `.sonarcloud.properties` en la raíz admite, entre otras,
+    `sonar.sources`, `sonar.tests`, `sonar.sourceEncoding` y
+    `sonar.python.version`; sus rutas son simples y sin comodines;
+  - un archivo no puede ser a la vez fuente y prueba;
+  - el código de prueba no cuenta en el límite de líneas del plan.
+- Resultado:
+  - `.sonarcloud.properties` con `sonar.sources` = `backend/app`,
+    `backend/gateway`, `backend/contracts`, `frontend/src`,
+    `frontend/index.html`, `frontend/vite.config.ts`, `evals` y
+    `experiments`; `sonar.tests` = `backend/tests`, `frontend/tests`,
+    `frontend/e2e` y `frontend/playwright.config.ts`; codificación UTF-8 y
+    Python 3.13;
+  - ningún archivo de código queda fuera de los dos ámbitos ni en ambos
+    (comprobado con `git ls-files`); no hay exclusiones, `NOSONAR` ni reglas
+    desactivadas;
+  - estimación local (líneas no vacías ni de comentario, aproximada):
+    fuentes unas 18.700 (`backend/app` 8.082, `gateway` 389, `contracts`
+    230, `frontend/src` 3.856, `evals` 4.792, `experiments` 1.316) y
+    pruebas unas 48.200; SonarCloud mide con sus propias reglas. La cifra
+    de unas 18.700 líneas **no está confirmada por SonarCloud**: se
+    comprobará con el análisis de `main` posterior al merge;
+  - verificación previa al commit (Gate B): de los 224 archivos de código
+    versionados, 86 quedan en fuentes y 138 en pruebas; ninguno queda sin
+    clasificar ni en ambos ámbitos; todo el código de `backend/app`,
+    `backend/gateway`, `backend/contracts` y `frontend/src` está en
+    fuentes; no hay archivos de prueba dentro de las fuentes; todas las
+    rutas configuradas existen.
+- S2245 de `main` (clave `AaJSG1nGSfYrk2pryZqq`, línea 448 de `220c0cb`):
+  - comprobado: la línea era `alibi_template = rng.choice(cat.ALIBI_TEMPLATES)`,
+    el sorteo determinista de la plantilla de coartada con el
+    `random.Random(seed)` local del motor (hoy, líneas 755-757 de
+    `facts_engine.py`);
+  - con la autorización condicionada del director (12/12/2026), el
+    orquestador la marcó como *Accepted* con la justificación del
+    05/12/2026 y una nota de aplicación, desde el panel del navegador con la
+    sesión del director;
+  - las 19 S2245 que aparecen aceptadas en el PR #53 no son aceptaciones
+    nuevas: SonarCloud las heredó de las aceptadas en los PR #49 y #51
+    (registro `from_short_branch`);
+  - quedan abiertos en el PR #53 15 avisos de mantenibilidad en pruebas
+    (`python:S9073`, `S5778` y `S3415`); no son de seguridad y no se tocan.
+- Intervención humana: el director autorizó el Gate A del PR B, limitó su
+  alcance a la configuración del análisis y autorizó aceptar la S2245 de la
+  línea 448 solo tras confirmar su naturaleza. En el Gate B aprobó la
+  configuración y este registro, pidió no corregir los avisos menores de
+  mantenibilidad y no declarar resuelto el análisis de `main` hasta
+  verificarlo tras el merge.
+- Validación:
+  - no hay cambios de código: no se ejecutaron pruebas;
+  - la eficacia de la configuración **no está verificada todavía**: el
+    análisis de `main` solo podrá comprobarse tras el merge del PR B
+    (estado del análisis y líneas contadas por debajo de 50.000).
+- Limitaciones pendientes:
+  - si al volver a analizar `main` aparecen incidencias de seguridad
+    acumuladas que no estén aceptadas, se presentarán al director sin
+    aceptarlas.
+- Evidencia: Issue #54, rama `chore/sonarcloud-analysis-scope`.
+- Estado: configuración preparada y Gate B autorizado; el commit, el push y
+  el PR se realizan a continuación; el merge lo hará el director. El
+  problema del análisis de `main` **no se declara resuelto** hasta
+  verificarlo después del merge.

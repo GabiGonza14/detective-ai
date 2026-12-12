@@ -40,15 +40,15 @@ from app.domain.models import (
     Victim,
 )
 
-ENGINE_VERSION = "facts-engine-2"
-MEDIUM_ENGINE_VERSION = "facts-engine-3"
-HARD_ENGINE_VERSION = "facts-engine-4"
+ENGINE_VERSION = "facts-engine-5"
+MEDIUM_ENGINE_VERSION = "facts-engine-6"
+HARD_ENGINE_VERSION = "facts-engine-7"
 
 _HARD_SUSPECTS = 5
 _HARD_EVASIVE = 2
 _MEDIUM_SUSPECTS = 4
 _EASY_SUSPECTS = 3
-# S4-R-32: the culprit's alibi is [theft - a, theft + b]; the midpoint is >= 15 min away.
+# S4-R-32, Issue #52: every declared span is [theft - a, theft + b]; midpoint >= 15 min away.
 _ALIBI_BEFORE = range(20, 61)
 _ALIBI_AFTER = range(10, 61)
 _ALIBI_MIN_GAP = 30
@@ -164,11 +164,11 @@ def _evidence_specs(
     scene_id: str,
     motive_place_id: str,
     crime: tuple[int, int],
-    cover_theft: int | None = None,
+    cover_theft: int,
 ) -> tuple[list[dict[str, Any]], dict[str, tuple[int, int]]]:
-    """Draw the evidence specs (2/1/1/1) and the innocents' cover windows.
+    """Draw the evidence specs (2/1/1/1) and every suspect's declared franja.
 
-    Hard passes ``cover_theft``: the windows then use the culprit's franja mechanism.
+    The returned ``cover`` holds the culprit's franja and the innocents' windows.
     """
     arrive, leave = crime
     presence_minute = rng.randint(arrive, leave)
@@ -198,17 +198,15 @@ def _evidence_specs(
             "window": None,
         },
     ]
-    cover: dict[str, tuple[int, int]] = {}
+    # Issue #52: every suspect declares a franja drawn with the same mechanism: the
+    # culprit's first, then the innocents' in draw order.
+    cover: dict[str, tuple[int, int]] = {
+        culprit_key: _draw_culprit_alibi(rng, cover_theft, arrive=arrive, leave=leave)
+    }
     for draw in draws:
         if draw["culprit"]:
             continue
-        if cover_theft is None:
-            cover[draw["key"]] = (
-                arrive - rng.randint(5, 30),
-                leave + rng.randint(5, 30),
-            )
-        else:
-            cover[draw["key"]] = _draw_culprit_alibi(rng, cover_theft)
+        cover[draw["key"]] = _draw_culprit_alibi(rng, cover_theft, arrive=arrive, leave=leave)
         specs.append(
             {
                 "kind": "exculpatory",
@@ -258,10 +256,13 @@ def _assign_liar(
     liar["alibi_place"] = rng.choice(candidates)
 
 
-def _draw_culprit_alibi(rng: random.Random, theft: int) -> tuple[int, int]:
+def _draw_culprit_alibi(
+    rng: random.Random, theft: int, *, arrive: int, leave: int
+) -> tuple[int, int]:
     """Span ``[theft - a, theft + b]`` with its midpoint >= 15 min from the theft.
 
-    Medium: the culprit's alibi (S4-R-32). Hard: every declared span (S4-D-23).
+    Every suspect's declared span, in all levels (S4-R-32, S4-D-23, Issue #52). AC-13: no
+    extreme equals the culprit's ``arrive`` or ``leave`` (the theft is never an extreme).
     """
     sign = rng.choice((-1, 1))
     pairs = [
@@ -269,6 +270,8 @@ def _draw_culprit_alibi(rng: random.Random, theft: int) -> tuple[int, int]:
         for before in _ALIBI_BEFORE
         for after in _ALIBI_AFTER
         if sign * (after - before) >= _ALIBI_MIN_GAP
+        and theft - before != arrive
+        and theft + after != leave
     ]
     before, after = rng.choice(pairs)
     return theft - before, theft + after
@@ -438,7 +441,6 @@ class CaseFactsEngine:
         # no information.
         extra_specs: list[dict[str, Any]] = []
         secret_pool = cat.SECRET_TEMPLATES
-        culprit_alibi: tuple[int, int] | None = None
         if medium:
             medium_cat = self._medium_catalog
             extra_specs = _distractor_specs(
@@ -448,7 +450,6 @@ class CaseFactsEngine:
                 templates=medium_cat.DISTRACTOR_TEMPLATES,
             )
             _assign_liar(rng, draws=draws, place_ids=[scene_id, *picked], scene_id=scene_id)
-            culprit_alibi = _draw_culprit_alibi(rng, theft)
             secret_pool = (*cat.SECRET_TEMPLATES, *medium_cat.EXTRA_SECRET_TEMPLATES)
         evidence, cover = self._build_evidence(
             rng,
@@ -461,6 +462,7 @@ class CaseFactsEngine:
             motive_place_id=motive_place_id,
             crime=(arrive, leave),
             extra_specs=extra_specs,
+            cover_theft=theft,
         )
 
         # 5. Suspects: public data and authorized private context.
@@ -477,10 +479,8 @@ class CaseFactsEngine:
                 "victim_relation": victim_relation,
                 "item_name": item.name,
                 "scene_id": scene_id,
-                "theft": theft,
                 "crime": (arrive, leave),
                 "discovery": discovery,
-                "culprit_alibi": culprit_alibi,
             },
         )
 
@@ -545,7 +545,6 @@ class CaseFactsEngine:
         timeline, theft, arrive, leave, discovery = _build_timeline(
             rng, draws=draws, culprit_key=culprit_key, scene_id=scene_id
         )
-        culprit_alibi = _draw_culprit_alibi(rng, theft)
         indirect_proof = (
             rng.choice([d["key"] for d in draws if not d["culprit"]]),
             rng.choice(self._hard_catalog.EXCULPATORY_ROLE_TEMPLATES),
@@ -584,10 +583,8 @@ class CaseFactsEngine:
                 "victim_relation": victim_relation,
                 "item_name": item.name,
                 "scene_id": scene_id,
-                "theft": theft,
                 "crime": (arrive, leave),
                 "discovery": discovery,
-                "culprit_alibi": culprit_alibi,
             },
         )
         return _assemble_case(
@@ -623,7 +620,7 @@ class CaseFactsEngine:
         """Build the suspects in draw order (the alibi template draw uses ``rng``)."""
         return tuple(
             self._build_suspect(
-                draw=draw, secret=secret.text, rng=rng, cover=cover.get(draw["key"]), **shared
+                draw=draw, secret=secret.text, rng=rng, cover=cover[draw["key"]], **shared
             )
             for draw, secret in zip(draws, secrets, strict=True)
         )
@@ -642,9 +639,9 @@ class CaseFactsEngine:
         crime: tuple[int, int],
         extra_specs: list[dict[str, Any]],
         indirect_proof: tuple[str, Any] | None = None,
-        cover_theft: int | None = None,
+        cover_theft: int,
     ) -> tuple[tuple[EvidenceFact, ...], dict[str, tuple[int, int]]]:
-        """Build the shuffled evidence and the innocents' cover windows."""
+        """Build the shuffled evidence and every suspect's declared span (Issue #52)."""
         by_key = {d["key"]: d for d in draws}
         specs, cover = _evidence_specs(
             rng,
@@ -737,11 +734,9 @@ class CaseFactsEngine:
         victim_relation: str,
         item_name: str,
         scene_id: str,
-        theft: int,
         crime: tuple[int, int],
-        cover: tuple[int, int] | None,
+        cover: tuple[int, int],
         discovery: int,
-        culprit_alibi: tuple[int, int] | None = None,
     ) -> Suspect:
         cat = self._catalog
         arrive, leave = crime
@@ -749,14 +744,11 @@ class CaseFactsEngine:
         declared_place = draw.get("alibi_place", draw["place"])
         place_in_text = places[declared_place].in_text
         calm = cat.CALM_FORMS.for_gender(dict(cat.PERSON_GENDERS)[draw["name"]])
+        alibi_interval = Interval(start=cover[0], end=cover[1])
         if draw["culprit"]:
-            # False alibi (BR-8): the motive place on [t-30, t+30] (Medium and Hard: displaced).
-            start, end = culprit_alibi or (theft - 30, theft + 30)
-            alibi_interval = Interval(start=start, end=end)
+            # False alibi (BR-8): the motive place on a displaced franja (Issue #52).
             whereabouts = ((scene_id, Interval(start=arrive, end=leave)),)
         else:
-            assert cover is not None
-            alibi_interval = Interval(start=cover[0], end=cover[1])
             whereabouts = ((draw["place"], alibi_interval),)
         # Hard: the alibi names a companion (public name) and uses its own templates.
         companion = draw.get("companion")

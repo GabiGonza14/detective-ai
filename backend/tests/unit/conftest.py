@@ -28,7 +28,7 @@ class CaseBuilder:
     - 5 evidences distributed 2/1/1/1 (office=2: presence + method trace,
       hall=1: motive, garden=1 and storage=1: exculpatory).
     - Timeline: ARRIVE (425), THEFT (437), LEAVE (450), DISCOVERY (482);
-      crime window W = [425, 450]; Ana's false alibi (garden, 420-480) is
+      crime window W = [425, 450]; Ana's false alibi (garden, 377-457) is
       contradicted by the presence evidence at minute 435 in the office.
     - method_id / motive_id and their texts are real `easy-v1` catalog entries.
     """
@@ -97,7 +97,9 @@ class CaseBuilder:
                 cooperative=True,
                 declared_alibi=m.AlibiClaim(
                     location_key="loc_garden",
-                    interval=self.interval(420, 480),
+                    # Issue #52: V-q8 also applies to Easy; 420-480 had its midpoint only 13 min
+                    # from the theft (437). 377-457: midpoint 417, as in the Medium builder.
+                    interval=self.interval(377, 457),
                     base_text="Afirma que estuvo en el jardin interior revisando unas macetas.",
                 ),
                 whereabouts=(

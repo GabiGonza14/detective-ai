@@ -4663,3 +4663,148 @@
   PR #51.
 - Estado: implementado, corregido, en verde y revisado; PR #51 abierto,
   Quality Gate de SonarCloud en OK, pendiente del merge del director.
+- Seguimiento (registrado en LOG-028): el director fusionó manualmente el
+  PR #51 el 12/12/2026 (merge `5d617e3`); el Issue #50 quedó cerrado y
+  `main` sincronizado con `origin/main`. La pista temporal de Medio se
+  corrige en el Issue #52 (LOG-028).
+
+### LOG-028 - Cierre técnico: pistas temporales en las coartadas y AC-13
+
+- Fecha: 12/12/2026
+- Fase: Etapa 3. Cierre técnico (SDD con notas en specs + TDD).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer) y Sonnet (product-owner,
+  qa-engineer y developer).
+- Modo: SDD + TDD con proveedor Fake; sin Ollama, sin inferencias, sin evals
+  con modelo real y sin dependencias nuevas.
+- Agente / Rol:
+  - orquestador: diagnóstico y mediciones previas, plan y decisiones para
+    el director, Gate A (Issue #52 y rama `fix/temporal-alibi-clues`),
+    ejecución de todos los comandos, alineación de las pruebas del piloto,
+    corrección de la prueba de partida guardada, auditoría con semillas
+    reservadas, fijación de hashes, correcciones del reviewer, nota de
+    `TurnConflict` y este registro;
+  - product-owner: notas fechadas en `slice-2/spec.md` y `slice-4/spec.md`
+    y los AC nuevos S4-AC-42 a AC-45;
+  - qa-engineer: pruebas Red (Fácil y Medio, AC-13 en los tres niveles,
+    V-q8 en Fácil, partida guardada) y adaptación de las existentes;
+  - developer: implementación Green en `facts_engine.py` y `coherence.py`;
+  - reviewer: revisión independiente.
+- Tarea: eliminar las pistas temporales estructurales de las franjas
+  declaradas en los tres niveles y hacer cumplir AC-13 sin excepciones
+  (decisiones 1 a 10 del director del 12/12/2026).
+- Defectos de partida (mediciones del orquestador antes del cambio):
+  - Fácil (S2-DEF-1): el punto medio de la franja del culpable era la hora
+    del robo en 1.000/1.000 semillas; el culpable era el único con 60 min
+    en 934/1.000;
+  - Medio: la regla «la franja más larga es la del culpable» acertaba 0,79 y
+    0,75 (azar 0,25);
+  - AC-13: algún extremo de una franja coincidía con la llegada, la salida o
+    el robo del culpable en 14–19/1.000 casos de Medio y 72–77/1.000 de
+    Difícil (`before = 20` o `after = 10` frente a llegada = robo − 20 o
+    salida = robo + 10); la prueba de AC-13 solo cubría Fácil.
+- Resultado:
+  - todos los sospechosos de los tres niveles sortean su franja con
+    `_draw_culprit_alibi` (culpable primero y después los inocentes en orden
+    de sorteo); la del inocente es su ventana exculpatoria;
+  - `_draw_culprit_alibi` recibe `arrive` y `leave` (obligatorios, solo por
+    nombre) y excluye los pares con un extremo en esas horas; sigue haciendo
+    una sola elección aleatoria;
+  - V-q8 se aplica también a Fácil;
+  - versiones: Fácil `facts-engine-5`, Medio `facts-engine-6` y Difícil
+    `facts-engine-7`; catálogos sin cambios; los motores antiguos no se
+    mantienen;
+  - sin cambios de contratos, esquema, API ni interfaz;
+  - auditoría versionada en `evals/temporal/audit_temporal_clues.py`
+    (determinista, sin modelo) y su salida en
+    `evals/temporal/audit-2026-12-12.txt`;
+  - nota fechada sobre el riesgo residual de `TurnConflict` en
+    `slice-2/plan.md` (se mantiene el comportamiento, decisión del director).
+- Problemas detectados y resueltos:
+  - los fixtures del piloto (casos antiguos de Fácil con la franja
+    centrada) dan ahora también V-q8; no se modificaron: la prueba calcula
+    la regla V-q8 y la añade a lo esperado;
+  - el oráculo de invariancia no aplicaba el filtro AC-13 (41 y 36 de 200
+    semillas divergían); alineado con la firma del motor;
+  - S9 (Medio, semilla 475): dos sospechosos pueden declarar un texto de
+    coartada idéntico; un texto igual al propio deja de contarse como
+    privado ajeno, y la prueba exige que esas omisiones no superen el 1 %;
+  - la coartada base de Ana en `conftest.py` (420–480) incumplía V-q8; pasa
+    a 377–457, el valor del constructor de Medio, y sigue cubriendo la
+    ventana del crimen;
+  - la prueba de partida guardada fallaba (502 `REPLY_FAILED`) porque el
+    caso antiguo cambiaba el intervalo sin cambiar las horas del texto; el
+    validador de respuestas actuaba bien; se corrigió la construcción;
+  - el orquestador puso `noqa` en el script de auditoría y lo retiró antes
+    de terminar (carga con `importlib`);
+  - reviewer (aprobable con cambios, sin bloqueantes): auditoría no
+    versionada, docstrings que daban S2-DEF-1 por cerrado y hashes sin
+    reflejar en la spec (importantes); parámetro `theft` sin uso, valores
+    por defecto que podían desactivar el filtro AC-13, `assert` en
+    producción, aserción de V-q8 menos estricta, omisiones de S9 sin
+    contar, AC-44 solo en Fácil y comentarios desactualizados (menores).
+    Todo corregido; la prueba de partida guardada cubre ahora los tres
+    niveles.
+- Intervención humana:
+  - el director aprobó las diez decisiones del plan con condiciones
+    (criterios estadísticos, conjunto de auditoría reservado, AC-13 sin
+    excepciones, solución única independiente, privacidad, hashes antiguos
+    conservados como sustituidos, partidas guardadas) y autorizó el Gate A
+    de los PR A y B;
+  - Gate B (12/12/2026): el director autorizó el commit, el push y el PR;
+    aprobó S4-AC-42 a AC-45 (estado actualizado de borrador a aprobado en
+    la spec), las versiones `facts-engine-5/6/7`, los hashes nuevos con los
+    anteriores como evidencia histórica, las adaptaciones de fixtures y
+    pruebas, y mantener `TurnConflict` como riesgo residual documentado.
+    Pidió comprobar el alcance de la excepción de privacidad de S9 y el
+    contenido de la salida de la auditoría antes del commit.
+- Comprobaciones previas al commit (Gate B):
+  - excepción de S9: la regla S-9 de producción (`reply_validator.py`,
+    `foreign_privates`, sin cambios en este PR) solo deja de considerar
+    ajeno un texto privado de otro sospechoso cuando, normalizado, es
+    idéntico al secreto o a la coartada del propio hablante, que este ya
+    está autorizado a decir; el resto de textos privados ajenos (incluido
+    el secreto del otro sospechoso aunque compartan coartada) siguen
+    bloqueados, y la prueba S9 los valida todos;
+  - salida de la auditoría (`evals/temporal/audit-2026-12-12.txt`): solo
+    contiene estadísticas agregadas (D, valores críticos, aciertos y
+    recuentos); ni casos, ni soluciones, ni nombres, ni textos privados, ni
+    credenciales.
+- Validación (resultados reales, `AI_PROVIDER=fake`):
+  - Red visto fallar: 74 fallos en la primera ejecución parcial (versiones,
+    soporte común, KS, tablas, AC-13, V-q8 en Fácil y hashes con marcador);
+  - auditoría con las semillas reservadas 60000..60999 (tabla entrenada en
+    0..999; nunca usadas para ajustar la implementación): KS por debajo del
+    valor crítico (α = 0,001) en 6 rasgos (duración, inicio, fin y punto
+    medio respecto al hallazgo; inicio y fin respecto al robo) en los cuatro
+    grupos (Fácil, Medio, Difícil completo y Difícil sin la pareja honesta);
+    20 tablas y reglas por grupo, sueltas y combinadas, con máximos 0,337 /
+    0,285 / 0,231 / 0,359 frente a los límites 0,403 / 0,320 / 0,270 /
+    0,403 (azar + 0,07); AC-13 0/1.000, validador sin rechazos y solución
+    única 1.000/1.000 en cada nivel. La ausencia de significación no
+    demuestra que las distribuciones sean iguales;
+  - hashes SHA-256 de 1.000 semillas (Python 3.13.3), calculados dos veces
+    con resultado idéntico: Fácil ~~`fdc034c2…8406`~~ `98250bda…ae7a5`,
+    Medio ~~`1efbbdd9…afe55`~~ `e7caa053…b2a7f`, Difícil ~~`96a828e0…85de`~~
+    `a105ce1a…139ed`; los anteriores se conservan en las pruebas como
+    `*_SUPERSEDED_SHA256`, igual que los goldens de Fácil;
+  - partidas guardadas: una partida de cada nivel con versión anterior
+    (`facts-engine-2/3/4`) funciona por la API (expediente, interrogatorio,
+    notas y acusación) y su `engine_version` no cambia;
+  - regresión final: pytest 5.299/5.299 y ruff limpio; Playwright 37/37
+    (ejecutado en esta tarea porque usa casos generados por el backend);
+  - Vitest, `tsc` y build **no se repitieron** en esta tarea porque el
+    frontend no cambió; su último resultado es el de LOG-027 (Vitest
+    245/245, `tsc` 0 y build correcto).
+- Limitaciones pendientes:
+  - las métricas de las evals S1 y S2 anteriores no son comparables con el
+    motor nuevo; no se han vuelto a ejecutar (decisión 7);
+  - calidad con el modelo real **no validada** para el motor nuevo: las
+    respuestas de los sospechosos con Ollama, la latencia y la RAM no se
+    han medido en esta tarea (sin Ollama en este portátil, decisión del
+    director); las evals oficiales se harán en el portátil de 16 GB;
+  - PR B (SonarCloud) pendiente.
+- Evidencia: Issue #52, rama `fix/temporal-alibi-clues`.
+- Estado: implementado, auditado, en verde y revisado; Gate B autorizado.
+  El commit, el push y el PR se realizan a continuación; el merge lo hará
+  el director.

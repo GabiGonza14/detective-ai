@@ -202,17 +202,27 @@ def test_s4_t12_s3_a_suspect_may_name_himself_the_victim_and_the_other_three() -
 
 def test_s4_t12_s9_no_suspect_may_repeat_the_private_text_of_the_other_three() -> None:
     failures: list[str] = []
+    checked = skipped = 0
     for seed in SAMPLE:
         dossier = mh.medium_dossier(seed)
-        for index, _speaker in enumerate(dossier.suspects):
+        for index, speaker in enumerate(dossier.suspects):
             others = [s for i, s in enumerate(dossier.suspects) if i != index]
             assert len(others) == 3
+            # Issue #52: two suspects may now declare an IDENTICAL alibi text (same place,
+            # template and franja). A text equal to the speaker's own is not another's private.
+            own = {speaker.secret, speaker.declared_alibi.statement}
             for other in others:
                 for foreign in (other.secret, other.declared_alibi.statement):
+                    if foreign in own:
+                        skipped += 1
+                        continue
+                    checked += 1
                     codes = validate(seed, index, f"Me contaron algo: {foreign}")
                     if "S-9" not in codes:
                         failures.append(f"seed={seed} suspect={index} leaked {foreign!r}")
     assert_no_failures(failures)
+    # The skip is an exception: at most 1 % of the foreign texts.
+    assert skipped <= checked // 100, f"{skipped} identical texts skipped of {checked}"
 
 
 def test_s4_t12_the_result_does_not_depend_on_who_is_the_culprit() -> None:

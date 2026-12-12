@@ -45,7 +45,10 @@ from app.domain.models import (
 )
 
 SEEDS = range(1000)
-EASY_FACTS_SHA256 = "fdc034c23fad7442762a9ce18004f98611268633e55690d00ab5e5465d588406"
+# Sustituido el 12/12/2026, Issue #52, versión anterior (facts-engine-2, franja centrada).
+EASY_FACTS_SUPERSEDED_SHA256 = "fdc034c23fad7442762a9ce18004f98611268633e55690d00ab5e5465d588406"
+# Fijado el 12/12/2026 (Issue #52) tras la auditoria con semillas reservadas 60000..60999.
+EASY_FACTS_SHA256 = "98250bdaa5c4a3b9aed89863a7eb5c18be36402f9d3fe416285b99dbf58ae7a5"
 DETERMINISM_SEEDS = (0, 1, 7, 42, 99, 123, 500, 998, 999)
 SECRET_POOL = frozenset(
     t.text for t in (*easy_v1.SECRET_TEMPLATES, *medium_v1.EXTRA_SECRET_TEMPLATES)
@@ -66,9 +69,9 @@ def test_s4_ac18_the_facts_of_easy_for_1000_seeds_are_unchanged(easy_cases: list
 
 
 def test_s4_ac18_easy_keeps_its_engine_and_catalog_versions(easy_cases: list) -> None:
-    assert ENGINE_VERSION == "facts-engine-2"
+    assert ENGINE_VERSION == "facts-engine-5"  # Issue #52 (was facts-engine-2)
     assert easy_v1.CATALOG_VERSION == "easy-v2"
-    assert {case.engine_version for case in easy_cases} == {"facts-engine-2"}
+    assert {case.engine_version for case in easy_cases} == {"facts-engine-5"}
     assert {case.catalog_version for case in easy_cases} == {"easy-v2"}
 
 
@@ -242,11 +245,11 @@ def test_s4_ac18_medium_stores_its_own_engine_and_catalog_versions(
 ) -> None:
     import app.domain.facts_engine as engine_module
 
-    assert getattr(engine_module, "MEDIUM_ENGINE_VERSION", None) == "facts-engine-3"
+    assert getattr(engine_module, "MEDIUM_ENGINE_VERSION", None) == "facts-engine-6"
     assert medium_v1.CATALOG_VERSION == "medium-v1"
-    assert {c.engine_version for c in medium_cases} == {"facts-engine-3"}
+    assert {c.engine_version for c in medium_cases} == {"facts-engine-6"}  # was -3 (Issue #52)
     assert {c.catalog_version for c in medium_cases} == {"medium-v1"}
-    assert ENGINE_VERSION == "facts-engine-2"
+    assert ENGINE_VERSION == "facts-engine-5"
 
 
 def test_s4_ac16_the_coherence_validator_approves_1000_medium_cases(
@@ -517,7 +520,7 @@ def test_s4_ac18_an_explicit_medium_catalog_does_not_change_easy() -> None:
 @pytest.mark.parametrize("bad_level", [Level.HARD, "hard"])
 def test_s4_ac18_hard_now_generates_a_hard_case_with_its_own_versions(bad_level: Any) -> None:
     case = CaseFactsEngine(catalog=easy_v1).generate(level=bad_level, seed=1)
-    assert case.engine_version == "facts-engine-4"
+    assert case.engine_version == "facts-engine-7"  # Issue #52 (was facts-engine-4)
     assert case.catalog_version == "hard-v1"
 
 

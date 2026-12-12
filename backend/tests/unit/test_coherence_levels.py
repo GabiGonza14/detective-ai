@@ -804,10 +804,12 @@ def test_s4_ac35_the_message_of_v_q8_does_not_reveal_the_theft_minute(
 
 
 # ---------------------------------------------------------------------------
-# Easy is untouched: V-q8, V-fa and V-dis do not apply
+# Easy: V-q8 applies since Issue #52; V-fa and V-dis do not apply
 # ---------------------------------------------------------------------------
-def test_s4_ac35_easy_does_not_apply_v_q8(build: Any, validate: Any) -> None:
-    """S2-DEF-1 stays in Easy: a centered alibi of the culprit is still accepted."""
+def test_i52_easy_applies_v_q8_to_a_culprit_alibi_centered_on_the_theft(
+    build: Any, validate: Any
+) -> None:
+    """Issue #52 (12/12/2026, S2-DEF-1 fix): V-q8 now also applies to Easy."""
     kw = build.case_kwargs()
     ana = kw["suspects"][0]
     claim = ana.private.declared_alibi
@@ -818,8 +820,8 @@ def test_s4_ac35_easy_does_not_apply_v_q8(build: Any, validate: Any) -> None:
         *kw["suspects"][1:],
     )
     result = validate(build.m.CanonicalCase(**kw))
-    assert "V-q8" not in codes_of(result)
-    assert result.violations == ()
+    assert codes_of(result) == {"V-q8"}
+    assert not result.ok
 
 
 def test_s4_ac16_easy_does_not_apply_v_fa_or_v_dis(build: Any, validate: Any) -> None:

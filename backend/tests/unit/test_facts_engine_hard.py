@@ -51,7 +51,10 @@ from app.domain.models import (
 
 SEEDS = range(1000)
 DETERMINISM_SEEDS = (0, 1, 7, 42, 99, 123, 500, 998, 999)
-HARD_FACTS_SHA256 = "96a828e093fd0acab81b1068a7230f59680867fea0db90808439fc4562a485de"
+# Sustituido el 12/12/2026, Issue #52, versión anterior (facts-engine-4).
+HARD_FACTS_SUPERSEDED_SHA256 = "96a828e093fd0acab81b1068a7230f59680867fea0db90808439fc4562a485de"
+# Fijado el 12/12/2026 (Issue #52) tras la auditoria con semillas reservadas 60000..60999.
+HARD_FACTS_SHA256 = "a105ce1a1b225a91944f97c01d563511990f48e6913721f8a03f89baa99139ed"
 TOLERANCE = 0.06
 MAX_ALIBI_CHARS = 140
 MAX_FACT_CHARS = 120
@@ -95,12 +98,12 @@ def _proof_of(case: CanonicalCase, key: str) -> Any:
 def test_s4_ac18_hard_stores_its_own_engine_and_catalog_versions(
     hard_cases: list[CanonicalCase],
 ) -> None:
-    assert getattr(engine_module, "HARD_ENGINE_VERSION", None) == "facts-engine-4"
+    assert getattr(engine_module, "HARD_ENGINE_VERSION", None) == "facts-engine-7"
     assert hard_v1.CATALOG_VERSION == "hard-v1"
-    assert {c.engine_version for c in hard_cases} == {"facts-engine-4"}
+    assert {c.engine_version for c in hard_cases} == {"facts-engine-7"}  # was -4 (Issue #52)
     assert {c.catalog_version for c in hard_cases} == {"hard-v1"}
     assert {c.level for c in hard_cases} == {Level.HARD}
-    assert engine_module.ENGINE_VERSION == "facts-engine-2"
+    assert engine_module.ENGINE_VERSION == "facts-engine-5"
 
 
 @pytest.mark.parametrize("seed", DETERMINISM_SEEDS)

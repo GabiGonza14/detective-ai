@@ -4468,6 +4468,28 @@
   - la coartada del culpable de Medio puede terminar después de la hora del
     descubrimiento (observación del reviewer; no incumple ninguna regla);
   - RF12 sigue incompleto: Difícil pospuesto (B4).
-- Evidencia: Issue #48, rama `feat/slice-4-medium-level`. Sin commits ni PR.
-- Estado: implementado, en verde y revisado (reviewer: aprobable); commit,
-  push y PR pendientes de autorización del director.
+- SonarCloud (PR #49, commit `e6d6b39`): Quality Gate fallido por Security
+  Rating C en código nuevo. El orquestador leyó las incidencias con la
+  sesión del director en el panel del navegador:
+  - 5 vulnerabilidades `python:S2245` en `facts_engine.py` (líneas 282, 286,
+    287, 294 y 348): las mismas llamadas a `random.Random(seed)` que el
+    director aceptó el 05/12/2026 en `main`, desplazadas o reescritas por la
+    rama de Medio. Pendientes de la revisión del director en SonarCloud; no
+    se usó `NOSONAR` ni se desactivó ninguna regla;
+  - complejidad cognitiva 16 de 15 en `_check_false_alibis`: con
+    autorización del director, se extrajeron las reglas del mentiroso a
+    `_check_liar`, sin cambio de comportamiento (validador anterior y nuevo
+    comparados en 9.200 casos de Fácil y Medio, reales y mutados, 6.000 con
+    violaciones V-fa: 0 diferencias; regresión completa del backend en
+    verde);
+  - pendientes por decisión del director (sin corregir, fuera del alcance):
+    12 avisos de estilo en pruebas nuevas (aserciones compuestas, pruebas de
+    excepción con varias llamadas y un `try/except`) y `_build_suspect` con
+    14 parámetros (máximo 13);
+  - fuera del PR: en `main` queda una incidencia S2245 abierta y sin
+    comentario en `facts_engine.py:448`.
+- Evidencia: Issue #48, rama `feat/slice-4-medium-level`, commit `e6d6b39` y
+  el commit del refactor de complejidad, PR #49.
+- Estado: implementado, en verde y revisado (reviewer: aprobable); PR #49
+  abierto, pendiente de la revisión de las incidencias S2245 y del merge del
+  director.

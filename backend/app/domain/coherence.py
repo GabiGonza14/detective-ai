@@ -22,8 +22,10 @@ from dataclasses import dataclass
 from app.domain.catalogs import easy_v1, medium_v1
 from app.domain.levels import LEVEL_RULES
 from app.domain.models import (
+    AlibiClaim,
     CanonicalCase,
     EventKind,
+    EvidenceFact,
     EvidenceKind,
     Level,
     Stance,
@@ -641,15 +643,26 @@ def _check_false_alibis(case: CanonicalCase, out: _Collector) -> None:
         if claim.location_key in {loc for loc, _ in suspect.private.whereabouts}:
             continue
         liars += 1
-        if claim.location_key == case.scene_key:
-            out.add("V-fa", "a lying innocent must not declare the scene")
-        if theft is not None and theft in (claim.interval.start, claim.interval.end):
-            out.add("V-fa", "a lying innocent's declared interval must not end at the theft")
-        if any(e.location_key == claim.location_key for e in cleared):
-            out.add("V-fa", "the exculpatory item of a liar must not be at the declared place")
+        _check_liar(case, claim, cleared, theft, out)
     required = LEVEL_RULES[case.level].min_innocent_false_alibis
     if liars != required:
         out.add("V-fa", f"expected exactly {required} innocent suspects with a false alibi")
+
+
+def _check_liar(
+    case: CanonicalCase,
+    claim: AlibiClaim,
+    cleared: list[EvidenceFact],
+    theft: int | None,
+    out: _Collector,
+) -> None:
+    """V-fa: the rules that only apply to a lying innocent."""
+    if claim.location_key == case.scene_key:
+        out.add("V-fa", "a lying innocent must not declare the scene")
+    if theft is not None and theft in (claim.interval.start, claim.interval.end):
+        out.add("V-fa", "a lying innocent's declared interval must not end at the theft")
+    if any(e.location_key == claim.location_key for e in cleared):
+        out.add("V-fa", "the exculpatory item of a liar must not be at the declared place")
 
 
 def _check_culprit_alibi_shift(case: CanonicalCase, out: _Collector) -> None:

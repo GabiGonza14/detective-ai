@@ -355,7 +355,7 @@ test.describe("slice 4 notes, hints, saved games and levels end to end (fake pro
     await expect(obtainedHints(page)).toHaveCount(1);
   });
 
-  test("level selector: Fácil and Medio available with description, Difícil coming soon and disabled (AC-15)", async ({
+  test("level selector: Fácil, Medio and Difícil available with description, none coming soon (AC-15)", async ({
     page,
   }) => {
     await page.goto(`${VALID}/`);
@@ -372,8 +372,11 @@ test.describe("slice 4 notes, hints, saved games and levels end to end (fake pro
     await expect(medium).toContainText("1 pista");
     await expect(medium).not.toContainText("Próximamente");
 
-    await expect(hard).toBeDisabled();
-    await expect(hard).toContainText("Próximamente");
+    await expect(hard).toBeEnabled();
+    await expect(hard).toContainText("Cinco sospechosos");
+    await expect(hard).toContainText("sin pistas");
+    await expect(hard).not.toContainText("Próximamente");
+    await expect(page.getByText("Próximamente")).toHaveCount(0);
 
     // The chosen level is shown in the case file.
     await easy.click();

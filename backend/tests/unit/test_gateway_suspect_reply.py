@@ -184,12 +184,16 @@ WORST_FEEDBACK = [
 ]
 
 
-def worst_case_request() -> dict[str, Any]:
+def worst_case_request(*, cooperative: bool = True) -> dict[str, Any]:
     """Largest request the real system can build, field by field.
 
+    `cooperative=False` is the evasive variant (S4-D-19): same data, `prompt_version` of the
+    evasive prompt. Plan 6.6: the worst case has 4 `others`, an alibi of 140 characters and
+    authorized facts of 120 (Hard, bounds derived from the engine in `test_hard_suspect_budget`).
+
     Where the contract (`contracts/suspect.py`) bounds a field, the bound is used:
-    player_message 500, history 6 questions of 500 (S2-D-13: no replies), others 3 (S4-D-10:
-    Medium has 4 suspects and `others` excludes the current one), feedback 4 entries.
+    player_message 500, history 6 questions of 500 (S2-D-13: no replies), others 4 (S4-D-20:
+    Hard has 5 suspects and `others` excludes the current one), feedback 4 entries.
     Where the contract leaves a string unbounded, the bound is what the domain can really
     produce (a smaller number than "unbounded", documented per field):
 
@@ -197,10 +201,11 @@ def worst_case_request() -> dict[str, Any]:
       scenario has 6 places in `catalogs/easy_v1.py` but a case uses 4). Name up to 30
       ("Camara de Colecciones Selectas"), description up to 250 (`NarrativeLimits.location`).
     * me.description up to 300 (`NarrativeLimits.suspect`).
-    * me.authorized_facts: exactly 4 (`facts_engine._build_suspect`), each at most about 110
-      characters (longest: "Sabe que el manuscrito iluminado del lote estrella desaparecio
-      y que la desaparicion se descubrio a las HH:MM.").
-    * me.declared_alibi.statement up to 110 (longest alibi template with the longest place).
+    * me.authorized_facts: exactly 4 (`facts_engine._build_suspect`), each at most 120
+      characters (plan 6.6; longest of Easy/Medium: "Sabe que el manuscrito iluminado del lote
+      estrella desaparecio y que la desaparicion se descubrio a las HH:MM.", about 110).
+    * me.declared_alibi.statement up to 140 (plan 6.6: longest alibi template with the longest
+      place and a companion; Easy/Medium reach 110).
     * me.secret up to 80 (longest of `SECRET_TEMPLATES`, 76).
     * me.whereabouts: 1 stay (non-culprit; the culprit has `None`, which is smaller).
     * title up to 48 ("Robo " + "del manuscrito iluminado del lote estrella"), names up to 20,
@@ -229,15 +234,15 @@ def worst_case_request() -> dict[str, Any]:
             "name": fill("Sebastián Aguirre", 20),
             "role": fill("el encargado de mantenimiento", 30),
             "description": fill("Persona metódica y reservada, de trato cordial. ", 300),
-            "cooperative": True,
+            "cooperative": cooperative,
             "declared_alibi": {
                 "place": place,
                 "start": "23:59",
                 "end": "23:59",
-                "statement": fill("Me encontraba en la cámara ocupándome de mis tareas. ", 110),
+                "statement": fill("Me encontraba en la cámara con Sebastián Aguirre. ", 140),
             },
             "secret": fill("Mantiene una relación sentimental con un compañero. ", 80),
-            "authorized_facts": [fill(f"Hecho autorizado {i} del caso. ", 110) for i in range(4)],
+            "authorized_facts": [fill(f"Hecho autorizado {i} del caso. ", 120) for i in range(4)],
             "whereabouts": [{"place": place, "start": "23:59", "end": "23:59"}],
         },
         "others": [
@@ -245,12 +250,14 @@ def worst_case_request() -> dict[str, Any]:
                 "name": fill("Sebastián Aguirre", 20),
                 "role": fill("el encargado de mantenimiento", 30),
             }
-            for _ in range(3)
+            for _ in range(4)
         ],
         "history": [{"player": fill("¿Dónde estaba usted? ", 500)} for _ in range(6)],
         "player_message": fill("¿Qué vio usted esa noche? ", 500),
         "feedback": list(WORST_FEEDBACK),
     }
+    if not cooperative:
+        request["prompt_version"] = win.contract("EVASIVE_PROMPT_VERSION")
     return SuspectReplyRequest.model_validate(request).model_dump(mode="json")
 
 
@@ -767,9 +774,10 @@ async def test_s2t12_ac14_request_over_16kb_is_invalid_without_http():
         # S2-D-13: a stored reply in the history is an invalid request (extra="forbid")
         lambda r: r.update(history=[{"player": "a", "suspect": "b"}]),
         lambda r: r.update(history=[{"player": "a"}, {"player": "b", "suspect": "respuesta"}]),
-        # S4-D-10: 3 `others` are valid (Medium); 4 are not (the 2 of the fixture + 2 more)
+        # S4-D-20: 4 `others` are valid (Hard); 5 are not (the 2 of the fixture + 3 more)
         lambda r: r.update(
-            others=r["others"] + [{"name": "Y", "role": "r"}, {"name": "Z", "role": "r"}]
+            others=r["others"]
+            + [{"name": n, "role": "r"} for n in ("X", "Y", "Z")]
         ),
         lambda r: r.update(feedback=["f"] * 5),
         lambda r: r.update(player_message=123),
@@ -801,6 +809,25 @@ async def test_s4t12_ac36_three_others_are_a_valid_request_and_reach_the_model()
     payload = await sent_payload(request)
     data = json.loads(data_block(payload["messages"][1]["content"]))
     assert [o["name"] for o in data["others"]] == ["Luis Prado", "Eva Soto", "Dario Ruiz"]
+
+
+@pytest.mark.anyio
+async def test_s4t17_ac22_four_others_are_a_valid_request_and_reach_the_model():
+    # S4-D-20: in Hard `others` has 4 entries (5 suspects minus the current one).
+    request = make_request()
+    request["others"] = [
+        *request["others"],
+        {"name": "Dario Ruiz", "role": "archivista"},
+        {"name": "Elena Mora", "role": "cartera"},
+    ]
+    payload = await sent_payload(request)
+    data = json.loads(data_block(payload["messages"][1]["content"]))
+    assert [o["name"] for o in data["others"]] == [
+        "Luis Prado",
+        "Eva Soto",
+        "Dario Ruiz",
+        "Elena Mora",
+    ]
 
 
 @pytest.mark.anyio
@@ -998,8 +1025,12 @@ async def test_s2d11_data_block_measures_exactly_request_data_chars(message: str
 
 
 @pytest.mark.anyio
-async def test_s2t12_worst_case_context_fits_the_documented_budget():
-    request = worst_case_request()
+@pytest.mark.parametrize("cooperative", [True, False], ids=["cooperative-v3", "evasive"])
+async def test_s2t12_worst_case_context_fits_the_documented_budget(cooperative: bool):
+    request = worst_case_request(cooperative=cooperative)
+    assert len(request["others"]) == 4, "S4-D-20: the worst case has 4 others"
+    assert len(request["me"]["declared_alibi"]["statement"]) == 140
+    assert all(len(f) == 120 for f in request["me"]["authorized_facts"])
     size = len(json.dumps(request, ensure_ascii=False).encode("utf-8"))
     assert size <= MAX_REQUEST_BYTES, f"fixture is itself over the gateway limit: {size} bytes"
     assert len(request["history"]) == 6
@@ -1023,7 +1054,16 @@ async def test_s2t12_worst_case_context_fits_the_documented_budget():
     request = sent.model_dump(mode="json")
     assert len(request["history"]) == 6, "S2-D-13: the 6 questions fit, none is dropped"
     assert request["feedback"] == WORST_FEEDBACK
+    if not cooperative:
+        # S4-D-19: the agent, not the test, selects the evasive prompt from `me.cooperative`.
+        assert request["prompt_version"] == win.contract("EVASIVE_PROMPT_VERSION")
     payload = await sent_payload(request)
+    system = payload["messages"][0]["content"]
+    expected_prompt = SUSPECT_PROMPT if cooperative else PROMPTS / "suspect_reply.evasive.v1.md"
+    assert system == expected_prompt.read_text(encoding="utf-8")
+    assert len(system) + len(OPEN) + len(CLOSE) + 2 <= win.contract("SYSTEM_PROMPT_RESERVE_CHARS")
+    block = data_block(payload["messages"][1]["content"])
+    assert len(block) <= win.contract("DATA_BUDGET_CHARS")
     total = sum(len(m["content"]) for m in payload["messages"])
     assert total <= CONTEXT_BUDGET_CHARS, (
         f"worst-case prompt is {total} chars (system "
@@ -1034,8 +1074,11 @@ async def test_s2t12_worst_case_context_fits_the_documented_budget():
 
 
 @pytest.mark.anyio
-async def test_s2d13_worst_case_with_angle_bracket_questions_fits_after_the_window():
-    request = worst_case_request()
+@pytest.mark.parametrize("cooperative", [True, False], ids=["cooperative-v3", "evasive"])
+async def test_s2d13_worst_case_with_angle_bracket_questions_fits_after_the_window(
+    cooperative: bool,
+):
+    request = worst_case_request(cooperative=cooperative)
     turns = [
         Turn(index=i, player_message="<" * 500, suspect_reply=fill("Estaba en la sala. ", 800))
         for i in range(6)

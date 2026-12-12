@@ -287,7 +287,6 @@ MODEL_REJECTED: dict[str, tuple[Any, str]] = {
     "f_two_suspects": (_m_two_suspects, "V-f"),
     "f_four_suspects": (_m_four_suspects, "V-f"),
     "f_culprit_not_among_suspects": (_m_unknown_culprit, "V-f"),
-    "f_indirect_evidence": (_m_indirect_evidence, "V-f"),
     # AC-37 (V-i)
     "i_three_locations": (_m_three_locations, "V-i"),
     "i_five_locations": (_m_five_locations, "V-i"),
@@ -402,6 +401,9 @@ MODEL_ACCEPTED: dict[str, tuple[Any, str]] = {
     # AC-9 (V-f)
     "f_non_cooperative_innocent": (_m_not_cooperative_innocent, "V-f"),
     "f_non_cooperative_culprit": (_m_not_cooperative_culprit, "V-f"),
+    # S4-D-15 (B4): the model accepts `indirect`; in Easy only the validator rejects it (V-f).
+    # Moved from MODEL_REJECTED: the rejection is still tested, now at the validator layer.
+    "f_indirect_evidence": (_m_indirect_evidence, "V-f"),
     # AC-18 (V-h)
     "h_stance_4_1_0": (_m_four_incriminating, "V-h"),
     "h_stance_2_2_1": (_m_two_incriminating, "V-h"),

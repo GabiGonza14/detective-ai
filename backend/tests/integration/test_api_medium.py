@@ -156,7 +156,10 @@ async def test_s4_ac19a_the_four_medium_suspects_answer_and_the_medium_game_is_l
 
 
 @pytest.mark.anyio
-async def test_s4_ac21_hard_stays_unavailable_while_medium_is_created(open_api: Any):
+async def test_s4_ac21_an_unimplemented_level_stays_unavailable_while_medium_is_created(
+    open_api: Any, monkeypatch: pytest.MonkeyPatch
+):
+    h.simulate_unimplemented_hard(monkeypatch)  # S4-T18: Hard is implemented; simulate it not
     async with open_api(games=1) as env:
         hard = await env.client.post("/api/games", json={"level": "hard"})
         games_after_hard = aapi.count_rows(env, "games")

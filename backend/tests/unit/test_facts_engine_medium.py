@@ -515,9 +515,10 @@ def test_s4_ac18_an_explicit_medium_catalog_does_not_change_easy() -> None:
 
 
 @pytest.mark.parametrize("bad_level", [Level.HARD, "hard"])
-def test_s4_ac18_hard_is_still_a_controlled_error(bad_level: Any) -> None:
-    with pytest.raises(ValueError):
-        CaseFactsEngine(catalog=easy_v1).generate(level=bad_level, seed=1)
+def test_s4_ac18_hard_now_generates_a_hard_case_with_its_own_versions(bad_level: Any) -> None:
+    case = CaseFactsEngine(catalog=easy_v1).generate(level=bad_level, seed=1)
+    assert case.engine_version == "facts-engine-4"
+    assert case.catalog_version == "hard-v1"
 
 
 # ---------------------------------------------------------------------------

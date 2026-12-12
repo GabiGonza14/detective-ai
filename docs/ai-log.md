@@ -4497,3 +4497,169 @@
 - Estado: implementado, en verde y revisado (reviewer: aprobable); PR #49
   abierto, Quality Gate de SonarCloud en OK, pendiente del merge del
   director.
+- Seguimiento (registrado en LOG-027): el director fusionó manualmente el
+  PR #49 el 12/12/2026 (merge `dd6a021`); el Issue #48 quedó cerrado y
+  `main` sincronizado con `origin/main`. En `dd6a021` el check de SonarCloud
+  aparece como «cancelled / analysis failed» (pendiente del backlog de
+  cierre).
+
+### LOG-027 - Slice 4, bloque B4 (nivel Difícil)
+
+- Fecha: 12/12/2026
+- Fase: Etapa 3. Desarrollo funcional, Slice 4 B4 (Specify/Clarify, Plan,
+  Implement y Verify).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador, architect y reviewer) y Sonnet
+  (product-owner, qa-engineer y developer).
+- Modo: SDD + TDD con proveedor Fake; sin Ollama, sin inferencias, sin evals
+  y sin dependencias nuevas.
+- Agente / Rol:
+  - orquestador: Gate A (Issue #50 y rama `feat/slice-4-hard-level`), línea
+    base y hash de Medio (S4-T0″), ejecución de todos los comandos,
+    verificación de cada Red y Green, fijación del hash de Difícil,
+    acortamiento del prompt evasivo, diagnóstico del fallo de arnés,
+    correcciones menores del reviewer y este registro;
+  - product-owner: actualización de `slice-4/spec.md` (S4-R-34 a R-36,
+    AC-39 a AC-41) y nota en `slice-2/spec.md`;
+  - architect: plan §6, tareas S4-T0″ y S4-T14 a T19′, y documentación viva
+    (S4-T19′);
+  - qa-engineer: pruebas Red de S4-T14 a S4-T18;
+  - developer: implementación Green de S4-T14 a S4-T18;
+  - reviewer: revisión independiente.
+- Tarea: hacer jugable el nivel Difícil reducido aprobado por el director el
+  12/12/2026 (decisiones 1 a 12), con corte de seguridad el 13/12/2026 a las
+  12:00 para T16.
+- Resultado:
+  - Difícil: 5 sospechosos con roles distintos, 4 lugares, 0 pistas,
+    8 evidencias 2/2/2/2 con 1 distractora, 2 indirectas (por oficio),
+    2 inocentes mentirosos además del culpable y 2 evasivos sorteados con
+    independencia de la culpabilidad;
+  - testimonios: todos nombran a un acompañante; los honestos se nombran
+    mutuamente en el mismo lugar, y el culpable y los mentirosos declaran un
+    lugar distinto del que declara su acompañante (S4-R-35);
+  - motor `facts-engine-4` y catálogo `hard_v1` (`hard-v1`); Fácil y Medio
+    conservan su motor, su catálogo y su salida;
+  - validador: V-f por nivel, V-i con el reparto de Difícil y las reglas
+    nuevas V-ind y V-t;
+  - contratos: `MAX_OTHERS = 4` y `MAX_SUSPECTS = 5`;
+  - prompt `suspect_reply.evasive.v1.md` (v3 con la línea cooperativa
+    sustituida por «Eres reservado y breve.» y «Da tu coartada si te la
+    preguntan.»); el agente lo marca solo para los no cooperativos y el
+    gateway lo elige por `cooperative`, con `INVALID_REQUEST` si no
+    corresponden; `suspect_reply.v3.md` intacto;
+  - Difícil disponible (`IMPLEMENTED_LEVELS = {Fácil, Medio, Difícil}`); el
+    frontend no necesitó cambios de código;
+  - pruebas nuevas de unidad, integración y E2E (`slice4-hard.spec.ts`);
+  - documentación viva: `architecture.md`, `api.md` y `data-model.md`.
+- Problemas detectados y resueltos:
+  - la redacción del prompt evasivo del plan medía 1.289 caracteres y no
+    cabía en la reserva de 1.172; el orquestador la acortó sin cambiar su
+    sentido ni la reserva (anotado en plan §6.5 y en la prueba);
+  - pruebas existentes que fijaban el comportamiento cambiado, editadas sin
+    perder cobertura (plan §6.8): `LEVEL_NOT_AVAILABLE` se prueba ahora con
+    un nivel simulado; límites «N válido, N+1 inválido» con 4/5 y 5/6;
+    `directness` indirecta aceptada por el modelo y rechazada por V-f en
+    Fácil y Medio; E2E del selector sin «Próximamente»;
+  - una prueba nueva de privacidad de Difícil devolvía 500 por un arnés que
+    no conectaba el servicio de pistas (producción sí lo conecta en
+    `app/main.py`); el qa-engineer la pasó al arnés de S4 sin debilitar la
+    aserción;
+  - reviewer (aprobable con cambios, sin bloqueantes): un espacio perdido en
+    `gateway/server.py` y un literal `5` en lugar de `_HARD_SUSPECTS`
+    (corregidos); `generate` sigue por encima de 100 líneas, como en `main`;
+  - varios subagentes agotaron su límite de turnos y se reanudaron.
+- Intervención humana:
+  - el director aprobó B4 reducido y sus decisiones 1 a 12, rechazó que
+    nombrar a un acompañante delatara al inocente mentiroso, autorizó el
+    Gate A y fijó el corte de seguridad;
+  - Gate B (12/12/2026): aprobó la redacción reducida del prompt evasivo,
+    S4-D-14 a S4-D-22 (estado actualizado a «Aprobada» en plan §7), los
+    límites de 4 `others` y 5 sospechosos, y Q-10 como deducción legítima;
+    pidió verificar antes del commit que el acompañante no delatara la
+    culpabilidad, que los testimonios no descartaran a todos los inocentes
+    sin evidencias, la unicidad de la solución y los hashes de Fácil y Medio;
+  - ante la pista temporal detectada (ver abajo), eligió la opción 1:
+    corregirla solo en Difícil con TDD, autorizó el cambio del hash de
+    Difícil y ordenó registrar el defecto de Medio como pendiente de alta
+    prioridad, sin tocar Medio en esta rama.
+- Defecto estructural detectado antes del commit (verificación del Gate B):
+  - hallazgo: en Difícil, la franja declarada del culpable y la de los
+    inocentes mentirosos salían de mecanismos distintos; solo con los
+    testimonios, la regla «la franja más larga de los 3 no honestos es la del
+    culpable» acertaba el 79,8 % (azar 33 %) y los límites del generador
+    señalaban al culpable en 201/1.000 semillas (duración del culpable 50–90
+    min frente a 26–88; el mentiroso termina siempre ≥ 6 min antes del
+    hallazgo y el culpable hasta 15 min después);
+  - causa: el culpable usaba `_draw_culprit_alibi` (`[robo − 20..60,
+    robo + 10..60]`, desplazamiento ≥ 15 min, V-q8) y los inocentes la
+    ventana `(llegada − U(5,30), salida + U(5,30))`; mecanismo heredado de
+    Medio;
+  - defecto heredado en Medio (evidencia conservada): la misma regla acierta
+    el 90 % (azar 50 %) y los límites señalan al culpable en 401/1.000
+    semillas; queda **pendiente de alta prioridad** para una corrección
+    independiente posterior a B4 (cambiará el hash fijado de Medio);
+  - sin hallazgo en el acompañante: entre los no honestos, P(culpable) 0,34,
+    0,31 y 0,35 según sea nombrado 0, 1 o 2 veces (azar 0,33); la pareja de
+    honestos se reconoce por testimonios en 1.000/1.000 semillas (Q-10,
+    aprobada) y siempre quedan 3 sospechosos;
+  - corrección (S4-D-23, TDD): Red de `test_facts_engine_hard_temporal.py`
+    (17 fallos, 4 pases: KS de la duración D = 0,59; tabla de frecuencias
+    0,80); Green con `cover_theft` en `_evidence_specs`: en Difícil los 5
+    sospechosos sortean su franja con `_draw_culprit_alibi` y la de cada
+    inocente es su ventana exculpatoria (cubre la ventana del crimen: V-ded y
+    V-q8 se mantienen); Fácil y Medio conservan la secuencia aleatoria;
+  - resultados posteriores en tres conjuntos de 1.000 semillas (0, 20.000 y
+    40.000): regla de la franja más larga 0,337 / 0,311 / 0,344; todos los
+    rasgos de testimonio combinados 0,348 / 0,317 / 0,321; 0/1.000 semillas
+    señaladas por los límites; KS de duración, inicio y fin (respecto al
+    hallazgo y al robo) por debajo del valor crítico con α = 0,001 en los
+    conjuntos 0 y 20.000; validador sin rechazos y solución única en
+    3.000/3.000; hash de Difícil fijado de nuevo después de verificar:
+    ~~`fd5c4e66…beebb7`~~ `96a828e0…85de`.
+- Validación (resultados reales, `AI_PROVIDER=fake`):
+  - T16 en verde el 12/12/2026, antes del corte;
+  - hashes SHA-256 de 1.000 semillas (Python 3.13.3): Fácil `fdc034c2…8406`
+    y Medio `1efbbdd9…afe55` sin cambios; Difícil `96a828e0…85de` (tras
+    S4-D-23);
+  - el validador aprueba los 1.000 casos de Difícil; la solución única se
+    comprueba con código de prueba independiente del validador (AC-39);
+  - equivalencia del validador con `main` en 9.200 casos de Fácil y Medio:
+    0 diferencias;
+  - cada Red se vio fallar por funcionalidad ausente (T15: 148 fallos; T16:
+    `unsupported level`; T17: 33 fallos; T18: fallos de creación de Difícil
+    y 5 E2E; S4-D-23: 17 fallos);
+  - regresión anterior a la corrección: pytest 5.195/5.195 tras arreglar el
+    arnés y las observaciones del reviewer; ruff limpio;
+  - regresión final, ejecutada de nuevo tras S4-D-23: ruff limpio y pytest
+    5.216/5.216 (5.195 anteriores y 21 de S4-D-23); los retoques posteriores
+    de comentarios del reviewer se verificaron con 217/217 en los archivos
+    del motor; Vitest
+    245/245, `tsc` 0, build correcto y Playwright 37/37 (34 anteriores y
+    3 de Difícil).
+- Limitaciones pendientes:
+  - calidad de Difícil con el modelo real **no validada**: S4-AC-34b «no
+    ejecutado»; latencia y RAM sin medir;
+  - pista temporal de Medio pendiente de corrección independiente (alta
+    prioridad);
+  - complejidad cognitiva no medida con herramienta (pendiente de
+    SonarCloud).
+- SonarCloud (PR #51, commit `6647794`): Quality Gate fallido por Security
+  Rating C en código nuevo.
+  - 9 vulnerabilidades `python:S2245` en `facts_engine.py` (líneas 519, 522,
+    523, 528, 531, 550, 551, 572 y 763): llamadas al generador
+    `random.Random(seed)` del motor de Difícil, la misma clase aceptada el
+    05/12/2026 y en el PR #49. El 12/12/2026, por decisión del director, el
+    orquestador las marcó como *Accepted* desde el panel del navegador, con
+    la sesión del director, y un comentario que reutiliza la justificación
+    del 05/12/2026. No se usó `NOSONAR` ni se desactivó ninguna regla.
+    Después, el Quality Gate del PR quedó en OK (Security Rating A) y el
+    check de GitHub en «Quality Gate passed»;
+  - sin cambios ni aceptación (avisos de mantenibilidad): `_build_suspect`
+    con 14 parámetros (máximo 13, pendiente desde B3) y 21 avisos de estilo
+    en pruebas (aserciones compuestas, pruebas de excepción con varias
+    llamadas y un `try/except`); ninguna función con complejidad cognitiva
+    superior a 15.
+- Evidencia: Issue #50, rama `feat/slice-4-hard-level`, commit `6647794`,
+  PR #51.
+- Estado: implementado, corregido, en verde y revisado; PR #51 abierto,
+  Quality Gate de SonarCloud en OK, pendiente del merge del director.

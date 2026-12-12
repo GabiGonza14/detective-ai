@@ -156,8 +156,8 @@ test.describe("slice 1 end to end (fake provider, valid)", () => {
     const easy = page.getByRole("button", { name: /Fácil/ });
     await expect(easy).toBeEnabled();
     await expect(page.getByRole("button", { name: /Medio/ })).toBeEnabled();
-    await expect(page.getByRole("button", { name: /Difícil/ })).toBeDisabled();
-    await expect(page.getByText("Próximamente")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /Difícil/ })).toBeEnabled();
+    await expect(page.getByText("Próximamente")).toHaveCount(0);
 
     const caseResponse = page.waitForResponse(
       (r) => r.request().method() === "GET" && GAME_URL.test(new URL(r.url()).pathname),

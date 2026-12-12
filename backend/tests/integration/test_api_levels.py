@@ -19,7 +19,7 @@ import pytest
 LEVELS = [
     {"id": "easy", "label": "Fácil", "available": True},
     {"id": "medium", "label": "Medio", "available": True},
-    {"id": "hard", "label": "Difícil", "available": False},
+    {"id": "hard", "label": "Difícil", "available": True},
 ]
 MSG_INVALID_LEVEL = ("INVALID_LEVEL", "Nivel no válido.")
 MSG_NOT_AVAILABLE = ("LEVEL_NOT_AVAILABLE", "Este nivel estará disponible próximamente.")
@@ -31,7 +31,7 @@ def open_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.mark.anyio
-async def test_s4_ac15_levels_endpoint_lists_easy_and_medium_available_and_hard_not(open_api: Any):
+async def test_s4_ac15_levels_endpoint_lists_the_three_levels_available(open_api: Any):
     async with open_api() as env:
         response = await env.client.get("/api/levels")
     assert response.status_code == 200
@@ -39,10 +39,22 @@ async def test_s4_ac15_levels_endpoint_lists_easy_and_medium_available_and_hard_
 
 
 @pytest.mark.anyio
+async def test_s4_ac15_a_simulated_unimplemented_hard_is_listed_as_not_available(
+    open_api: Any, monkeypatch: pytest.MonkeyPatch
+):
+    h.simulate_unimplemented_hard(monkeypatch)
+    async with open_api() as env:
+        response = await env.client.get("/api/levels")
+    assert response.status_code == 200
+    assert response.json() == [*LEVELS[:2], {**LEVELS[2], "available": False}]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("level_id", ["hard"])
 async def test_s4_ac21_a_valid_unimplemented_level_is_not_available(
-    open_api: Any, level_id: str
+    open_api: Any, monkeypatch: pytest.MonkeyPatch, level_id: str
 ):
+    h.simulate_unimplemented_hard(monkeypatch)  # S4-T18: Hard is implemented; simulate it not
     async with open_api() as env:
         response = await env.client.post("/api/games", json={"level": level_id})
         games = h.aapi.count_rows(env, "games")
@@ -81,7 +93,10 @@ async def test_s4_ac21_a_level_of_the_wrong_type_is_invalid_request_as_in_s1(ope
 
 
 @pytest.mark.anyio
-async def test_s4_ac21_no_hard_game_is_ever_created_through_the_api(open_api: Any):
+async def test_s4_ac21_no_unimplemented_level_game_is_ever_created_through_the_api(
+    open_api: Any, monkeypatch: pytest.MonkeyPatch
+):
+    h.simulate_unimplemented_hard(monkeypatch)
     async with open_api() as env:
         for level_id in ("hard", "x"):
             await env.client.post("/api/games", json={"level": level_id})
@@ -94,7 +109,10 @@ async def test_s4_ac21_no_hard_game_is_ever_created_through_the_api(open_api: An
 
 
 @pytest.mark.anyio
-async def test_s4_ac21_the_unavailable_level_does_not_wait_for_the_gate(open_api: Any):
+async def test_s4_ac21_the_unavailable_level_does_not_wait_for_the_gate(
+    open_api: Any, monkeypatch: pytest.MonkeyPatch
+):
+    h.simulate_unimplemented_hard(monkeypatch)
     async with open_api() as env:
         async with env.gate.hold():
             response = await env.client.post("/api/games", json={"level": "hard"})

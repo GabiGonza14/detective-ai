@@ -373,16 +373,19 @@ def test_s3_r11_feedback_allows_at_most_four_entries(contract: Any) -> None:
         model.model_validate(not_text)
 
 
-def test_s3_r11_case_names_are_bounded_to_four_suspects_and_four_locations(
+def test_s3_r11_case_names_are_bounded_to_five_suspects_and_four_locations(
     contract: Any,
 ) -> None:
-    # S4-D-10 (Issue #48): Medium has 4 suspects (MAX_SUSPECTS = 4); 5 are still invalid.
+    # S4-D-20 (Issue #50): Hard has 5 suspects (MAX_SUSPECTS = 5); 6 are invalid.
     model = contract.AccusationFeedbackRequest
-    assert contract.MAX_SUSPECTS == 4
+    assert contract.MAX_SUSPECTS == 5
     four_suspects = [*valid_request()["case"]["suspects"], "Dario Ruiz"]
     four_payload = with_value(valid_request(), ("case", "suspects"), four_suspects)
     assert len(model.model_validate(four_payload).case.suspects) == 4
-    too_many_suspects = [*four_suspects, "Elena Mora"]
+    five_suspects = [*four_suspects, "Elena Mora"]
+    five_payload = with_value(valid_request(), ("case", "suspects"), five_suspects)
+    assert len(model.model_validate(five_payload).case.suspects) == 5
+    too_many_suspects = [*five_suspects, "Fabio Lara"]
     suspects_payload = with_value(valid_request(), ("case", "suspects"), too_many_suspects)
     with pytest.raises(ValidationError):
         model.model_validate(suspects_payload)

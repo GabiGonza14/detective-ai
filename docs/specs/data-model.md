@@ -10,6 +10,21 @@
   `feat/slice-4-medium-level`: **sin cambio de esquema** (`user_version`
   sigue en 4); solo cambian los valores que se guardan (§3.1, §3.4, §3.5,
   §3.7 y §3.8).
+- **S4 B4 (Difícil, 12/12/2026, Issue #50, S4-T19′):** rama
+  `feat/slice-4-hard-level`. **Sin cambio de esquema** (`user_version`
+  sigue en 4). Prevalece sobre las menciones de «`hard` no es creable» de
+  §3.1 y de la tabla modelo → tabla:
+  - `games.level` admite `hard` (creable); `engine_version =
+    "facts-engine-4"` y `catalog_version = "hard-v1"` en Difícil. Fácil y
+    Medio guardan los mismos valores que antes.
+  - `EvidenceFact.directness` pasa a `Literal["direct", "indirect"]`
+    (S4-D-15). `indirect` solo aparece en Difícil y vive **dentro de**
+    `evidence_private.fact_json` (privada); no hay columna nueva ni
+    migración. El JSON de Fácil y Medio no cambia (hashes de 1.000 semillas
+    intactos).
+  - Un caso Difícil persiste 5 filas de sospechoso, 4 lugares y 8
+    evidencias en las mismas tablas. El acompañante de cada coartada solo
+    está en el texto (S4-D-16): no hay campo ni columna.
 - **Fuentes:** `schema.sql`, `schema_v2.sql`, `schema_v3.sql`,
   `schema_v4.sql`, `backend/app/domain/{notes,hints,levels}.py`, plan de S4
   §3.1 y §3.3,

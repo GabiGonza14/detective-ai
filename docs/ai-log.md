@@ -4643,6 +4643,23 @@
     prioridad);
   - complejidad cognitiva no medida con herramienta (pendiente de
     SonarCloud).
-- Evidencia: Issue #50, rama `feat/slice-4-hard-level`.
-- Estado: implementado, corregido, en verde y revisado; commit, push y PR
-  autorizados en el Gate B, pendientes de ejecutar.
+- SonarCloud (PR #51, commit `6647794`): Quality Gate fallido por Security
+  Rating C en código nuevo.
+  - 9 vulnerabilidades `python:S2245` en `facts_engine.py` (líneas 519, 522,
+    523, 528, 531, 550, 551, 572 y 763): llamadas al generador
+    `random.Random(seed)` del motor de Difícil, la misma clase aceptada el
+    05/12/2026 y en el PR #49. El 12/12/2026, por decisión del director, el
+    orquestador las marcó como *Accepted* desde el panel del navegador, con
+    la sesión del director, y un comentario que reutiliza la justificación
+    del 05/12/2026. No se usó `NOSONAR` ni se desactivó ninguna regla.
+    Después, el Quality Gate del PR quedó en OK (Security Rating A) y el
+    check de GitHub en «Quality Gate passed»;
+  - sin cambios ni aceptación (avisos de mantenibilidad): `_build_suspect`
+    con 14 parámetros (máximo 13, pendiente desde B3) y 21 avisos de estilo
+    en pruebas (aserciones compuestas, pruebas de excepción con varias
+    llamadas y un `try/except`); ninguna función con complejidad cognitiva
+    superior a 15.
+- Evidencia: Issue #50, rama `feat/slice-4-hard-level`, commit `6647794`,
+  PR #51.
+- Estado: implementado, corregido, en verde y revisado; PR #51 abierto,
+  Quality Gate de SonarCloud en OK, pendiente del merge del director.

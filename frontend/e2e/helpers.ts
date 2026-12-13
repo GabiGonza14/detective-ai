@@ -97,6 +97,33 @@ export function waitForGamesList(page: Page): Promise<Response> {
   );
 }
 
+// Issue #57 (Noir V3): the game view shows one scene at a time, reached from this nav.
+export const SCENE_NAV_NAME = "Escenas de la investigación";
+
+export type SceneName =
+  | "Oficina"
+  | "Expediente"
+  | "Interrogatorio"
+  | "Lugares"
+  | "Evidencias"
+  | "Cuaderno y pistas"
+  | "Acusación"
+  | "Resultados";
+
+export function sceneNav(page: Page): Locator {
+  return page.getByRole("navigation", { name: SCENE_NAV_NAME, exact: true });
+}
+
+export function sceneButton(page: Page, name: SceneName): Locator {
+  return sceneNav(page).getByRole("button", { name, exact: true });
+}
+
+export async function goToScene(page: Page, name: SceneName): Promise<void> {
+  const button = sceneButton(page, name);
+  await button.click();
+  await expect(button).toHaveAttribute("aria-current", "page");
+}
+
 export function interrogation(page: Page): Locator {
   return page.getByRole("region", { name: "Interrogatorio" });
 }
@@ -122,6 +149,7 @@ export function inspectedCounter(page: Page): Locator {
 }
 
 export async function inspectOne(page: Page): Promise<{ done: number; total: number }> {
+  await goToScene(page, "Lugares");
   const counter = inspectedCounter(page);
   const [done, total] = (await counter.innerText()).match(/\d+/g)?.map(Number) ?? [0, 0];
   expect(done, "there must be a location left to inspect").toBeLessThan(total);
@@ -131,12 +159,14 @@ export async function inspectOne(page: Page): Promise<{ done: number; total: num
 }
 
 export async function discoverEvidence(page: Page, min = 1): Promise<void> {
+  await goToScene(page, "Evidencias");
   if ((await evidenceCards(page).count()) >= min) return;
   await inspectOne(page);
   await discoverEvidence(page, min);
 }
 
 export async function selectSuspect(page: Page, name: string): Promise<void> {
+  await goToScene(page, "Interrogatorio");
   await interrogation(page)
     .getByRole("button", { name: new RegExp(`^${escapeRegExp(name)}`) })
     .click();
@@ -154,7 +184,7 @@ export async function askOne(page: Page, name: string, question: string): Promis
 }
 
 export async function accuse(page: Page): Promise<ResultDto> {
-  await page.getByRole("button", { name: "Acusar", exact: true }).click();
+  await goToScene(page, "Acusación");
   const f = accusationForm(page);
   await expect(f).toBeVisible();
   await expect

@@ -111,8 +111,23 @@ function resultRegion(page: Page): Locator {
   return page.getByRole("region", { name: "Resultado de la acusación", exact: true });
 }
 
+// Issue #57 (Noir V3): the game view shows one scene at a time, reached from the nav.
+// A reload or a new tab opens an open case on "Oficina" and a closed one on "Resultados".
+function sceneButton(page: Page, name: string): Locator {
+  return page
+    .getByRole("navigation", { name: "Escenas de la investigación", exact: true })
+    .getByRole("button", { name, exact: true });
+}
+
+async function goToScene(page: Page, name: string): Promise<void> {
+  const button = sceneButton(page, name);
+  await button.click();
+  await expect(button).toHaveAttribute("aria-current", "page");
+}
+
+// The old "Acusar" button is now the "Acusación" scene: enabled while the case is open.
 function accuseButton(page: Page): Locator {
-  return page.getByRole("button", { name: "Acusar", exact: true });
+  return sceneButton(page, "Acusación");
 }
 
 function submitButton(page: Page): Locator {
@@ -134,6 +149,7 @@ async function createGame(
   await page.goto(`${VALID}/`);
   await page.getByRole("button", { name: /Fácil/ }).click();
   await expect(page).toHaveURL(GAME_URL, { timeout: 30_000 });
+  await goToScene(page, "Interrogatorio");
   await expect(panel(page)).toBeVisible();
   await tracker.settle();
   const matches = tracker.records.filter(
@@ -146,6 +162,7 @@ async function createGame(
 }
 
 async function inspectNext(page: Page): Promise<void> {
+  await goToScene(page, "Lugares");
   const counter = page.getByText(/^\d+ de \d+ lugares inspeccionados$/);
   const [done, total] = (await counter.innerText()).match(/\d+/g)?.map(Number) ?? [0, 0];
   expect(done, "there must be a location left to inspect").toBeLessThan(total);
@@ -155,14 +172,16 @@ async function inspectNext(page: Page): Promise<void> {
 
 // Inspects locations one by one until at least `min` pieces of evidence are shown.
 async function discoverEvidence(page: Page, min = 1): Promise<void> {
+  await goToScene(page, "Evidencias");
   while ((await evidenceCards(page).count()) < min) {
     await inspectNext(page);
+    await goToScene(page, "Evidencias");
   }
   expect(await evidenceCards(page).count()).toBeGreaterThanOrEqual(min);
 }
 
 async function openAccusation(page: Page): Promise<void> {
-  await accuseButton(page).click();
+  await goToScene(page, "Acusación");
   await expect(form(page)).toBeVisible();
   // The motive catalog is loaded once the select has more than the placeholder.
   await expect
@@ -250,11 +269,9 @@ async function expectResultShown(page: Page, result: ResultDto): Promise<void> {
 }
 
 async function expectClosedMode(page: Page, previousQuestion: string, name: string): Promise<void> {
+  await goToScene(page, "Interrogatorio");
   await expect(
     page.getByText("La investigación está cerrada: ya no se pueden enviar mensajes."),
-  ).toBeVisible();
-  await expect(
-    page.getByText("La investigación está cerrada: ya no se pueden inspeccionar lugares."),
   ).toBeVisible();
 
   // Previous conversation still readable; sending is disabled.
@@ -270,6 +287,10 @@ async function expectClosedMode(page: Page, previousQuestion: string, name: stri
   await expect(panel(page).getByRole("button", { name: "Enviar pregunta" })).toBeDisabled();
 
   // Inspection is disabled for every location not yet inspected.
+  await goToScene(page, "Lugares");
+  await expect(
+    page.getByText("La investigación está cerrada: ya no se pueden inspeccionar lugares."),
+  ).toBeVisible();
   const pending = inspectButtons(page);
   expect(await pending.count(), "a location must remain uninspected").toBeGreaterThan(0);
   for (const b of await pending.all()) {
@@ -277,16 +298,19 @@ async function expectClosedMode(page: Page, previousQuestion: string, name: stri
   }
 
   // Case file and evidence remain visible; no new accusation is offered.
+  await goToScene(page, "Expediente");
   await expect(page.getByRole("heading", { name: "Víctima" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Objeto robado" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sospechosos" })).toBeVisible();
+  await goToScene(page, "Evidencias");
   await expect(page.getByRole("heading", { name: "Evidencias descubiertas" })).toBeVisible();
   expect(await evidenceCards(page).count()).toBeGreaterThan(0);
-  await expect(accuseButton(page)).toHaveCount(0);
+  await expect(accuseButton(page)).toBeDisabled();
   await expect(form(page)).toHaveCount(0);
 }
 
 async function askOne(page: Page, name: string, question: string): Promise<void> {
+  await goToScene(page, "Interrogatorio");
   await panel(page)
     .getByRole("button", { name: new RegExp(`^${escapeRegExp(name)}`) })
     .click();
@@ -314,7 +338,7 @@ test.describe("slice 3 accusation and evaluation end to end (fake provider)", ()
     const tracker = trackApi(page);
     await createGame(page, tracker);
     await discoverEvidence(page, 1);
-    await expect(accuseButton(page)).toBeVisible();
+    await expect(accuseButton(page)).toBeEnabled();
     await expect(resultRegion(page)).toHaveCount(0);
 
     await openAccusation(page);
@@ -333,7 +357,8 @@ test.describe("slice 3 accusation and evaluation end to end (fake provider)", ()
     );
     await expect(resultRegion(page)).toContainText(filled.reasoning);
     await expect(form(page)).toHaveCount(0);
-    await expect(accuseButton(page)).toHaveCount(0);
+    await expect(accuseButton(page)).toBeDisabled();
+    await expect(sceneButton(page, "Resultados")).toHaveAttribute("aria-current", "page");
     await tracker.settle();
   });
 
@@ -383,7 +408,8 @@ test.describe("slice 3 accusation and evaluation end to end (fake provider)", ()
     await expect(resultRegion(tab)).toBeVisible();
     await expectResultShown(tab, result);
     expect(await resultRegion(tab).innerText()).toBe(before);
-    await expect(accuseButton(tab)).toHaveCount(0);
+    await expect(accuseButton(tab)).toBeDisabled();
+    await expect(sceneButton(tab, "Resultados")).toHaveAttribute("aria-current", "page");
 
     await second.settle();
     const gets = second.records.filter(

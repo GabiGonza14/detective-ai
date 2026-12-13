@@ -123,6 +123,16 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// Issue #57 (Noir V3): the game view shows one scene at a time, reached from the nav.
+// A reload or a new tab always opens an open case on "Oficina".
+async function goToScene(page: Page, name: string): Promise<void> {
+  const button = page
+    .getByRole("navigation", { name: "Escenas de la investigación", exact: true })
+    .getByRole("button", { name, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-current", "page");
+}
+
 function panel(page: Page): Locator {
   return page.getByRole("region", { name: "Interrogatorio" });
 }
@@ -147,6 +157,7 @@ async function createGame(page: Page): Promise<{ gameUrl: string; caseDto: CaseD
   await page.goto(`${VALID}/`);
   await page.getByRole("button", { name: /Fácil/ }).click();
   await expect(page).toHaveURL(GAME_URL, { timeout: 30_000 });
+  await goToScene(page, "Interrogatorio");
   await expect(panel(page)).toBeVisible();
   await tracker.settle();
   const caseDto = lastJson<CaseDto>(
@@ -246,6 +257,7 @@ test.describe("slice 2 interrogation end to end (fake provider)", () => {
     // Reload: histories are rebuilt from the server.
     await page.reload();
     await expect(page).toHaveURL(gameUrl);
+    await goToScene(page, "Interrogatorio");
     await expect(panel(page)).toBeVisible();
     for (const name of names) {
       await openSuspect(page, name);
@@ -259,6 +271,7 @@ test.describe("slice 2 interrogation end to end (fake provider)", () => {
     const tab = await context.newPage();
     const second = trackApi(tab);
     await tab.goto(gameUrl);
+    await goToScene(tab, "Interrogatorio");
     await expect(panel(tab)).toBeVisible();
     for (const name of names) {
       await openSuspect(tab, name);

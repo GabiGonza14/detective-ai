@@ -12,7 +12,10 @@ function verdictLabel(correct: boolean): string {
 export default function ResultView({ result, hintsUsed }: Readonly<Props>) {
   const { culprit, motive, evidence, accusation, feedback, solution } = result;
   return (
-    <section aria-label="Resultado de la acusación" className="result">
+    <section
+      aria-label="Resultado de la acusación"
+      className={culprit.correct ? "result result-solved" : "result result-unsolved"}
+    >
       <h3>Resultado de la acusación</h3>
       <h4>{result.verdict}</h4>
       <p>{`Puntuación: ${String(result.score)}/100`}</p>

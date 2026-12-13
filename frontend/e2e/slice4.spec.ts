@@ -10,6 +10,7 @@ import {
   conversationOf,
   discoverEvidence,
   evidenceCards,
+  goToScene,
   inspectOne,
   inspectedCounter,
   interrogation,
@@ -57,9 +58,7 @@ async function createGame(
   await page.goto(`${VALID}/`);
   await page.getByRole("button", { name: /^Fácil/ }).click();
   await expect(page).toHaveURL(GAME_URL, { timeout: 30_000 });
-  await expect(interrogation(page)).toBeVisible();
-  await expect(notesRegion(page).getByText("Cargando notas…")).toHaveCount(0);
-  await expect(hintsRegion(page).getByText("Cargando pistas…")).toHaveCount(0);
+  await waitLoaded(page);
   await tracker.settle();
   const matches = tracker.records.filter(
     (r) => r.method === "GET" && GAME_URL.test(new URL(r.url).pathname),
@@ -71,14 +70,18 @@ async function createGame(
   return { gameUrl, gameId: gameUrl.split("/").pop() ?? "", caseDto };
 }
 
+// Leaves the game on the "Cuaderno y pistas" scene (a reload always returns to "Oficina").
 async function waitLoaded(page: Page): Promise<void> {
+  await goToScene(page, "Interrogatorio");
   await expect(interrogation(page)).toBeVisible();
+  await goToScene(page, "Cuaderno y pistas");
   await expect(notesRegion(page)).toBeVisible();
   await expect(notesRegion(page).getByText("Cargando notas…")).toHaveCount(0);
   await expect(hintsRegion(page).getByText("Cargando pistas…")).toHaveCount(0);
 }
 
 async function addNote(page: Page, text: string): Promise<void> {
+  await goToScene(page, "Cuaderno y pistas");
   const created = waitForPost(page, "/notes");
   await notesRegion(page).getByLabel("Nueva nota").fill(text);
   await notesRegion(page).getByRole("button", { name: "Añadir nota" }).click();
@@ -87,6 +90,7 @@ async function addNote(page: Page, text: string): Promise<void> {
 }
 
 async function askHint(page: Page): Promise<void> {
+  await goToScene(page, "Cuaderno y pistas");
   const before = await obtainedHints(page).count();
   const created = waitForPost(page, "/hints");
   await hintButton(page).click();
@@ -142,15 +146,18 @@ async function buildProgress(page: Page, tracker: Tracker): Promise<{
 
 async function expectRestored(page: Page, p: Progress): Promise<void> {
   await waitLoaded(page);
+  await goToScene(page, "Lugares");
   await expect(inspectedCounter(page)).toHaveText(
     `${p.done} de ${p.total} lugares inspeccionados`,
   );
+  await goToScene(page, "Evidencias");
   await expect(evidenceCards(page)).toHaveCount(p.evidenceCount);
   await selectSuspect(page, p.suspectName);
   const conversation = conversationOf(page, p.suspectName);
   for (const q of p.questions) {
     await expect(conversation).toContainText(q);
   }
+  await goToScene(page, "Cuaderno y pistas");
   await expect(savedNotes(page)).toContainText(p.note);
   await expect(obtainedHints(page)).toHaveCount(1);
   await expect(obtainedHints(page).first()).toHaveText(p.hintText);
@@ -218,9 +225,11 @@ test.describe("slice 4 notes, hints, saved games and levels end to end (fake pro
     await page.reload();
     await expect(page).toHaveURL(gameUrl);
     await waitLoaded(page);
+    await goToScene(page, "Lugares");
     await expect(inspectedCounter(page)).toHaveText(
       `${inspected.done} de ${inspected.total} lugares inspeccionados`,
     );
+    await goToScene(page, "Evidencias");
     await expect(evidenceCards(page)).toHaveCount(evidenceAfterInspect);
 
     // Turn.
@@ -309,6 +318,7 @@ test.describe("slice 4 notes, hints, saved games and levels end to end (fake pro
 
     await page.reload();
     await expect(page).toHaveURL(gameUrl);
+    // A closed game opens directly on the "Resultados" scene.
     await expect(resultRegion(page)).toBeVisible();
     await waitLoaded(page);
 
@@ -326,6 +336,7 @@ test.describe("slice 4 notes, hints, saved games and levels end to end (fake pro
     await expect(hintButton(page)).toHaveCount(0);
 
     // Result shows verdict, score and hints used.
+    await goToScene(page, "Resultados");
     const region = resultRegion(page);
     await expect(region.getByRole("heading", { level: 4, name: result.verdict, exact: true })).toBeVisible();
     await expect(region.locator(":scope > p").filter({ hasText: /^Puntuación:/ })).toHaveText(

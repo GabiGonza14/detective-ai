@@ -17,6 +17,7 @@ import {
   installFakeApi,
   jsonResponse,
 } from "./helpers";
+import { goToScene } from "./sceneHelpers";
 
 beforeEach(() => {
   window.history.replaceState(null, "", `/games/${GAME_ID}`);
@@ -59,6 +60,7 @@ async function openWithPendingInspection(): Promise<{
   );
   render(<App />);
   await screen.findByRole("heading", { level: 2, name: TITLE });
+  goToScene("Lugares");
   return { pending, inspectionCalls: () => inspections };
 }
 

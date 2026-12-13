@@ -17,6 +17,7 @@ import {
   installFakeApi,
 } from "./helpers";
 import type { FakeApiOptions } from "./helpers";
+import { goToScene } from "./sceneHelpers";
 
 beforeEach(() => {
   window.history.replaceState(null, "", `/games/${GAME_ID}`);
@@ -34,7 +35,9 @@ async function openCaseFile(options: FakeApiOptions = {}): Promise<void> {
   await screen.findByRole("heading", { level: 2, name: TITLE });
 }
 
+/** Inspects from the "Lugares" scene (the only place with inspect buttons). */
 function inspect(index: number): void {
+  goToScene("Lugares");
   fireEvent.click(
     screen.getByRole("button", { name: `Inspeccionar ${LOCATIONS[index].name}` }),
   );
@@ -48,6 +51,7 @@ function evidenceDescriptions(locationIndex: number): string[] {
 
 /** The ordered list that holds the discovered evidence. */
 function evidenceItems(): HTMLElement[] {
+  goToScene("Evidencias");
   const section = screen
     .getByRole("heading", { level: 3, name: "Evidencias descubiertas" })
     .closest("section");

@@ -62,6 +62,7 @@ import {
   makeResult,
 } from "./accusationHelpers";
 import type { AccusationApiOptions } from "./accusationHelpers";
+import { goToScene, sceneButton } from "./sceneHelpers";
 
 beforeEach(() => {
   window.history.replaceState(null, "", `/games/${GAME_ID}`);
@@ -82,7 +83,15 @@ async function openApp(options: AccusationApiOptions = {}) {
   return api;
 }
 
-const accuseButton = () => screen.queryByRole("button", { name: "Acusar" });
+/*
+ * Issue #57 (Noir V3): the intermediate "Acusar" button no longer exists. The
+ * accusation form is the "Acusación" scene, reached from the scene navigation
+ * and only while the game is open.
+ */
+const accusationOpen = () => !sceneButton("Acusación").disabled;
+const openAccusation = () => {
+  goToScene("Acusación");
+};
 
 async function fillAndSubmit() {
   await screen.findByRole("option", { name: MOTIVES[0].label });
@@ -99,22 +108,22 @@ async function fillAndSubmit() {
 }
 
 describe("accuse action while the game is open (S3-AC-1, S3-R-1)", () => {
-  it("test_s3t13_ac1_accuse_button_is_visible_on_an_open_game_without_prior_actions", async () => {
+  it("test_s3t13_ac1_accusation_scene_is_available_on_an_open_game_without_prior_actions", async () => {
     const { calls } = await openApp();
-    expect(accuseButton()).not.toBeNull();
+    expect(accusationOpen()).toBe(true);
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("test_s3t13_ac1_clicking_accuse_opens_the_form_with_3_suspects", async () => {
+  it("test_s3t13_ac1_opening_the_accusation_scene_shows_the_form_with_3_suspects", async () => {
     await openApp({ inspected: [LOCATIONS[0].id] });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     const form = await screen.findByRole("form", { name: "Acusación final" });
     expect(within(form).getAllByRole("radio")).toHaveLength(3);
   });
 
   it("test_s3t13_ac1_without_discovered_evidence_the_form_warns_and_blocks_submit", async () => {
     await openApp();
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     const form = await screen.findByRole("form", { name: "Acusación final" });
     expect(within(form).getByText(/no has descubierto evidencias/i)).toBeTruthy();
     expect(
@@ -125,7 +134,7 @@ describe("accuse action while the game is open (S3-AC-1, S3-R-1)", () => {
 
   it("test_s3t13_ac1_form_offers_only_discovered_evidence", async () => {
     await openApp({ inspected: [LOCATIONS[0].id] });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     const form = await screen.findByRole("form", { name: "Acusación final" });
     const group = within(within(form).getByRole("group", { name: /Evidencias/ }));
     expect(group.getAllByRole("checkbox")).toHaveLength(2);
@@ -137,14 +146,38 @@ describe("accuse action while the game is open (S3-AC-1, S3-R-1)", () => {
 describe("accusing and closing (S3-AC-2 UI, S3-AC-19, S3-AC-28)", () => {
   it("test_s3t13_ac3_successful_accusation_shows_results_and_closes_the_game", async () => {
     const { calls } = await openApp({ inspected: ALL_LOCATION_IDS });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     await fillAndSubmit();
     const region = await screen.findByRole("region", { name: RESULT_REGION });
     expect(within(region).getByRole("heading", { level: 4, name: "Caso resuelto" })).toBeTruthy();
     expect(accusationPosts(calls)).toHaveLength(1);
-    expect(accuseButton()).toBeNull();
+    expect(accusationOpen()).toBe(false);
     expect(screen.queryByRole("form", { name: "Acusación final" })).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: TITLE })).toBeTruthy();
+  });
+
+  it("test_issue57_accepted_accusation_moves_the_view_to_resultados", async () => {
+    await openApp({ inspected: ALL_LOCATION_IDS });
+    openAccusation();
+    await fillAndSubmit();
+    await screen.findByRole("region", { name: RESULT_REGION });
+    expect(sceneButton("Resultados").getAttribute("aria-current")).toBe("page");
+    expect(sceneButton("Resultados").disabled).toBe(false);
+    expect(sceneButton("Acusación").hasAttribute("aria-current")).toBe(false);
+    expect(sceneButton("Acusación").disabled).toBe(true);
+  });
+
+  it("test_issue57_game_closed_409_also_moves_the_view_to_resultados", async () => {
+    await openApp({
+      inspected: ALL_LOCATION_IDS,
+      postAccusation: () =>
+        errorResponse(409, "GAME_CLOSED", "La investigación está cerrada."),
+    });
+    openAccusation();
+    await fillAndSubmit();
+    await screen.findByRole("region", { name: RESULT_REGION });
+    expect(sceneButton("Resultados").getAttribute("aria-current")).toBe("page");
+    expect(sceneButton("Acusación").disabled).toBe(true);
   });
 
   it("test_s3t13_ac28_game_closed_409_on_submit_loads_the_saved_result", async () => {
@@ -157,11 +190,11 @@ describe("accusing and closing (S3-AC-2 UI, S3-AC-19, S3-AC-28)", () => {
           "La investigación está cerrada: ya presentaste tu acusación. Consulta el resultado.",
         ),
     });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     await fillAndSubmit();
     await screen.findByRole("region", { name: RESULT_REGION });
     expect(accusationGets(calls)).toHaveLength(1);
-    expect(accuseButton()).toBeNull();
+    expect(accusationOpen()).toBe(false);
   });
 
   it("test_s3t13_ac28_validation_error_keeps_the_form_and_the_game_open", async () => {
@@ -170,7 +203,7 @@ describe("accusing and closing (S3-AC-2 UI, S3-AC-19, S3-AC-28)", () => {
       postAccusation: () =>
         errorResponse(422, "INVALID_ACCUSATION", "Revisa la acusación: faltan datos."),
     });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     await fillAndSubmit();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Revisa la acusación: faltan datos.");
@@ -197,7 +230,7 @@ describe("closed game on load: reload or URL (S3-AC-29, S3-R-31)", () => {
     expect(text).toContain(SOLUTION.method);
     expect(text).toContain(SOLUTION.motive);
     expect(text).toContain("Puntuación: 80/100");
-    expect(accuseButton()).toBeNull();
+    expect(accusationOpen()).toBe(false);
   });
 
   it("test_s3t13_ac29_reloading_shows_the_same_result_without_new_accusation_post", async () => {
@@ -215,8 +248,16 @@ describe("closed game on load: reload or URL (S3-AC-29, S3-R-31)", () => {
   it("test_s3t13_ac19_closed_game_keeps_case_file_and_discovered_evidence_visible", async () => {
     await openApp({ closed: true, inspected: ALL_LOCATION_IDS });
     await screen.findByRole("region", { name: RESULT_REGION });
-    for (const heading of ["Víctima", "Objeto robado", "Sospechosos", "Lugares", "Evidencias descubiertas"]) {
-      expect(screen.getByRole("heading", { level: 3, name: heading })).toBeTruthy();
+    const headingsByScene = [
+      ["Expediente", ["Víctima", "Objeto robado", "Sospechosos"]],
+      ["Lugares", ["Lugares"]],
+      ["Evidencias", ["Evidencias descubiertas"]],
+    ] as const;
+    for (const [scene, headings] of headingsByScene) {
+      goToScene(scene);
+      for (const heading of headings) {
+        expect(screen.getByRole("heading", { level: 3, name: heading })).toBeTruthy();
+      }
     }
     const evidenceSection = screen
       .getByRole("heading", { level: 3, name: "Evidencias descubiertas" })
@@ -232,6 +273,7 @@ describe("closed game on load: reload or URL (S3-AC-29, S3-R-31)", () => {
       inspected: [LOCATIONS[0].id],
     });
     await screen.findByRole("region", { name: RESULT_REGION });
+    goToScene("Lugares");
     for (const location of LOCATIONS.slice(1)) {
       const button = screen.getByRole("button", {
         name: `Inspeccionar ${location.name}`,
@@ -253,6 +295,7 @@ describe("closed game on load: reload or URL (S3-AC-29, S3-R-31)", () => {
       turns: TURNS,
     });
     await screen.findByRole("region", { name: RESULT_REGION });
+    goToScene("Interrogatorio");
     const panel = within(screen.getByRole("region", { name: "Interrogatorio" }));
     fireEvent.click(panel.getByRole("button", { name: new RegExp(MARTIN.name) }));
     const history = await panel.findByRole("list", {
@@ -339,7 +382,7 @@ describe("solution protection before closing (S3-AC-17 UI side, S3-R-17)", () =>
 
   it("test_s3t13_ac17_open_accusation_form_dom_has_no_solution_data", async () => {
     const { calls } = await openApp({ inspected: ALL_LOCATION_IDS });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     await screen.findByRole("option", { name: MOTIVES[0].label });
     expectNoSolutionInDom();
     expect(accusationGets(calls)).toHaveLength(0);
@@ -348,7 +391,7 @@ describe("solution protection before closing (S3-AC-17 UI side, S3-R-17)", () =>
 
   it("test_s3t13_ac17_motive_options_are_the_same_catalog_regardless_of_the_game", async () => {
     await openApp({ inspected: ALL_LOCATION_IDS });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     await screen.findByRole("option", { name: MOTIVES[0].label });
     const options = within(screen.getByLabelText("Motivo") as HTMLElement)
       .getAllByRole("option")
@@ -359,13 +402,13 @@ describe("solution protection before closing (S3-AC-17 UI side, S3-R-17)", () =>
 
   it("test_s3t13_ac17_cancelling_the_form_does_not_load_the_result", async () => {
     const { calls } = await openApp({ inspected: ALL_LOCATION_IDS });
-    fireEvent.click(accuseButton() as HTMLElement);
+    openAccusation();
     await screen.findByRole("option", { name: MOTIVES[0].label });
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => {
       expect(screen.queryByRole("form", { name: "Acusación final" })).toBeNull();
     });
-    expect(accuseButton()).not.toBeNull();
+    expect(accusationOpen()).toBe(true);
     expect(accusationGets(calls)).toHaveLength(0);
     expectNoSolutionInDom();
   });

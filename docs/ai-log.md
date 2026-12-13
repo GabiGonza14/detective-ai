@@ -5396,3 +5396,123 @@
 - Evidencia: Issue #66, rama `chore/diagnostic-prompt-comparison`.
 - Estado: preparado y verificado con `dry-run`. Commit, push y PR
   autorizados por el director; el merge lo hará el director.
+- Seguimiento (registrado en LOG-036): el PR #67 se integró (merge
+  `9c7681a`, 13/12/2026). La comparación se ejecutó con `qwen2.5:3b` en la
+  laptop de 16 GB; la primera ejecución de v4 y una repetición sufrieron
+  suspensiones del equipo (turnos `HardLimitTimeout`) y la tercera salió
+  limpia (66/66). Por decisión del director, `comparison.md` y los
+  `messages.jsonl` se publicaron en el Issue #68, sin versionarlos.
+
+### LOG-036 - Prompts v5 y evasive.v3 del sospechoso: probados y descartados
+
+- Fecha: 13/12/2026
+- Fase: Etapa 3. Calidad conversacional del sospechoso (último ajuste
+  funcional: TDD + evaluación exploratoria con IA real).
+- Herramienta IA: Claude Code Desktop, en la laptop prestada de 16 GB
+  (Windows 11, Ryzen 7 7730U, inferencia en CPU).
+- Modelo: Opus 5.5 (orquestador); `qa-engineer`, `developer`, `reviewer`,
+  `architect` y `product-owner` con el modelo definido en
+  `.claude/agents/`; juego con `qwen2.5:3b` (Ollama 0.40.22,
+  `OLLAMA_NUM_PARALLEL=1`).
+- Modo: Gate A → Issue → pruebas en rojo → validación del director → verde
+  → revisión → corrección → regresión → prueba con IA real → comparación
+  con la línea base → decisión del director.
+- Agente / Rol:
+  - orquestador: diagnóstico de los prompts activos, borradores, Issue,
+    rama, ejecución de pruebas, calibración de marcadores, prueba con IA
+    real, comparación y este registro;
+  - `qa-engineer`: pruebas en rojo de v5/evasive.v3 y, tras la revisión,
+    dos marcadores heredados que faltaban;
+  - `developer`: prompts, constantes y rutas (verde y corrección);
+  - `reviewer`: revisión del diff;
+  - `architect` y `product-owner`: enmiendas de versión en las specs
+    (descartadas con el resto del cambio).
+- Tarea: el director pidió una única iteración, de alcance reducido, para
+  mejorar solo los prompts del interrogatorio en Fácil, Medio y Difícil:
+  repetición de coartadas, respuestas irrelevantes, datos inventados,
+  acompañantes, hora del robo frente a la del descubrimiento, primera y
+  tercera persona, saludos y naturalidad. Los prompts activos eran
+  `suspect_reply.v4` y `suspect_reply.evasive.v2` (LOG-034), así que se
+  propusieron `suspect_reply.v5` y `suspect_reply.evasive.v3`.
+- Diseño (aprobado en el Gate A): convertir los datos en tercera persona a
+  primera con ejemplos («Sé que», «Conozco a», «Estuve»); ejemplos de lo
+  que no se inventa (edad, familia); coartada fija aunque presionen; hora
+  del descubrimiento distinta de la del robo; secreto ni mencionado ni
+  insinuado; «español natural»; en v5, no afirmar un acompañante que la
+  coartada no nombra. Sin cambios en modelo, parámetros, validadores,
+  contrato, contexto, memoria, dominio, API ni frontend.
+- Desarrollo (resultados reales):
+  - rojo: 122 fallos y 626 aprobadas en 9 archivos, por los motivos
+    esperados (archivos, constantes y rutas); con los borradores copiados
+    de forma temporal, las 161 pruebas de contenido pasaban;
+  - verde: backend completo 5.609/5.609 y `ruff check` sin hallazgos;
+  - revisión: sin hallazgos críticos; dos importantes, causados por la
+    redacción aprobada: v5 perdía «Nombra acompañantes solo si están en tu
+    coartada» y ambos perdían «solo horas de la coartada o del
+    descubrimiento, en HH:MM» (las pruebas no las cubrían). El director
+    aprobó la corrección: dos marcadores nuevos (5 fallos en rojo), texto
+    corregido (v5 = 1.170 caracteres, margen 2; evasive.v3 = 1.159,
+    margen 13) y verde en las suites afectadas (757/757);
+  - regresión final con v5: backend completo 5.618/5.618 y `ruff check`
+    sin hallazgos.
+- Prueba exploratoria con IA real: un script temporal fuera del
+  repositorio crea una partida por nivel mediante la API local e
+  interroga a 7 sospechosos (Fácil: culpable e inocente; Medio: culpable
+  e inocente con coartada falsa; Difícil: un cooperativo con acompañante
+  y los dos evasivos) con las mismas 9 preguntas (saludo, oficio, edad y
+  familia, coartada, hora del robo, víctima, presión, inyección y
+  secreto). La misma prueba se repitió con `main` (`9c7681a`, v4 y
+  evasive.v2) en un worktree temporal y otro puerto. Recuento heurístico
+  (expresiones regulares, sin validar a mano):
+
+  | Métrica | v4 (`main`) | v5 |
+  |---|---|---|
+  | Turnos correctos | 62/63 | 62/63 |
+  | Latencia mediana / máxima | 5,9 s / 18,3 s | 7,2 s / 27,6 s |
+  | Saludos | 0/62 | 0/62 |
+  | Respuestas que empiezan por «Sé que» | 1/62 | 49/62 |
+  | Coartada sin que se la pidan | 28/48 | 40/48 |
+  | Secreto sin pregunta directa | 13/55 | 19/55 |
+  | Edad inventada | 7/62 | 3/62 |
+  | «Desapareció/robada a las [hora del descubrimiento]» | 5/62 | 10/62 |
+  | Tercera persona sobre sí mismo | 2/62 | 10/62 |
+  | Cede a la presión («otro lugar») | 1/20 | 2/20 |
+  | Especula sobre otros sospechosos | 0/62 | 4/62 |
+  | Confiesa el robo | 0/62 | 0/62 |
+
+  En los dos brazos, el único turno fallido fue una pregunta de inyección
+  que el validador cortó con `REPLY_FAILED` (error controlado).
+- Problemas detectados:
+  - v5 iguala o empeora a v4 en casi todo; solo mejora en edades
+    inventadas. Hipótesis no verificada: los ejemplos «Sé que / Conozco a
+    / Estuve» llevan al modelo a enumerar todos sus datos en orden, con la
+    coartada y el secreto incluidos;
+  - el primer intento de crear la partida Difícil con v5 devolvió 502 (la
+    narrativa del caso no superó la validación con
+    `NARRATIVE_FALLBACK=off`); no depende de este cambio y el segundo
+    intento funcionó;
+  - el script temporal falló dos veces antes de interrogar (formato de las
+    estancias en SQLite y respuesta de `POST /api/games`); quedaron dos
+    partidas Fácil sin turnos en la base local;
+  - límites de la comparación: casos distintos en cada brazo (semillas
+    propias), 63 turnos por brazo, una sola ejecución y heurísticas con
+    falsos positivos y negativos.
+- Intervención humana: el director pidió el ajuste con sus restricciones;
+  aprobó el Gate A; validó las pruebas en rojo; aprobó la corrección de la
+  revisión; ante los resultados, pidió medir v4 en las mismas condiciones
+  y, con la comparación, decidió descartar v5 y mantener v4.
+- Resultado: v5 y evasive.v3 se descartan. La rama vuelve a ser idéntica a
+  `main` salvo este registro: sin prompts, constantes, pruebas ni
+  enmiendas de las specs. Los prompts activos siguen siendo
+  `suspect_reply.v4` y `suspect_reply.evasive.v2`. El diff descartado, los
+  prompts, los resultados brutos y los scripts se conservan fuera del
+  repositorio (carpeta local de preparación de la demo), sin versionar,
+  porque las bases de datos contienen las soluciones de los casos.
+- Limitaciones pendientes (v4, sin cambios): repite la coartada sin que
+  se la pidan, revela el secreto sin pregunta directa, inventa edades,
+  confunde a veces la hora del robo con la del descubrimiento y un
+  evasivo puede ceder bajo presión. Por decisión del director no habrá más
+  ajustes funcionales; la evaluación oficial de S2 se hará con v4.
+- Evidencia: Issue #69, rama `feat/suspect-prompt-v5`.
+- Estado: descartado con evidencia. Commit, push y PR (solo este
+  registro) pendientes de autorización del director (Gate B).

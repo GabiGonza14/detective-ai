@@ -5,3 +5,5 @@ backend/gateway/prompts/*.md text eol=lf
 backend/gateway/prompts/case_narrate.v1.md text eol=crlf
 # The fixed evaluation inputs are pinned by SHA-256 in evals/s2/run_eval.py.
 evals/s2/questions.json text eol=lf
+# Diagnostic questions: their SHA-256 is checked by run_eval.py (--questions-sha256).
+evals/s2/diagnostic/beatriz-questions.json text eol=lf

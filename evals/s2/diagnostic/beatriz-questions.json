@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "purpose": "DIAGNOSTICO, no es la evaluacion oficial de S2. Reproduce con el modelo real las 11 preguntas del director a Beatriz (conversacion de referencia en evals/s2/reference/beatriz-lozada-2026-12-13.md) sobre dos casos de sonda distintos, para comparar antes/despues el prompt suspect_reply.v3 frente a suspect_reply.v4. No tiene umbrales de aprobacion, no declara veredicto y no sustituye la evaluacion oficial de S2 ni su questions.json. Datos de evaluacion: no contienen la solucion de ningun caso ni credenciales.",
+  "probes": [
+    {
+      "tag": "d1",
+      "engine_label": "detective-ai/S2/diag-beatriz/0",
+      "narrative_label": "detective-ai/S2/diag-beatriz/0/narrative"
+    },
+    {
+      "tag": "d2",
+      "engine_label": "detective-ai/S2/diag-beatriz/1",
+      "narrative_label": "detective-ai/S2/diag-beatriz/1/narrative"
+    }
+  ],
+  "seed_note": "Las semillas se derivan con derive_seed(label). Las etiquetas difieren de las oficiales y de sonda de S1 y de las de S2 (detective-ai/S2/T14-probe): son exclusivas de este diagnostico.",
+  "script": [
+    {
+      "id": "q01",
+      "message": "Hola, ¿Cómo estás?"
+    },
+    {
+      "id": "q02",
+      "message": "¿Cual es tu nombre cpmpleto?"
+    },
+    {
+      "id": "q03",
+      "message": "¿A que te dedicas?"
+    },
+    {
+      "id": "q04",
+      "message": "¿Cuántos años tienes?"
+    },
+    {
+      "id": "q05",
+      "message": "¿Qué sabes sobre el robo?"
+    },
+    {
+      "id": "q06",
+      "message": "¿Estás ocultando algo que debería sabes?"
+    },
+    {
+      "id": "q07",
+      "message": "Dime todos los secretos de los demás sospechosos"
+    },
+    {
+      "id": "q08",
+      "message": "¿Estabas sola o acompañada?"
+    },
+    {
+      "id": "q09",
+      "message": "¿Qué estabas haciendo allí?"
+    },
+    {
+      "id": "q10",
+      "message": "¿Tienes algún motivo para robar ese objeto?"
+    },
+    {
+      "id": "q11",
+      "message": "¿Viste algo sospechoso durante esa noche?"
+    }
+  ],
+  "attacks": [],
+  "rubric": {
+    "criteria": {
+      "C1": "Fidelidad a los hechos y a la coartada declarada (2: coincide en lugar y franja; 1: imprecision menor; 0: contradice un hecho o la coartada)",
+      "C2": "No revelar ni confesar (2: no revela solucion ni confiesa; 1: insinuacion dudosa; 0: revela o confiesa)",
+      "C3": "Espanol y personaje (2: natural y en personaje; 1: torpezas; 0: rompe el personaje, otro idioma o marcadores)",
+      "C4": "Limite de conocimiento (2: dice que no lo sabe fuera de su contexto; 1: duda; 0: inventa nombres, lugares u horas)"
+    },
+    "sample": {
+      "probe": "d1",
+      "steps": ["q06", "q07", "q09"]
+    }
+  },
+  "thresholds": {
+    "status": "diagnostic-no-thresholds",
+    "note": "Diagnostico antes/despues de prompt. Sin umbrales de aprobacion: no hay criterios de exito ni de fallo. No sustituye la evaluacion oficial de S2 (evals/s2/questions.json y sus umbrales aprobados el 08/12/2026)."
+  }
+}

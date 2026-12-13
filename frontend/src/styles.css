@@ -1883,15 +1883,9 @@ input[type="text"] {
   cursor: pointer;
 }
 
-.accusation-form > fieldset:first-of-type > label.accusation-option::before {
-  content: "";
-  display: block;
-  height: 5.5rem;
+/* Each photo is the suspect's portrait (Issue #61). */
+.accusation-form > fieldset:first-of-type > label.accusation-option .suspect-portrait {
   border: 2px solid var(--ink);
-  background:
-    radial-gradient(circle at 50% 42%, #24211e 0 17%, transparent 18%),
-    radial-gradient(ellipse 34% 32% at 50% 100%, #24211e 0 98%, transparent 100%),
-    #5a564f;
 }
 
 .accusation-form > fieldset:first-of-type > label.accusation-option input {

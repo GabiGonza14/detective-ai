@@ -9,6 +9,7 @@ import {
   submitAccusation,
 } from "../api";
 import type { AccusationResult, Evidence, Motive, Suspect } from "../api";
+import SuspectPortrait from "./SuspectPortrait";
 
 const MAX_EVIDENCE = 5;
 const MAX_REASONING_LENGTH = 1000;
@@ -129,6 +130,7 @@ export default function AccusationForm({
                 setSuspectId(suspect.id);
               }}
             />
+            <SuspectPortrait name={suspect.name} />
             {suspect.name}
           </label>
         ))}

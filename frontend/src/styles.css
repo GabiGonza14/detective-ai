@@ -1055,19 +1055,6 @@ input[type="text"] {
   transform: rotate(var(--tilt));
 }
 
-.suspect-card::before {
-  content: "";
-  display: block;
-  height: 7.5rem;
-  margin-bottom: 0.6rem;
-  border: 2px solid var(--ink);
-  background:
-    radial-gradient(circle at 50% 40%, #24211e 0 17%, transparent 18%),
-    radial-gradient(ellipse 34% 30% at 50% 100%, #24211e 0 98%, transparent 100%),
-    repeating-linear-gradient(transparent 0 19px, rgba(255, 255, 255, 0.12) 19px 20px),
-    #5a564f;
-}
-
 .suspect-card:nth-child(3n + 1) {
   --tilt: -2deg;
 }
@@ -1539,7 +1526,7 @@ input[type="text"] {
   max-width: 36rem;
   aspect-ratio: 620 / 760;
   margin: 0.5rem 0 1.5rem;
-  background: url("./assets/noir/interrogation-room.svg") center / contain no-repeat;
+  background: url("./assets/noir/interrogation-room-empty.svg") center / contain no-repeat;
 }
 
 .interrogation-room[data-name]::after {
@@ -3507,5 +3494,49 @@ html body .office-spot:focus-visible {
 
   .scene-locations .case-locations::before {
     display: none;
+  }
+}
+
+/* ---------- Suspect portraits (Issue #59) ---------- */
+
+.suspect-portrait {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.suspect-card .suspect-portrait {
+  max-width: 16rem;
+  margin: 0 auto 0.6rem;
+  border: 2px solid var(--ink);
+}
+
+/* In the room the suspect sits under the lamp, in front of the glass. */
+.interrogation-room .suspect-portrait {
+  position: absolute;
+  left: 14.5%;
+  top: 30.5%;
+  width: 71%;
+}
+
+.interrogation-room .portrait-backdrop {
+  display: none;
+}
+
+.interrogation-room .eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: portrait-blink 5s infinite;
+}
+
+@keyframes portrait-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  96% {
+    transform: scaleY(0.1);
   }
 }

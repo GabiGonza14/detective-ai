@@ -9,6 +9,7 @@ import { LEVEL_LABELS } from "./LevelSelector";
 import LocationsPanel from "./LocationsPanel";
 import NotesPanel from "./NotesPanel";
 import ResultView from "./ResultView";
+import SuspectPortrait from "./SuspectPortrait";
 
 interface Props {
   caseFile: CaseFile;
@@ -191,6 +192,7 @@ export default function CaseFileView({
               <ul className="suspect-list">
                 {caseFile.suspects.map((suspect) => (
                   <li key={suspect.id} className="suspect-card">
+                    <SuspectPortrait name={suspect.name} />
                     <p>
                       <strong>{suspect.name}</strong>{" "}
                       <span className="muted">({suspect.role})</span>

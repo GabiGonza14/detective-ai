@@ -5118,3 +5118,95 @@
 
   Después: Vitest 262/262, `tsc` 0 errores, build correcto y Playwright
   42/42.
+- Seguimiento (registrado en LOG-032): el director fusionó el PR #58 el
+  13/12/2026 (merge `34cfb67`); los Issues #56 y #57 se cerraron
+  automáticamente y `main` se sincronizó con `--ff-only`.
+
+### LOG-032 - Retratos de sospechosos en SVG generados por código
+
+- Fecha: 13/12/2026
+- Fase: Etapa 3. Mejora visual de cierre (TDD sobre un contrato de interfaz).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer); `qa-engineer` y `developer`
+  con el modelo definido en `.claude/agents/`.
+- Modo: TDD. Maqueta → contrato de interfaz → pruebas en rojo → validación
+  del director → implementación en verde → revisión.
+- Agente / Rol:
+  - orquestador:
+    - maqueta privada «Retratos de sospechosos» (Artifact, datos ficticios,
+      sin tocar el repositorio);
+    - contrato de interfaz, Issue #59 y rama;
+    - stubs vacíos para ver el rojo por aserción;
+    - sala sin persona (`interrogation-room-empty.svg`) y CSS;
+    - ejecución de pruebas, revisión visual y este registro;
+  - `qa-engineer`: pruebas en rojo y dos correcciones de pruebas;
+  - `developer`: `portrait.ts`, `SuspectPortrait.tsx` y su integración en
+    Expediente e Interrogatorio;
+  - `reviewer`: revisión del diff.
+- Tarea: dibujar un retrato de cada sospechoso a partir de su nombre, sin
+  IA, en la escena Expediente y en la sala de interrogatorio.
+- Resultado:
+  - `portrait.ts`: generador puro y determinista (hash FNV-1a y
+    mulberry32) que depende solo del nombre;
+  - `SuspectPortrait.tsx`: SVG decorativo (`aria-hidden`) construido solo
+    con elementos React;
+  - Expediente: el retrato sustituye a la silueta de cada ficha;
+  - Interrogatorio: el sospechoso seleccionado aparece en la sala, que
+    pasa a ser una versión sin la persona dibujada; los ojos parpadean
+    (desactivado con `prefers-reduced-motion`);
+  - sin bigote, barba ni sudor; sin cambios en la API, los contratos, el
+    backend ni la lógica del juego. No es RF13: no hay generación de
+    imágenes.
+- Problemas detectados y resueltos:
+  - las pruebas nuevas fallaban por importación; con stubs vacíos se vio
+    el rojo por aserción (9 fallos);
+  - dos errores de prueba en el verde:
+    - el nombre accesible real de los botones de sospechoso no lleva
+      espacio entre nombre y rol;
+    - se comparaba un nodo SVG que React reutiliza;
+  - `SerializedInspection` falló una vez por tiempo (5,2 s) bajo la carga
+    de la suite completa; pasó aislado y en las ejecuciones siguientes;
+  - en móvil el retrato ocupaba todo el ancho de la ficha; se limitó a
+    16rem;
+  - reviewer (aprobable, solo menores):
+    - `overflow: hidden` innecesario en la sala, que podía recortar la
+      placa de nombres largos: eliminado y comprobado con un nombre de 4
+      líneas;
+    - silueta oculta solo con `:has()`: ahora se oculta siempre;
+    - URL antigua del fondo de la sala: actualizada;
+    - regex del helper de pruebas sin escapar: escapado;
+    - con sombrero no se dibuja el pelo, así que dos rasgos pueden dar el
+      mismo dibujo: se aclaró en el contrato.
+- Intervención humana: el director pidió la alternativa sin IA, aprobó la
+  maqueta y decidió:
+  - cerrar antes el PR de la V3;
+  - quitar bigote y barba;
+  - autorizar el Issue, la rama y las pruebas.
+
+  Validó las pruebas en rojo antes de la implementación.
+- Validación (resultados reales):
+  - fase roja: 9 fallos por aserción y 7 guardas en verde; `tsc` 0
+    errores;
+  - final: Vitest 278/278, `tsc --noEmit` 0 errores, `vite build`
+    correcto y Playwright 44/44;
+  - revisión visual con el proveedor Fake a 1280×800 y 375×812, sin
+    desbordamiento horizontal.
+- Limitaciones pendientes:
+  - ninguna prueba automatizada cubre el parpadeo ni su desactivación;
+  - las guardas de seguridad del SVG pasaban ya con los stubs vacíos, así
+    que no se vieron fallar.
+- Evidencia: Issue #59, rama `feat/svg-suspect-portraits`.
+- Estado: implementado, en verde y revisado. El director autorizó el
+  commit, el push y el PR (Gate B). El merge lo hará el director.
+- Seguimiento: SonarCloud aprobó el Quality Gate del PR #60, pero señaló 3
+  incidencias de mantenimiento, ninguna de seguridad. Se corrigieron
+  antes del merge, sin cambiar el aspecto:
+  - en `portrait.ts`, `| 0` pasa a `>>> 0`; los rasgos de 300 nombres de
+    prueba son idénticos antes y después;
+  - se eliminó la regla antigua de la silueta, que duplicaba el selector
+    `.suspect-card::before`;
+  - en `portrait.test.ts`, `toHaveLength(1)` en lugar de comparar
+    `.length`.
+
+  Después: Vitest 278/278, `tsc` 0 errores, build correcto y Playwright
+  44/44.

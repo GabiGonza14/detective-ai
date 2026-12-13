@@ -83,6 +83,14 @@
     corresponde. `suspect_reply.v3.md` está intacto y fijado por SHA-256 en
     una prueba (AC-41). El prompt evasivo (1.164 caracteres, reserva 1.172)
     es v3 con la línea 2 sustituida (plan de S4 §6.5).
+  - **Enmienda (13/12/2026, Issue #63, director):** los prompts activos
+    pasan a `suspect_reply.v4` (`SUSPECT_PROMPT_VERSION`) y
+    `suspect_reply.evasive.v2` (`EVASIVE_PROMPT_VERSION`). El gateway elige
+    entre `suspect_reply.evasive.v2.md` y `suspect_reply.v4.md` con la misma
+    lógica y el mismo rechazo `INVALID_REQUEST`. v3 y evasive.v1 se
+    conservan intactos y con su SHA-256 fijado. evasive.v2 (1.172
+    caracteres, en el límite de la reserva) es v4 con la línea 2 sustituida
+    (plan de S2 §2.4).
   - **Contratos MCP:** `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5` (S4-D-20).
   - **Sin cambios:** esquema SQLite (`user_version` 4), rutas, DTO,
     puntuación, gate y `case_narrate`/`accusation_feedback`.
@@ -156,7 +164,7 @@ flowchart TB
 
     subgraph GW["Gateway MCP detective-ai-gateway - subproceso, stdio"]
         TOOL["herramienta case_narrate<br/>prompt case_narrate.v3.md, un mensaje user"]
-        STOOL["herramienta suspect_reply<br/>prompt suspect_reply.v3.md,<br/>system + user con datos delimitados"]
+        STOOL["herramienta suspect_reply<br/>prompt suspect_reply.v4.md o evasive.v2.md,<br/>system + user con datos delimitados"]
         ATOOL["herramienta accusation_feedback<br/>prompt accusation_feedback.v1.md,<br/>system + user con datos delimitados"]
         OC["OllamaClient - httpx"]
         TOOL --> OC
@@ -424,7 +432,7 @@ flowchart TD
     D -- "si" --> E{"Menos de 20 turnos?"}
     E -- "no" --> X4["409 TURN_LIMIT_REACHED, sin IA"]
     E -- "si" --> F["Intento n, bajo el limite duro de 55 s:<br/>SuspectAgent construye SuspectReplyRequest con el contexto autorizado,<br/>las preguntas de hasta 6 turnos, el mensaje y el feedback"]
-    F --> G["McpAiProvider - suspect_reply v3 - Ollama<br/>seed = semilla del turno + n"]
+    F --> G["McpAiProvider - suspect_reply v4 o evasive.v2 - Ollama<br/>seed = semilla del turno + n"]
     G -- "AiUnavailable" --> X5["503 SUSPECT_UNAVAILABLE, sin reintento"]
     G -- "AiTimeout o AiProviderError" --> R3["Fallo reintentable, conserva el feedback anterior"]
     G --> H{"SuspectReplyDraft valido por esquema?"}
@@ -483,11 +491,14 @@ Detalles (código de `interrogation_service.py`, `interrogation.py`,
   `seed` del intento. Devuelve `{content, meta}` (con `prompt_version` y
   `prompt_sha256`) o `{error: UNAVAILABLE | TIMEOUT | PROVIDER_ERROR |
   INVALID_REQUEST}`, igual que `case_narrate`.
-- **Prompt activo `suspect_reply.v3`** (`SUSPECT_PROMPT_VERSION`,
-  `SUSPECT_PROMPT_PATH`; S2-D-13). Es idéntico para los 3 sospechosos. v1
-  (smoke de LOG-021) y v2 (S2-D-12) se conservan intactos como evidencia. Las
-  reglas del prompt están en el plan de S2, §2.4; v3 cabe en
-  `SYSTEM_PROMPT_RESERVE_CHARS` (1.200) junto con los delimitadores.
+- **Prompt activo ~~`suspect_reply.v3`~~ `suspect_reply.v4`**
+  (`SUSPECT_PROMPT_VERSION`, `SUSPECT_PROMPT_PATH`; S2-D-13; enmienda del
+  13/12/2026, Issue #63). Es idéntico para todos los sospechosos
+  cooperativos; los evasivos de Difícil usan `suspect_reply.evasive.v2`
+  (S4-D-19). v1 (smoke de LOG-021), v2 (S2-D-12), v3 (S2-D-13) y evasive.v1
+  se conservan intactos como evidencia. Las reglas del prompt están en el
+  plan de S2, §2.4; v4 (1.188 con delimitadores) y evasive.v2 (1.200) caben
+  en `SYSTEM_PROMPT_RESERVE_CHARS` (1.200).
 - **Validación en dos pasos:** esquema `SuspectReplyDraft` (`{reply}`,
   `extra="forbid"`; fallo → feedback fijo S-0) y `SuspectReplyValidator`,
   puro y determinista, igual para los 3 sospechosos y sin usar la identidad
@@ -963,6 +974,7 @@ La arquitectura original (`docs/architecture/architecture-original.md` y
 | — | Historial de hasta 6 turnos con ventana dinámica por caracteres, solo en el contexto del LLM | S2-D-11 |
 | — | Prompt `suspect_reply.v2` y regla S-10 de repetición | S2-D-12 |
 | — | Historial al LLM solo con preguntas; prompt activo `suspect_reply.v3` | S2-D-13 |
+| — | (Enmienda, 13/12/2026) Prompt activo `suspect_reply.v4` y evasivo `suspect_reply.evasive.v2`; historial solo con preguntas sin cambios | Issue #63 (director) |
 | — | S-6 (c): verbos de desplazamiento o ubicación en primera persona seguidos inmediatamente de otro lugar del caso | S2-D-14 |
 
 ### 12.3 Cambios en S3 (plan de S3 §1 a §6 y §9)
@@ -1005,7 +1017,8 @@ gate compartido.
 Sin cambios en S4 (B1+B2): motor, catálogo, validadores, contratos MCP,
 gateway, prompts, gate, puntuación y `AccusationResultDto`. Sin cambios en
 B3: gateway, prompts (`suspect_reply.v3`), gate, puntuación, esquema SQLite,
-rutas y DTO.
+rutas y DTO. (Enmienda del 13/12/2026, Issue #63: el prompt activo es ahora
+`suspect_reply.v4`, ver §1 y §6.)
 
 ## 13. Arranque local
 

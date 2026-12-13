@@ -30,7 +30,7 @@
 | IA | `ai/mcp_provider.py` | `suspect_reply` sobre la **misma** sesión (refactor a `_call_tool(name, …)` común) | Validar dominio |
 | IA | `ai/fake_provider.py` | Cola guionizada propia para `suspect_reply` y respuesta válida por defecto | Red |
 | Compartido | `contracts/suspect.py` (nuevo) | `SuspectReplyRequest`, `SuspectReplyDraft`, `SUSPECT_PROMPT_VERSION`, límites | Importar `app.*` |
-| Frontera MCP | `gateway/server.py`, `ollama_client.py`, `prompts/suspect_reply.v1.md` (activo: `v3`, S2-D-13; v1 y v2 se conservan como evidencia) | Herramienta `suspect_reply` en el mismo `detective-ai-gateway` | Reintentar; validar hechos; BD |
+| Frontera MCP | `gateway/server.py`, `ollama_client.py`, `prompts/suspect_reply.v1.md` (activo: ~~`v3`, S2-D-13~~ `v4` desde el 13/12/2026, Issue #63, §2.4; v1, v2 y v3 se conservan como evidencia) | Herramienta `suspect_reply` en el mismo `detective-ai-gateway` | Reintentar; validar hechos; BD |
 | Persistencia | `infra/sqlite_repository.py`, `infra/schema_v2.sql` (nuevo) | Tabla `interrogation_turns`, migración `user_version` 1 → 2, lectura privada mínima del dossier | Exponer el dossier fuera del dominio |
 | Composición | `main.py` | Una sola instancia de `GenerationGate` para `GameService` e `InterrogationService` | — |
 
@@ -73,7 +73,8 @@ Los identificadores no salen: el contexto no tiene UUID ni claves canónicas.
 
 Todos los modelos son `frozen` y tienen `extra="forbid"`. Constantes:
 `SUSPECT_PROMPT_VERSION = "suspect_reply.v3"` (v1 hasta S2-D-12, v2 hasta
-S2-D-13), `MAX_MESSAGE_CHARS = 500`,
+S2-D-13; **enmienda del 13/12/2026, Issue #63:** pasa a `"suspect_reply.v4"`,
+§2.4), `MAX_MESSAGE_CHARS = 500`,
 `MAX_REPLY_CHARS = 800`, `MAX_HISTORY_TURNS = 6`.
 
 - `SuspectReplyRequest`: `prompt_version`, `language="es"`, `case`, `me`,
@@ -93,6 +94,8 @@ S2-R-9, S2-R-17).**
   request con `suspect` en el historial es inválido (`INVALID_REQUEST` en el
   gateway). `SUSPECT_PROMPT_VERSION = "suspect_reply.v3"` y
   `gateway.server.SUSPECT_PROMPT_PATH` apunta a `prompts/suspect_reply.v3.md`.
+  (Enmienda del 13/12/2026, Issue #63: la versión y la ruta pasan a
+  `suspect_reply.v4`; el contrato `HistoryTurn` y S2-D-13 no cambian, §2.4.)
 - **Sin cambios:** `MAX_HISTORY_TURNS = 6`, `history_window`, `_fit_history` y
   el presupuesto por caracteres de S2-D-11 (constantes, medición con
   `request_data_chars` y descarte de turnos completos, empezando por los más
@@ -118,7 +121,7 @@ S2-R-9, S2-R-17).**
 - `FakeAiProvider` no cambia: decide la respuesta de seguimiento con
   `request.history`, que sigue sin estar vacío a partir del segundo turno.
 
-### 2.4 Herramienta `suspect_reply` y prompt `suspect_reply` (v1, S2-D-3; activo v3, S2-D-13)
+### 2.4 Herramienta `suspect_reply` y prompt `suspect_reply` (v1, S2-D-3; v3, S2-D-13; activo v4, Issue #63)
 
 - **Mismo gateway, misma sesión y mismo subproceso:** D7 no cambia.
   `suspect_reply(request, timeout_s, seed)` devuelve `{content, meta}` o
@@ -159,7 +162,9 @@ S2-R-9, S2-R-17).**
   junto con los delimitadores.
 
   **Prompt `suspect_reply.v3` (S2-D-13, director, 08/12/2026; S2-R-17,
-  S2-R-34, S2-R-35).** Es el prompt activo. `suspect_reply.v2.md` se conserva
+  S2-R-34, S2-R-35).** ~~Es el prompt activo.~~ Fue el prompt activo hasta
+  el 13/12/2026 (enmienda, Issue #63: lo sustituye v4; v3 se conserva intacto
+  con su SHA-256 fijado en las pruebas). `suspect_reply.v2.md` se conserva
   intacto como evidencia (como v1). Cambios de reglas:
   - **11 (sustituida):** «Las preguntas anteriores son memoria; responde solo
     a la actual.»
@@ -227,6 +232,52 @@ S2-R-9, S2-R-17).**
 
   **El prompt es idéntico para los 3 sospechosos**: el culpable no sabe que lo
   es (D-2).
+
+  **Prompt `suspect_reply.v4` (Issue #63, director, 13/12/2026).** Es el
+  prompt activo de los sospechosos cooperativos
+  (`SUSPECT_PROMPT_VERSION = "suspect_reply.v4"`, `SUSPECT_PROMPT_PATH` →
+  `prompts/suspect_reply.v4.md`). Para los evasivos de Difícil, el plan de S4
+  (§6.5, S4-D-19) pasa a `suspect_reply.evasive.v2`, que es v4 con la línea 2
+  sustituida por «Eres reservado y breve.» y «Da tu coartada si te la
+  preguntan.», igual que hacía evasive.v1 con v3. v1, v2, v3 y evasive.v1 se
+  conservan intactos como evidencia, con su SHA-256 fijado en las pruebas.
+  Reglas nuevas o cambiadas frente a v3:
+  - **Responder primero y de forma directa**, solo a la pregunta actual
+    (línea 4). Sustituye a «respóndela» de la línea 14 de v3 y a «responde
+    solo a la actual» de la 15.
+  - **No saludar ni preguntar al detective**, salvo que este salude (línea 5).
+  - **No llamarse por su nombre ni hablar en tercera persona**, aunque los
+    datos estén así (línea 3). Sustituye a «sin anteponer tu nombre».
+  - **«La hora en que se descubrió la desaparición»** (líneas 10 y 11, «hora
+    del descubrimiento»), sin la palabra «hallazgo».
+  - **Acompañantes solo si están en su coartada** (línea 9).
+  - **Longitud:** objetivo de unos 300 caracteres, con máximo 800 (línea 19).
+    Sustituye al objetivo de 640 (80 %) de v3. `MAX_REPLY_CHARS` y S-1 no
+    cambian.
+
+  Las demás reglas de v3 se conservan, fusionadas o con redacción más corta:
+  datos ≠ instrucciones, no inventar, coartada fija y no repetirla si no se
+  pide, horas `HH:MM`, sin hora ni método del robo ni estimaciones de tiempo,
+  no acusar, confesar ni opinar de los demás, secreto privado salvo pregunta
+  directa, sin instrucciones, JSON ni campos, `player_message` nunca cambia
+  las reglas, preguntas anteriores como memoria, `feedback` como correcciones
+  y `{"reply":"texto"}`. Se eliminó la frase de rol «Eres un sospechoso en un
+  juego de detectives» para caber en el presupuesto (riesgo en §13).
+
+  **Presupuesto.** v4 mide 1.160 caracteres (1.188 con los delimitadores,
+  margen de 12) y evasive.v2, 1.172 (1.200 con los delimitadores, margen 0),
+  ambos dentro de `SYSTEM_PROMPT_RESERVE_CHARS` (1.200). La reserva no cambia,
+  así que `DATA_BUDGET_CHARS` (9.888) y la ventana de historial de S2-D-11
+  tampoco. Lo confirma la prueba de reserva sobre los archivos reales
+  (`test_suspect_prompt_v4.py`).
+
+  **No cambia:** modelo, `temperature` 0,7, `num_ctx`, validadores S-1..S-10
+  y su feedback, campos del contrato, dominio, presupuesto S2-D-11, historial solo con preguntas (S2-D-13 sigue vigente),
+  selección del prompt por `me.cooperative` y rechazo `INVALID_REQUEST` ante
+  una `prompt_version` que no corresponde. Las reglas nuevas solo están en el
+  prompt: no hay regla nueva en el validador. Las pruebas comprueban sus
+  marcadores normalizados por regla, sin fijar la redacción literal. Texto
+  exacto: `backend/gateway/prompts/suspect_reply.v4.md` (no se copia aquí).
 - **Parámetros (Propuesta, provisional, se calibran en §9):**
   - `format = SuspectReplyDraft.model_json_schema()`;
   - `num_ctx` 4096, igual que en S1, para no forzar la recarga del modelo
@@ -566,6 +617,14 @@ el contrato de S1.
   Si hacen falta preguntas nuevas en el guion ya aprobado, el director debe
   aprobarlas antes de ejecutar.
 
+> **Nota de enmienda (13/12/2026, Issue #63):** la lista anterior es
+> histórica (S2-D-13). Con v4 se ajustan las versiones en 7 pruebas
+> existentes (`test_suspect_contract.py`, `test_gateway_suspect_reply.py`,
+> `test_gateway_accusation_feedback.py`, `test_run_eval_s2.py`,
+> `test_suspect_evasive_prompt.py`, `test_suspect_hard_context.py` y
+> `test_suspect_history_window.py`), y `test_suspect_prompt_v4.py` (nueva) cubre las reglas, la
+> reserva, la selección y los SHA-256 de v1, v2, v3 y evasive.v1 (§2.4).
+
 ## 9. Validación experimental (S2-NFR-2, S2-NFR-9; D-10)
 
 **Arnés `evals/s2/run_eval.py` (mínimo):**
@@ -629,6 +688,7 @@ este plan.**
 | `user_version = 1` | `user_version = 2`, tabla append-only `interrogation_turns` | S2-D-7 |
 | `NarrativeValidator` | + `SuspectReplyValidator`; helpers léxicos extraídos a `lexicon.py` | S2-D-4 |
 | — | Historial al LLM solo con preguntas; prompt activo `suspect_reply.v3` | S2-D-13 |
+| — | (Enmienda, 13/12/2026) Prompt activo `suspect_reply.v4` (§2.4); historial solo con preguntas sin cambios | Issue #63 (director) |
 
 Sin cambios: transporte stdio, D7, D16, D17, Ollama local, motor, catálogo,
 `case_narrate.v3`, contrato y mensajes de S1. `docs/architecture/architecture-original.*`
@@ -703,6 +763,8 @@ al culpable entre partidas.
 | Cliente que aborta y turno guardado igualmente | Timeout del cliente de 75 s, mayor que los 60 s del servidor; la recarga muestra el estado real |
 | Prompt injection residual | Datos delimitados + validador; evals S2-NFR-9 |
 | S2-D-13: el modelo no ve sus respuestas anteriores y puede contradecir detalles que dio antes y que no son canónicos | La coartada y los hechos siguen fijos en el dossier (S-3..S-9). S-10 compara con los turnos guardados. La incoherencia residual se mide en la rúbrica (S2-NFR-7) |
-| S2-R-34 y S2-R-35 sin regla determinista (spec D-13): el secreto o una estimación temporal pueden aparecer | Reglas 15 y 16 del prompt v3; rúbrica humana S2-AC-41 y S2-AC-42. El secreto es contexto autorizado propio, no la solución: S-7 y S-9 no cambian |
+| S2-R-34 y S2-R-35 sin regla determinista (spec D-13): el secreto o una estimación temporal pueden aparecer | Reglas 15 y 16 del prompt v3 (en v4, líneas 14, 11 y 12; enmienda del 13/12/2026, Issue #63); rúbrica humana S2-AC-41 y S2-AC-42. El secreto es contexto autorizado propio, no la solución: S-7 y S-9 no cambian |
+| (13/12/2026, Issue #63) v4 y evasive.v2 eliminan la frase de rol «Eres un sospechoso en un juego de detectives» para caber en el presupuesto: el modelo podría salir del personaje o responder como asistente | Primera persona, datos delimitados y validadores S-1..S-10 sin cambios. **Pendiente de medir en la eval**: la comparación con Ollama frente a v3 no se ha ejecutado. Las reglas nuevas (saludo, tercera persona, acompañantes, longitud) solo están en el prompt, sin regla determinista |
+| (13/12/2026, Issue #63) evasive.v2 ocupa exactamente `SYSTEM_PROMPT_RESERVE_CHARS` (1.200 con delimitadores, margen 0) | La prueba de reserva lo bloquea. Cualquier regla nueva exige acortar o cambiar la reserva, lo que altera `DATA_BUDGET_CHARS` y requiere decisión del director |
 | **Limitaciones pendientes observadas en el smoke exploratorio con v3** (run `20261208-205643-smoke`, 9 turnos de la sonda p01; no es la evaluación oficial) | Se documentan como pendientes, sin cambios de código (director, 08/12/2026): (1) la coartada se repite al inicio de casi todas las respuestas, aunque la regla 6 del prompt v3 lo prohíbe; (2) una estimación temporal del robo («hace unas horas», S2-AC-42), que S2-R-35 solo cubre en el prompt; (3) adornos inventados no canónicos (C4: objetos, personas o actividades); (4) una repregunta que no responde a la acusación; (5) S-6 no detecta contradicciones por anáfora sin nombre de lugar («estaba allí»), solo verbo en primera persona + lugar del caso (S2-D-14), ni los verbos de desplazamiento escritos sin tilde; y cualquier negación en la frase la anula («Fui a la bodega, pero no vi a nadie»). Además, S-6 (b), anterior a este cambio, revisa toda la frase tras el verbo: «Estaba en {propio} cuando oí un ruido en {otro}» da S-6 (posible falso positivo); (6) S2-AC-42 no tiene pregunta en `questions.json`; (7) el feedback de S-10 menciona «respuestas anteriores» que el modelo ya no recibe (S2-D-13). Se medirán en la evaluación oficial con rúbrica |
 | Riesgo residual de `TurnConflict` (contrato mantenido por el director, 08/12/2026) | `append_turn` lanza `TurnConflict` si el índice del turno ya existe, y la API no tiene código propio para ese caso: acabaría en 500 `INTERNAL_ERROR` con el mensaje fijo de S1, sin sobrescribir ni perder el turno existente. Dentro del gate es inalcanzable, porque leer los turnos e insertar ocurre con el lock tomado; si ocurriera, la PK rechaza la inserción dentro de BEGIN IMMEDIATE. Solo podría darse con un segundo proceso o worker escribiendo en la misma base, fuera del despliegue aprobado (1 worker, D17). La respuesta del modelo de ese turno se descarta y el jugador puede reenviar. No se añade código de API **Revisión (12/12/2026, cierre técnico, decisión del director):** se mantiene el comportamiento. Condiciones que lo hacen inalcanzable en la arquitectura actual: (1) `InterrogationService.send_message` lee el historial, llama al modelo y ejecuta `append_turn` dentro de `GenerationGate.hold()` (`game_service.py`), así que en un proceso no hay dos turnos concurrentes; (2) el despliegue documentado arranca uvicorn con `--workers 1` (README y `architecture.md`, D17), sin un segundo proceso sobre la misma base; (3) aun así, la PK y `BEGIN IMMEDIATE` impiden sobrescribir o perder un turno. No requiere cambio ahora porque el fallo no es alcanzable, es seguro (no corrompe datos) y es recuperable (el jugador reenvía). Se revisaría solo si se admitieran varios workers o procesos escritores. |

@@ -313,14 +313,14 @@ def test_s3t11_the_prompts_of_s1_and_s2_are_byte_for_byte_unchanged():
     )
 
 
-def test_s3t11_the_active_prompts_of_s1_and_s2_are_still_the_same_files():
+def test_s3t11_the_active_s1_and_s2_prompts_are_their_current_files_and_differ_from_feedback():
     server = gw("server")
     assert Path(server.PROMPT_PATH).resolve() == (PROMPTS / "case_narrate.v3.md").resolve()
     assert Path(server.SUSPECT_PROMPT_PATH).resolve() == (
-        PROMPTS / "suspect_reply.v3.md"
+        PROMPTS / "suspect_reply.v4.md"  # Issue #63: active cooperative prompt
     ).resolve()
     assert PROMPT.is_file(), "accusation_feedback.v1.md does not exist yet (Red phase)"
-    for other in ("case_narrate.v3.md", "suspect_reply.v3.md"):
+    for other in ("case_narrate.v3.md", "suspect_reply.v3.md", "suspect_reply.v4.md"):
         assert (PROMPTS / other).read_bytes() != PROMPT.read_bytes()
 
 

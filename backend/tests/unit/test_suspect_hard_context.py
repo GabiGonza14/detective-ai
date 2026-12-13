@@ -50,7 +50,7 @@ HARD_SEED = 4417
 HIDDEN = ("s_ana", "s_dario", "s_elena")  # culprit and the two liars (S4-BR-10)
 MAX_ALIBI_CHARS = 140
 MAX_FACT_CHARS = 120
-V3_PREFIX = '{"prompt_version":"suspect_reply.v3","language":"es","case":'
+ACTIVE_PREFIX = '{"prompt_version":"suspect_reply.v4","language":"es","case":'  # Issue #63: v4
 
 
 def evasive_version() -> str:
@@ -209,13 +209,13 @@ async def test_s4_ac41_cooperative_request_of_hard_is_byte_for_byte_the_current_
     case = hc.hard_case(build)
     for key in hc.HONEST:
         request = await request_for(case, key)
-        assert request.prompt_version == "suspect_reply.v3"
-        assert serialize_request_data(request).startswith(V3_PREFIX)
+        assert request.prompt_version == "suspect_reply.v4"
+        assert serialize_request_data(request).startswith(ACTIVE_PREFIX)
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("level", [Level.EASY, Level.MEDIUM], ids=["easy", "medium"])
-async def test_s4_ac41_easy_and_medium_requests_keep_prompt_v3_byte_for_byte(
+async def test_s4_ac41_easy_and_medium_requests_use_the_active_cooperative_prompt_byte_for_byte(
     level: Level,
 ) -> None:
     engine = facts_engine.CaseFactsEngine(catalog=easy_v1)
@@ -224,8 +224,8 @@ async def test_s4_ac41_easy_and_medium_requests_keep_prompt_v3_byte_for_byte(
         for suspect in case.suspects:
             request = await request_for(case, suspect.public.key)
             assert request.me.cooperative is True
-            assert request.prompt_version == "suspect_reply.v3"
-            assert serialize_request_data(request).startswith(V3_PREFIX)
+            assert request.prompt_version == "suspect_reply.v4"
+            assert serialize_request_data(request).startswith(ACTIVE_PREFIX)
 
 
 # ---------------------------------------------------------------------------

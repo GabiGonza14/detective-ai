@@ -1055,19 +1055,6 @@ input[type="text"] {
   transform: rotate(var(--tilt));
 }
 
-.suspect-card::before {
-  content: "";
-  display: block;
-  height: 7.5rem;
-  margin-bottom: 0.6rem;
-  border: 2px solid var(--ink);
-  background:
-    radial-gradient(circle at 50% 40%, #24211e 0 17%, transparent 18%),
-    radial-gradient(ellipse 34% 30% at 50% 100%, #24211e 0 98%, transparent 100%),
-    repeating-linear-gradient(transparent 0 19px, rgba(255, 255, 255, 0.12) 19px 20px),
-    #5a564f;
-}
-
 .suspect-card:nth-child(3n + 1) {
   --tilt: -2deg;
 }
@@ -3511,11 +3498,6 @@ html body .office-spot:focus-visible {
 }
 
 /* ---------- Suspect portraits (Issue #59) ---------- */
-
-/* Every suspect card has a portrait, which replaces the drawn silhouette. */
-.suspect-card::before {
-  display: none;
-}
 
 .suspect-portrait {
   display: block;

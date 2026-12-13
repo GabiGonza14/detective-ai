@@ -5198,3 +5198,15 @@
 - Evidencia: Issue #59, rama `feat/svg-suspect-portraits`.
 - Estado: implementado, en verde y revisado. El director autorizó el
   commit, el push y el PR (Gate B). El merge lo hará el director.
+- Seguimiento: SonarCloud aprobó el Quality Gate del PR #60, pero señaló 3
+  incidencias de mantenimiento, ninguna de seguridad. Se corrigieron
+  antes del merge, sin cambiar el aspecto:
+  - en `portrait.ts`, `| 0` pasa a `>>> 0`; los rasgos de 300 nombres de
+    prueba son idénticos antes y después;
+  - se eliminó la regla antigua de la silueta, que duplicaba el selector
+    `.suspect-card::before`;
+  - en `portrait.test.ts`, `toHaveLength(1)` en lugar de comparar
+    `.length`.
+
+  Después: Vitest 278/278, `tsc` 0 errores, build correcto y Playwright
+  44/44.

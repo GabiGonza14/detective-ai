@@ -90,7 +90,8 @@ function hash(text: string): number {
 function rng(initial: number): () => number {
   let seed = initial;
   return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
+    // Keep the seed in 32 bits; Math.imul and the shifts read the same bits.
+    seed = (seed + 0x6d2b79f5) >>> 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;

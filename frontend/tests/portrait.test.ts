@@ -83,7 +83,7 @@ describe("portraitFeatures (Issue #59)", () => {
 
   it("test_issue59_depends_only_on_the_name", () => {
     // The generator takes a single argument: no role, description or state.
-    expect(portraitFeatures.length).toBe(1);
+    expect(portraitFeatures).toHaveLength(1);
     const extra = portraitFeatures as unknown as (...args: unknown[]) => unknown;
     expect(extra("Lucía Ferrer", { role: "culpable", culprit: true })).toEqual(
       portraitFeatures("Lucía Ferrer"),

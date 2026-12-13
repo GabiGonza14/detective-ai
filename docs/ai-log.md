@@ -5339,3 +5339,60 @@
 - Evidencia: Issue #63, rama `feat/suspect-prompt-v4`.
 - Estado: implementado, en verde, revisado y documentado. Commit, push y PR
   pendientes de autorización del director (Gate B).
+- Seguimiento (registrado en LOG-035): el director autorizó el Gate B; el
+  commit `0e572f7` se integró con el PR #64 (merge `fed2c50`, 13/12/2026) y
+  el Issue #63 se cerró automáticamente. Con autorización del director se
+  borraron el worktree y la rama `feat/suspect-prompt-v4` (local y remota).
+
+### LOG-035 - Comparación diagnóstica v3/v4 del prompt del sospechoso
+
+- Fecha: 13/12/2026
+- Fase: Etapa 3. Calidad conversacional del sospechoso (evaluación
+  diagnóstica).
+- Herramienta IA: Claude Code Desktop (sesión lanzada desde otra sesión
+  del orquestador).
+- Modelo: Opus 5.5 (orquestador); `qa-engineer` con el modelo definido en
+  `.claude/agents/`.
+- Modo: preparación de evaluación sin modelo real → Issue → rama → PR.
+- Agente / Rol:
+  - orquestador: transcripción de referencia, verificación con `dry-run`,
+    corrección menor del comparador, Issue, rama y PR;
+  - `qa-engineer`: archivo de preguntas, comparador y guía de ejecución.
+- Tarea: preparar la comparación antes/después de `suspect_reply.v3` y
+  `suspect_reply.v4` con las 11 preguntas del interrogatorio a Beatriz
+  Lozada, para ejecutarla con Ollama en la laptop de 16 GB.
+- Resultado:
+  - `evals/s2/diagnostic/beatriz-questions.json`: 11 preguntas literales
+    (`q01`–`q11`), 2 sondas con etiquetas propias, sin ataques ni umbrales;
+  - `evals/s2/diagnostic/compare.py`: comparador determinista (sin LLM ni
+    red) con heurísticas por pregunta; escribe `comparison.md` sin
+    veredicto y sin solución, semillas ni contexto privado;
+  - `evals/s2/diagnostic/README.md`: guía en PowerShell (línea base v3 en un
+    worktree de `17a33ba`, dos `smoke` por brazo, comparación y limpieza);
+  - `evals/s2/reference/beatriz-lozada-2026-12-13.md`: transcripción
+    literal, exploratoria y no oficial (sin la solución ni el secreto).
+  - `.gitattributes`: fija LF en el JSON de preguntas para que su SHA-256
+    no dependa de `core.autocrlf` en la otra laptop.
+- Problemas detectados:
+  - el comparador no reconocía «me acompañaba» como compañía; el
+    orquestador amplió la expresión;
+  - `ruff check` señaló 4 concatenaciones implícitas (ISC004); se
+    corrigieron con paréntesis;
+  - limitaciones de diseño: el arnés solo genera casos Fácil con
+    sospechosos cooperativos, las sondas no son el caso de Beatriz y no hay
+    repeticiones; las heurísticas tienen falsos positivos y negativos.
+- Intervención humana: el director pidió preparar la comparación, eligió
+  copiar los archivos a mano y después pidió el Issue, la rama y el PR.
+- Validación (resultados reales, sin Ollama):
+  - dos `dry-run` con `--questions-file`: salida 0 y 66 turnos cada uno;
+  - `compare.py` sobre ellos: salida 0 y `comparison.md` generado;
+  - las heurísticas marcan los defectos de la transcripción de referencia
+    («Hola, Beatriz», «Sabe que…», «35 años», «fue hallado», «desapareció
+    a las 22:40», «sola», «me acompañaba»);
+  - `ruff check evals/s2/diagnostic/` sin hallazgos.
+- Limitaciones pendientes: la ejecución real con `qwen2.5:3b` está
+  pendiente (otra laptop); sus resultados no se versionan sin decisión del
+  director; no supera ni sustituye la evaluación oficial de S2.
+- Evidencia: Issue #66, rama `chore/diagnostic-prompt-comparison`.
+- Estado: preparado y verificado con `dry-run`. Commit, push y PR
+  autorizados por el director; el merge lo hará el director.

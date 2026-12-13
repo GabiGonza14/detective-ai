@@ -165,7 +165,7 @@ def test_rf04_ac12_contract_module_exists():
 # constants
 # ---------------------------------------------------------------------------
 def test_rf04_ac12_constants_follow_the_approved_decisions(contract: Any):
-    assert contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v3"  # S2-D-13
+    assert contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v4"  # Issue #63 (was v3, S2-D-13)
     assert contract.MAX_MESSAGE_CHARS == 500  # D-4
     assert contract.MAX_REPLY_CHARS == 800  # D-9
     assert contract.MAX_HISTORY_TURNS == 6  # D-6
@@ -174,7 +174,7 @@ def test_rf04_ac12_constants_follow_the_approved_decisions(contract: Any):
 def test_rf04_ac12_request_defaults(contract: Any):
     payload = without(valid_request(), ("limits",))
     request = contract.SuspectReplyRequest.model_validate(payload)
-    assert request.prompt_version == contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v3"
+    assert request.prompt_version == contract.SUSPECT_PROMPT_VERSION == "suspect_reply.v4"
     assert request.language == "es"
     assert request.limits.model_dump() == {"reply": 800}
     assert request.feedback is None
@@ -192,7 +192,7 @@ def test_rf04_ac12_valid_request_roundtrips_through_dict_and_json(contract: Any)
     request = model.model_validate(valid_request())
     assert model.model_validate(request.model_dump(mode="json")) == request
     assert model.model_validate_json(request.model_dump_json()) == request
-    expected = {**valid_request(), "prompt_version": "suspect_reply.v3", "language": "es"}
+    expected = {**valid_request(), "prompt_version": "suspect_reply.v4", "language": "es"}
     assert request.model_dump(mode="json", exclude_none=True) == expected
 
 

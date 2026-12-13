@@ -14,11 +14,11 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SUSPECT_PROMPT_VERSION = "suspect_reply.v3"
+SUSPECT_PROMPT_VERSION = "suspect_reply.v4"
 MAX_MESSAGE_CHARS = 500
 MAX_REPLY_CHARS = 800
 MAX_HISTORY_TURNS = 6
-EVASIVE_PROMPT_VERSION = "suspect_reply.evasive.v1"
+EVASIVE_PROMPT_VERSION = "suspect_reply.evasive.v2"
 MAX_OTHERS = 4
 MAX_FEEDBACK = 4
 

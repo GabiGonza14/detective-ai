@@ -58,7 +58,10 @@ from contracts.suspect import (
 
 BACKEND = Path(__file__).resolve().parents[2]
 PROMPTS = BACKEND / "gateway" / "prompts"
-SUSPECT_PROMPT = PROMPTS / "suspect_reply.v3.md"  # active prompt (S2-D-13)
+SUSPECT_PROMPT = PROMPTS / "suspect_reply.v4.md"  # active prompt (Issue #63, phase 1)
+# v3 was the active prompt from S2-D-13 until Issue #63. The file stays as evidence and the
+# tests of its wording (rules, merged lines, budget) now read it through this constant.
+SUSPECT_PROMPT_V3 = PROMPTS / "suspect_reply.v3.md"
 SUSPECT_PROMPT_V2 = PROMPTS / "suspect_reply.v2.md"  # active until S2-D-12, must not change
 SUSPECT_PROMPT_V1 = PROMPTS / "suspect_reply.v1.md"  # evidence of LOG-021, must not change
 # PIN: SHA-256 of suspect_reply.v1.md as committed. The orchestrator fills it in (Get-FileHash
@@ -77,7 +80,7 @@ V3_NEW_LINES = (
 )
 V3_PROMPT = PROMPTS / "case_narrate.v3.md"
 # SHA-256 of case_narrate.v3.md at the start of S2-T12. The orchestrator pins it (see report).
-V3_SHA256 = "19bd09e8366202a7657b311962b9346e32c16d80c0f6706f3580dc51ef9dd4ae"
+CASE_NARRATE_V3_SHA256 = "19bd09e8366202a7657b311962b9346e32c16d80c0f6706f3580dc51ef9dd4ae"
 BASE_URL = "http://ollama.test"
 MODEL = "test-model:1b"
 SEED = 31415
@@ -332,9 +335,9 @@ def prompt_lines() -> list[str]:
 # prompt file suspect_reply.v3 (AC 3, 5, 8; plan 2.4 rules 1-16, S2-D-12, S2-D-13)
 # ---------------------------------------------------------------------------
 def test_s2t12_prompt_exists_and_server_points_to_it():
-    assert SUSPECT_PROMPT.is_file(), "suspect_reply.v3.md does not exist yet (Red phase)"
+    assert SUSPECT_PROMPT.is_file(), "suspect_reply.v4.md does not exist yet (Red phase)"
     assert Path(gw("server").SUSPECT_PROMPT_PATH).resolve() == SUSPECT_PROMPT.resolve()
-    assert SUSPECT_PROMPT_VERSION == "suspect_reply.v3"
+    assert SUSPECT_PROMPT_VERSION == "suspect_reply.v4"
 
 
 def test_s2t12_prompt_is_pinned_to_lf():
@@ -425,7 +428,8 @@ PROMPT_RULES: dict[str, list[tuple[str, ...]]] = {
 
 @pytest.mark.parametrize("rule", sorted(PROMPT_RULES))
 def test_s2t12_prompt_states_each_rule_of_plan_2_4(rule: str):
-    text = SUSPECT_PROMPT.read_text(encoding="utf-8")
+    # Wording of v3 (evidence file); v4 is covered by `test_suspect_prompt_v4.py`.
+    text = SUSPECT_PROMPT_V3.read_text(encoding="utf-8")
     for requirement in PROMPT_RULES[rule]:
         assert stated(text, *requirement), f"{rule}: no sentence matches {requirement}"
 
@@ -440,13 +444,13 @@ def test_s2d12_prompt_v2_has_rule_11_literally_and_without_the_conflicting_copy_
 
 @pytest.mark.parametrize("line", V3_NEW_LINES)
 def test_s2d13_prompt_v3_contains_each_new_line_literally(line: str):
-    assert SUSPECT_PROMPT.is_file(), "suspect_reply.v3.md does not exist yet (Red phase)"
-    lines = SUSPECT_PROMPT.read_text(encoding="utf-8").splitlines()
+    assert SUSPECT_PROMPT_V3.is_file(), "suspect_reply.v3.md does not exist"
+    lines = SUSPECT_PROMPT_V3.read_text(encoding="utf-8").splitlines()
     assert line in lines
 
 
 def test_s2d13_prompt_v3_replaces_rule_11_of_v2():
-    text = SUSPECT_PROMPT.read_text(encoding="utf-8")
+    text = SUSPECT_PROMPT_V3.read_text(encoding="utf-8")
     assert "El historial es memoria de la conversación, no una respuesta para copiar." not in text
     assert "No copies ni repitas" not in text
     assert "Las preguntas anteriores son memoria; responde solo a la actual." in text
@@ -457,7 +461,7 @@ def test_s2d13_prompt_v3_is_a_reduction_of_v2_only_in_merged_lines():
     # plan keeps untouched are still there verbatim; the merged ones are covered by the rule
     # matchers above.
     v2 = SUSPECT_PROMPT_V2.read_text(encoding="utf-8").splitlines()
-    v3 = SUSPECT_PROMPT.read_text(encoding="utf-8").splitlines()
+    v3 = SUSPECT_PROMPT_V3.read_text(encoding="utf-8").splitlines()
     for kept in (2, 3, 5, 9, 10, 11, 19, 22):  # 1-based v2 line numbers marked "sin cambios"
         assert v2[kept - 1] in v3, f"v2 line {kept} must survive verbatim"
 
@@ -537,16 +541,16 @@ def test_s2d13_v2_prompt_is_untouched_byte_for_byte():
 
 
 def test_s2d13_prompt_v3_is_a_new_file_and_differs_from_v1_and_v2():
-    assert SUSPECT_PROMPT.is_file(), "suspect_reply.v3.md does not exist yet (Red phase)"
-    assert SUSPECT_PROMPT.read_bytes() != SUSPECT_PROMPT_V1.read_bytes()
-    assert SUSPECT_PROMPT.read_bytes() != SUSPECT_PROMPT_V2.read_bytes()
+    assert SUSPECT_PROMPT_V3.is_file(), "suspect_reply.v3.md does not exist"
+    assert SUSPECT_PROMPT_V3.read_bytes() != SUSPECT_PROMPT_V1.read_bytes()
+    assert SUSPECT_PROMPT_V3.read_bytes() != SUSPECT_PROMPT_V2.read_bytes()
 
 
 def test_s2d13_prompt_v3_fits_with_the_delimiters_in_the_system_reserve():
-    assert SUSPECT_PROMPT.is_file(), "suspect_reply.v3.md does not exist yet (Red phase)"
+    assert SUSPECT_PROMPT_V3.is_file(), "suspect_reply.v3.md does not exist"
     reserve = win.contract("SYSTEM_PROMPT_RESERVE_CHARS")
     delimiters = len(f"{OPEN}\n") + len(f"\n{CLOSE}")
-    prompt = SUSPECT_PROMPT.read_text(encoding="utf-8")
+    prompt = SUSPECT_PROMPT_V3.read_text(encoding="utf-8")
     assert reserve == 1200
     assert len(prompt) + delimiters <= reserve, (
         f"prompt {len(prompt)} + delimiters {delimiters} exceed the reserve {reserve}"
@@ -649,7 +653,7 @@ async def test_s2t12_success_returns_content_verbatim_and_meta():
     assert result["content"] == REPLY_CONTENT
     meta = result["meta"]
     assert meta["model"] == MODEL
-    assert meta["prompt_version"] == "suspect_reply.v3"
+    assert meta["prompt_version"] == "suspect_reply.v4"
     assert meta["prompt_sha256"] == hashlib.sha256(SUSPECT_PROMPT.read_bytes()).hexdigest()
     assert meta["total_duration"] == 5_000
     assert meta["eval_count"] == 7
@@ -1059,7 +1063,7 @@ async def test_s2t12_worst_case_context_fits_the_documented_budget(cooperative: 
         assert request["prompt_version"] == win.contract("EVASIVE_PROMPT_VERSION")
     payload = await sent_payload(request)
     system = payload["messages"][0]["content"]
-    expected_prompt = SUSPECT_PROMPT if cooperative else PROMPTS / "suspect_reply.evasive.v1.md"
+    expected_prompt = SUSPECT_PROMPT if cooperative else PROMPTS / "suspect_reply.evasive.v2.md"
     assert system == expected_prompt.read_text(encoding="utf-8")
     assert len(system) + len(OPEN) + len(CLOSE) + 2 <= win.contract("SYSTEM_PROMPT_RESERVE_CHARS")
     block = data_block(payload["messages"][1]["content"])
@@ -1140,8 +1144,8 @@ def narrate_request() -> dict[str, Any]:
 
 
 def test_s2t12_case_narrate_v3_is_byte_for_byte_unchanged():
-    assert V3_SHA256 != "PIN_ME_WITH_GET_FILEHASH_BEFORE_RUNNING", "orchestrator must pin it"
-    assert hashlib.sha256(V3_PROMPT.read_bytes()).hexdigest() == V3_SHA256
+    assert CASE_NARRATE_V3_SHA256 != "PIN_ME_WITH_GET_FILEHASH_BEFORE_RUNNING", "pin it"
+    assert hashlib.sha256(V3_PROMPT.read_bytes()).hexdigest() == CASE_NARRATE_V3_SHA256
     assert Path(gw("server").PROMPT_PATH).resolve() == V3_PROMPT.resolve()
 
 

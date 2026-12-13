@@ -5255,3 +5255,87 @@
     con el prefijo del grupo «Culpable».
 - Estado: implementado, en verde y revisado. El director autorizó el
   commit, el push y el PR (Gate B). El merge lo hará el director.
+
+### LOG-034 - Prompts del sospechoso v4 y evasive.v2 (fase 1 del diagnóstico)
+
+- Fecha: 13/12/2026
+- Fase: Etapa 3. Calidad conversacional del sospechoso (diagnóstico +
+  TDD).
+- Herramienta IA: Claude Code Desktop (sesión lanzada desde otra sesión
+  del orquestador).
+- Modelo: Opus 5.5 (orquestador); `architect`, `product-owner`,
+  `qa-engineer`, `developer` y `reviewer` con el modelo definido en
+  `.claude/agents/`.
+- Modo: diagnóstico de solo lectura → Issue → pruebas en rojo →
+  validación del director → verde → revisión → documentación.
+- Agente / Rol:
+  - orquestador: diagnóstico (lectura de código, specs y ai-log), Issue
+    #63, rama en un worktree aparte, ejecución de pruebas, comprobación de
+    la redacción candidata contra los marcadores y este registro;
+  - `architect`, `product-owner` y `qa-engineer`: informes de diagnóstico
+    (solo lectura); después, actualización de planes, arquitectura y API
+    (`architect`) y de `slice-4/spec.md` (`product-owner`);
+  - `qa-engineer`: pruebas en rojo y endurecimiento de marcadores tras la
+    revisión;
+  - `developer`: prompts, constantes y rutas del gateway;
+  - `reviewer`: revisión del diff.
+- Tarea: el director hizo un interrogatorio exploratorio de 11 preguntas a
+  la sospechosa Beatriz Lozada con `qwen2.5:3b` y pidió un diagnóstico. Se
+  aplica la fase 1 recomendada (solo prompts nuevos).
+- Diagnóstico (hechos con evidencia de código):
+  - el modelo no ve sus respuestas previas (`suspect_agent.py:69`,
+    S2-D-13; riesgo aceptado en `slice-2/plan.md:705`): explica las
+    contradicciones entre turnos;
+  - en Fácil y Medio no existe ningún dato de compañía; solo Difícil nombra
+    un acompañante en la coartada (`facts_engine.py:753-765`);
+  - `authorized_facts` y el secreto están en tercera persona
+    (`facts_engine.py:771-778`), y el modelo los copia;
+  - el prompt v3 hablaba de «hallazgo», ambiguo frente a la desaparición;
+  - el validador es léxico por diseño y no cubre edad, persona gramatical,
+    saludos, relevancia ni contradicciones.
+- Hipótesis no verificadas: las preguntas previas sin respuesta se tratan
+  como pendientes (el eco de «¿Cómo estás?» desaparece cuando la pregunta 1
+  sale de la ventana); el objetivo de 640 caracteres empuja al relleno; la
+  temperatura 0,7 y el tamaño del modelo amplifican la variación.
+- El caso concreto de la conversación no estaba guardado en ninguna base de
+  datos: se razonó con la estructura de datos y no se conoce su nivel.
+- Resultado:
+  - `suspect_reply.v4.md` (cooperativos) y `suspect_reply.evasive.v2.md`
+    (evasivos) activos; v1, v2, v3 y evasive.v1 intactos con SHA fijado;
+  - reglas nuevas: responder primero y directo; no saludar ni preguntar al
+    detective salvo saludo; no llamarse por su nombre ni hablar en tercera
+    persona; «hora en que se descubrió la desaparición» sin «hallazgo»;
+    acompañantes solo si están en la coartada; objetivo de unos 300
+    caracteres (máximo 800 sin cambios);
+  - sin cambios en el modelo, los parámetros, los validadores, los campos
+    del contrato ni el dominio.
+- Problemas detectados:
+  - la primera versión del `developer` quitó, para caber en 1.200
+    caracteres, «no expliques cómo ni por qué» y «sin cambiar lugar ni
+    horas»; el orquestador lo detectó y se restauraron;
+  - el `reviewer` señaló ambigüedades («No uses tu nombre», «esa hora»,
+    acompañantes, «por él» en el secreto) y marcadores laxos; se
+    corrigieron;
+  - por presupuesto se quitó la frase de rol «Eres un sospechoso en un
+    juego de detectives»; evasive.v2 queda en 1.200 de 1.200 caracteres.
+- Intervención humana: el director pidió el diagnóstico con sus
+  restricciones; autorizó el Issue y las pruebas de la fase 1; validó las
+  pruebas en rojo y la tabla de marcadores; autorizó la fase verde; aprobó
+  la redacción final de los dos prompts y autorizó la documentación.
+- Validación (resultados reales):
+  - rojo: 116 fallos en 552 pruebas de 8 archivos, todos por el motivo
+    esperado (archivos inexistentes, constantes y rutas);
+  - verde: 571/571 en las suites afectadas; backend completo 5.432/5.432;
+    `ruff check` sin hallazgos;
+  - no se ejecutaron Playwright (el cambio no toca el frontend) ni Ollama.
+- Limitaciones pendientes:
+  - el efecto real sobre `qwen2.5:3b` no está medido: la comparación
+    antes/después con la conversación de referencia requiere autorización
+    para ejecutar Ollama;
+  - pendientes de decisión: fase 2 (respuestas previas en el historial,
+    revisión de S2-D-13), temperatura propia, regla S-11 y la ruta donde
+    conservar la transcripción de referencia;
+  - esta mejora no supera ni sustituye la evaluación oficial de S2.
+- Evidencia: Issue #63, rama `feat/suspect-prompt-v4`.
+- Estado: implementado, en verde, revisado y documentado. Commit, push y PR
+  pendientes de autorización del director (Gate B).

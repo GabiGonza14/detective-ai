@@ -45,7 +45,10 @@
   - Contratos MCP internos (no son API pública): `MAX_OTHERS = 4` y
     `MAX_SUSPECTS = 5` en `contracts/suspect.py` y `contracts/accusation.py`;
     `EVASIVE_PROMPT_VERSION = "suspect_reply.evasive.v1"` (ver
-    `architecture.md` §1).
+    `architecture.md` §1). Enmienda (13/12/2026, Issue #63):
+    `SUSPECT_PROMPT_VERSION = "suspect_reply.v4"` y
+    `EVASIVE_PROMPT_VERSION = "suspect_reply.evasive.v2"`; sin cambios en la
+    API pública.
   - No hay rutas, DTO ni códigos de error nuevos. **RF12 completo en
     implementación**; S4-AC-34b «no ejecutado».
 

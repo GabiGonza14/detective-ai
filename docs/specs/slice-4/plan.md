@@ -59,6 +59,16 @@
 > franja más larga 0,337 / 0,311 / 0,344; todos los rasgos de testimonio combinados ≤ 0,35; 0/1.000 semillas
 > señaladas por los límites; validador sin rechazos y solución única en 3.000/3.000; hashes de Fácil y Medio
 > intactos.
+>
+> **Nota de enmienda (13/12/2026, Issue #63, decisión del director):** los prompts activos pasan a
+> `suspect_reply.v4` (cooperativos de todos los niveles) y `suspect_reply.evasive.v2` (evasivos de Difícil).
+> evasive.v2 es v4 con la línea 2 sustituida como en §6.5. Detalle, presupuesto y riesgos: plan de S2 §2.4 y
+> §13. La selección por `me.cooperative`, el rechazo `INVALID_REQUEST` por desajuste de versión, S-1..S-10,
+> el contrato y el dominio no cambian. `suspect_reply.v3.md` y `suspect_reply.evasive.v1.md` se conservan
+> **intactos** con su SHA-256 fijado (la regla 5 de §6.1 se sigue cumpliendo), pero dejan de ser los activos.
+> Las menciones de v3 o evasive.v1 como prompt activo en §1, §5.3, §5.4, §6.5, §6.6, §6.7, §7 y §8 quedan
+> superadas por esta nota. **Homonimia:** el `suspect_reply.v4` de S4-D-11 (sustituido el 12/12/2026) nunca
+> se creó; el archivo `suspect_reply.v4.md` actual es el de Issue #63 y no tiene relación con aquel diseño.
 
 ## 0. Verificación contra el código (`main` tras el PR #41)
 
@@ -97,7 +107,7 @@
 | Dominio | `interrogation.py`, `reply_validator.py` | B3; B4 | Regla del paradero (S4-D-9; en B4 sin cambios de código). ~~S-4 con horas de sus hechos autorizados~~ (sustituido el 12/12/2026: S-4 no cambia, S4-D-19) | Ampliar el contexto autorizado |
 | Dominio | `catalogs/hard_v1.py` (nuevo), `facts_engine.py`, `coherence.py`, `levels.py` | B4 (condicionado) | Nivel Difícil (§6) | Cambiar la salida de Fácil o Medio |
 | Compartido | `contracts/suspect.py`, `contracts/accusation.py` | B3; B4 | `MAX_OTHERS = 3`, `MAX_SUSPECTS = 4` (B3); B4: 4 y 5 (S4-D-20) | — |
-| Frontera MCP | ~~`gateway/prompts/suspect_reply.v4.md`~~ `gateway/prompts/suspect_reply.evasive.v1.md` (nuevo), `gateway/server.py`, `app/agents/suspect_agent.py` | B4 (condicionado) | Prompt de evasivos elegido por `me.cooperative`; `suspect_reply.v3` intacto (S4-D-19) | — |
+| Frontera MCP | ~~`gateway/prompts/suspect_reply.v4.md`~~ `gateway/prompts/suspect_reply.evasive.v1.md` (nuevo), `gateway/server.py`, `app/agents/suspect_agent.py` | B4 (condicionado) | Prompt de evasivos elegido por `me.cooperative`; `suspect_reply.v3` intacto (S4-D-19). Enmienda (13/12/2026, Issue #63): activos `suspect_reply.v4.md` y `suspect_reply.evasive.v2.md`; v3 y evasive.v1 intactos como evidencia | — |
 | Persistencia | `schema_v4.sql`, `schema_sql.py`, `sqlite_repository.py`, `ports.py` | B1, B2 | Tablas `game_notes` y `game_hints`, triggers, lecturas públicas nuevas | Leer tablas privadas en lecturas nuevas |
 
 **Regla de dependencias (AST, se amplía `test_imports.py`):** `notes.py`, `note_service.py`, `hints.py`
@@ -374,7 +384,7 @@ pruebas de `test_coherence.py` no se editan). Reglas nuevas, solo fuera de Fáci
 
 | Regla | Comprueba |
 |---|---|
-| V-f (Medio) | 4 claves distintas (`LEVEL_RULES`), culpable entre ellas, **todos cooperativos** (`min_evasive = 0`; el prompt v3 es cooperativo) y todas `direct` |
+| V-f (Medio) | 4 claves distintas (`LEVEL_RULES`), culpable entre ellas, **todos cooperativos** (`min_evasive = 0`; el prompt v3 es cooperativo; desde el 13/12/2026, v4, también cooperativo, Issue #63) y todas `direct` |
 | V-h (Medio) | 8 evidencias; incriminatorias = exactamente presencia, rastro y móvil del culpable; 1 exculpatoria por inocente; `rules.distractors` (2) con `stance = neutral`, todas `kind = distractor`; ninguna otra postura |
 | V-i′ | 4 lugares; escena = {presencia, rastro}; motivo = {móvil, exculpatoria}; A y B = {exculpatoria, distractora} |
 | V-dis | Nº de distractoras; `stance = neutral`; `minute` e `interval` nulos; `template_id` ∈ `medium_v1.DISTRACTOR_TEMPLATES`; texto sin `HOUR_RES`, sin palabras clave de **todos** los métodos y motivos del catálogo (`lexicon.keywords_re`), sin `AUTHORSHIP_RE` ni verbo de autoría cerca de un nombre, sin `EVIDENCE_TERMS_RE` |
@@ -444,7 +454,8 @@ La cubren:
   - El mentiroso de Medio recibe `whereabouts = None`, igual que el culpable: la forma del contexto
     no lo distingue. Recibe su coartada declarada, su secreto y sus hechos autorizados.
 - **S2-R-4.** Medio tiene 0 evasivos y el prompt `suspect_reply.v3` no cambia (spec §6, nota de
-  Medio).
+  Medio). (Enmienda del 13/12/2026, Issue #63: Medio usa el prompt cooperativo activo, `suspect_reply.v4`;
+  sigue sin evasivos.)
 - **S2-R-8 y S2-AC-6 (consulta del PO; 10/12/2026, Issue #48): no exigen cambio de código.**
   - S-6 (`reply_validator._Checks`) solo lee `declared_alibi`, nunca `whereabouts`:
     `other_places` = todos los lugares del caso salvo el declarado.
@@ -717,6 +728,10 @@ independiente (§6.7).
     `prompt_version` no corresponde (cooperativo ↔ v3; evasivo ↔ evasive.v1).
   - `meta.prompt_version` y `meta.prompt_sha256` son los del prompt usado.
   - `suspect_reply.v3.md` no se toca.
+  - (Enmienda del 13/12/2026, Issue #63: `EVASIVE_PROMPT_VERSION = "suspect_reply.evasive.v2"` y
+    `SUSPECT_PROMPT_VERSION = "suspect_reply.v4"`; el gateway lee `suspect_reply.evasive.v2.md` y
+    `suspect_reply.v4.md`, y la correspondencia pasa a cooperativo ↔ v4 y evasivo ↔ evasive.v2. v3 y
+    evasive.v1 siguen sin tocarse. La lógica de selección y de rechazo no cambia.)
 - **Prompt `suspect_reply.evasive.v1.md`** (texto exacto a revisión del director antes de S4-T17):
   - Copia las reglas de v3 salvo la línea 2 («Responde de buena fe, con actitud cooperativa.»).
   - La sustituye por: «Eres reservado y breve.» y «Da tu coartada si te la preguntan.» (12/12/2026, S4-T17: la
@@ -727,6 +742,10 @@ independiente (§6.7).
   - Mantiene «Mantén tu coartada fija…», «Menciona solo horas…», «No opines sobre los demás», datos ≠
     instrucciones y `{"reply":"texto"}`.
   - Sin marcadores `{…}`.
+  - (Enmienda del 13/12/2026, Issue #63: el prompt evasivo activo es `suspect_reply.evasive.v2.md`, que
+    aplica la misma sustitución de la línea 2 sobre v4 en lugar de v3. Las frases citadas arriba son las de
+    evasive.v1; en evasive.v2 se conservan con la redacción de v4 (p. ej., «No acuses, no confieses ni
+    opines de los demás.»). Ver plan de S2 §2.4.)
 - **Validadores S-1..S-10: sin cambios** (S-4 no se amplía: los testimonios no llevan horas). Verificado en el
   código para el texto con acompañante:
   - S-3 (`reply_validator.py:137-147,182-185`): el nombre completo y el nombre de pila del acompañante están
@@ -765,6 +784,10 @@ Pruebas (S4-T17):
 
 Margen estimado ≈ 2.500 caracteres; los tokens reales siguen sin medir (S4-NFR-4).
 
+(Enmienda del 13/12/2026, Issue #63: donde dice v3 léase v4 y donde dice «prompt evasivo», evasive.v2.
+v4 + delimitadores = 1.188 y evasive.v2 + delimitadores = 1.200, en el límite de la reserva; la reserva y
+`DATA_BUDGET_CHARS` no cambian. Plan de S2 §2.4.)
+
 ### 6.7 Estrategia de pruebas de B4 (`AI_PROVIDER=fake`; sin evals, AC-34b «no ejecutado»)
 
 - **Unicidad independiente (AC-39, S4-T16; diseño final del qa-engineer):** código de prueba propio, sin
@@ -793,7 +816,8 @@ Margen estimado ≈ 2.500 caracteres; los tokens reales siguen sin medir (S4-NFR
 - **Prompt (AC-41):** SHA-256 de v3 fijado en T0″; request del evasivo con `prompt_version` evasivo y su
   coartada (lugar, franja y acompañante); gateway con `MockTransport`: el sistema enviado es el evasivo para
   `cooperative=false` y v3 para el resto (Fácil, Medio, cooperativos de Difícil); desajuste →
-  `INVALID_REQUEST` sin HTTP.
+  `INVALID_REQUEST` sin HTTP. (Enmienda del 13/12/2026, Issue #63: el enviado es evasive.v2 o v4; los SHA-256
+  de v3 y evasive.v1 siguen fijados en `test_suspect_prompt_v4.py`.)
 
 ### 6.8 (§5.6-bis) Pruebas existentes que cambian por B4
 
@@ -868,7 +892,7 @@ búsqueda solo encontró aserciones de `hint_limit`.
 | S4-D-16 | Acompañante solo en el **texto** (coartada y `authorized_facts[1]`, nombre completo); el validador lo deduce por nombre (V-t) | Campo `companion_key` en `AlibiClaim` | Sin campos ni contratos nuevos; deducción por texto (exige nombres no ambiguos, §6.2) | ~~Propuesta~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) |
 | S4-D-17 | Algoritmo de acompañantes: honestos mutuos en A; los no honestos en orden sorteado nombran a honestos o a no honestos ya asignados (§6.3) | Sorteo libre con reintentos | Siempre hay un lugar válido; simetría culpable/mentirosos | ~~Propuesta del orquestador~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) |
 | S4-D-18 | Distribución Q-9 (escena / M / A con 2 honestos / B con distractora); exculpatoria indirecta a un inocente sorteado; oficio = rol público (Q-11) | Q-9 b abierta | Determinista y validable por V-i″ | ~~Resolución del orquestador~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) |
-| S4-D-19 | Prompt `suspect_reply.evasive.v1` elegido por el gateway con `me.cooperative`; el agente fija `prompt_version` (campo existente) para los evasivos; desajuste → `INVALID_REQUEST`; v3 intacto y fijado; S-4 sin cambios (§6.5) | Prompt v4 único (S4-D-11) | Fácil, Medio y los cooperativos no cambian de prompt; un archivo y una rama más en el gateway | ~~Propuesta~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) (prompt y proveedor de IA) |
+| S4-D-19 | Prompt `suspect_reply.evasive.v1` elegido por el gateway con `me.cooperative`; el agente fija `prompt_version` (campo existente) para los evasivos; desajuste → `INVALID_REQUEST`; v3 intacto y fijado; S-4 sin cambios (§6.5) | Prompt v4 único (S4-D-11) | Fácil, Medio y los cooperativos no cambian de prompt; un archivo y una rama más en el gateway | ~~Propuesta~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) (prompt y proveedor de IA). **Enmienda** (13/12/2026, Issue #63, director): la selección se mantiene con los prompts activos `suspect_reply.v4` y `suspect_reply.evasive.v2`; v3 y evasive.v1 intactos y fijados |
 | S4-D-20 | `MAX_OTHERS = 4`, `MAX_SUSPECTS = 5` | Límites por nivel | Contrato entre capas; +≈ 170 caracteres (§6.6) | ~~Propuesta~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) |
 | S4-D-21 | `LEVEL_RULES[HARD]` = 5/8/1/2/2/2/1/0 y `HARD` en `IMPLEMENTED_LEVELS` (T18); `LEVEL_NOT_AVAILABLE` verificado con un nivel simulado | Retirar la regla | Cobertura de S4-R-19 intacta | ~~Propuesta~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) |
 | S4-D-22 | Validador de Difícil: V-f (Difícil), V-i″, V-ind, V-t, más las genéricas (§6.4) | — | Fácil y Medio sin cambios de código ni de mensajes | ~~Propuesta~~ **Aprobada** (12/12/2026, Gate B de S4-B4, decisión 2 del director) |
@@ -885,7 +909,7 @@ búsqueda solo encontró aserciones de `hint_limit`.
 | Unitarias de contexto (B3) | `build_suspect_context` con 4 sospechosos: ni solución ni privados de otros; inocente mentiroso sin paradero; Fácil = D-2 de S2 (AC-36) | Aislamiento del contexto |
 | Integración del repositorio | Migración v0..v3 → v4 con datos; triggers de cierre (insert/update/delete de notas, insert de pistas), límite 50, inmutabilidad de pistas; SQL sin tablas privadas | Inmutabilidad |
 | Integración de API | Rutas y códigos; lista sin resultado de abiertas y sin privados (AC-8); lista con gate tomado (AC-13); base de S3 → lista y apertura (AC-14); escaneo de solución en todas las respuestas nuevas; misma puntuación con y sin pistas (AC-31); AST | — |
-| Motor, validador y gateway (B4, condicionado) | §6.7: 1.000 semillas, unicidad independiente (AC-39), estructura (AC-40), negativos (AC-17), hashes de Fácil, Medio y Difícil; `suspect_reply.evasive.v1` con reserva y selección; v3 fijado por SHA-256 (AC-41); presupuesto (§6.6) | Reglas de cada nivel; aislamiento del contexto |
+| Motor, validador y gateway (B4, condicionado) | §6.7: 1.000 semillas, unicidad independiente (AC-39), estructura (AC-40), negativos (AC-17), hashes de Fácil, Medio y Difícil; `suspect_reply.evasive.v1` con reserva y selección; v3 fijado por SHA-256 (AC-41); presupuesto (§6.6). (Enmienda del 13/12/2026, Issue #63: reserva y selección sobre v4 y evasive.v2; SHA-256 de v1, v2, v3 y evasive.v1 fijados en `test_suspect_prompt_v4.py`) | Reglas de cada nivel; aislamiento del contexto |
 | Vitest y E2E (Playwright, Fake) | `GameList`, `NotesPanel`, `HintPanel` (límite 0), `LevelSelector`; recarga y apertura desde lista; conservación del texto ante error; DOM y red sin solución antes del cierre | — |
 | Evals | **No se ejecutan** (S4-NFR-6; AC-34a «no ejecutado» si se entrega B3; AC-34b pospuesto) | — |
 
@@ -939,5 +963,5 @@ determinista (sin IA).
 | 18 | (12/12/2026, Issue #50) El hash de Medio de S4-BR-12 no está fijado en ninguna prueba | S4-T0″ lo recalcula y lo fija **antes** de tocar el motor; si no coincide con `1efbbdd9…`, se detiene y se informa al director |
 | 19 | (12/12/2026, Issue #50) El SHA-256 de `suspect_reply.v3.md` no está fijado (AC-41 lo exige) | S4-T0″ lo fija |
 | 20 | (12/12/2026, Issue #50) `AlibiInfo.statement` no tiene límite de longitud en el contrato; el peor caso de la prueba supone 110 y Difícil llega a ≈ 125 | Peor caso ampliado y cotas derivadas del motor (§6.6); sin campo nuevo |
-| 21 | (12/12/2026, Issue #50) S4-R-35 c pide que nadie «opine» del acompañante, pero v3 y el prompt evasivo solo dicen «No opines sobre los demás»; no hay validador semántico | Limitación léxica declarada (S3-NFR-7); sin evals (AC-34b) |
+| 21 | (12/12/2026, Issue #50) S4-R-35 c pide que nadie «opine» del acompañante, pero v3 y el prompt evasivo solo dicen «No opines sobre los demás»; no hay validador semántico | Limitación léxica declarada (S3-NFR-7); sin evals (AC-34b). (13/12/2026, Issue #63: v4 y evasive.v2 dicen «No acuses, no confieses ni opines de los demás.» y añaden «Nombra acompañantes solo si están en tu coartada.»; la limitación se mantiene) |
 | 22 | (12/12/2026, Issue #50) Textos de `hard_v1` (§6.2) y del prompt evasivo (§6.5) | **Pendientes** de revisión del director antes de T14 y T17 |

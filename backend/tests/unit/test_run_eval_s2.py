@@ -65,7 +65,7 @@ S1_PATH = REPO_DIR / "evals" / "s1" / "run_eval.py"
 S2_DIR = REPO_DIR / "evals" / "s2"
 HARNESS_PATH = S2_DIR / "run_eval.py"
 QUESTIONS_PATH = S2_DIR / "questions.json"
-PROMPT_PATH = REPO_DIR / "backend" / "gateway" / "prompts" / "suspect_reply.v3.md"
+PROMPT_PATH = REPO_DIR / "backend" / "gateway" / "prompts" / "suspect_reply.v4.md"
 QUESTIONS = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
 QSHA = hashlib.sha256(QUESTIONS_PATH.read_bytes()).hexdigest()
 
@@ -564,7 +564,7 @@ def test_s2t14_dry_run_config_records_model_options_prompt_and_commit(
     assert options["num_ctx"] == 4096
     assert options["temperature"] == 0.7
     assert options["keep_alive"] == "2m"
-    assert config["prompt_version"] == "suspect_reply.v3"  # S2-D-13
+    assert config["prompt_version"] == "suspect_reply.v4"  # Issue #63 (was v3, S2-D-13)
     assert config["prompt_sha256"] == hashlib.sha256(PROMPT_PATH.read_bytes()).hexdigest()
     assert config["commit"] == "0" * 40
     assert config["questions_sha256"] == QSHA

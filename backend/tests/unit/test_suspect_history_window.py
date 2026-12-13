@@ -35,7 +35,7 @@ from app.infra.sqlite_repository import SqliteCaseRepository
 from contracts.suspect import MAX_HISTORY_TURNS, SuspectReplyRequest
 
 BACKEND = Path(__file__).resolve().parents[2]
-SUSPECT_PROMPT = BACKEND / "gateway" / "prompts" / "suspect_reply.v3.md"  # active (S2-D-13)
+SUSPECT_PROMPT = BACKEND / "gateway" / "prompts" / "suspect_reply.v4.md"  # active (Issue #63)
 OPEN = "<<<DATOS_JSON"
 CLOSE = "DATOS_JSON>>>"
 MAX_TURN = (500, 800)  # stored turn caps: player message and suspect reply

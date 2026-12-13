@@ -202,6 +202,31 @@ test.describe("layout on desktop 1280x800", () => {
     }
   });
 
+  test("the room shows the portrait of the selected suspect without page scroll (Issue #59)", async ({
+    page,
+  }) => {
+    await createCase(page);
+    await goToScene(page, "Interrogatorio");
+    const room = page.locator(".interrogation-room");
+    await expect(room.locator(".suspect-portrait")).toHaveCount(0);
+    await page
+      .getByRole("region", { name: "Interrogatorio", exact: true })
+      .locator("button.interrogation-suspect")
+      .first()
+      .click();
+    const portrait = room.locator(".suspect-portrait");
+    await expect(portrait).toHaveCount(1);
+    await expect(portrait).toBeVisible();
+    const size = await box(portrait);
+    expect(size.width).toBeGreaterThan(40);
+    expect(size.height).toBeGreaterThan(40);
+    const metrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      clientHeight: document.documentElement.clientHeight,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+  });
+
   test("a scene taller than the viewport scrolls inside its own container (Issue #57)", async ({
     page,
   }) => {
@@ -273,6 +298,13 @@ test.describe("layout on mobile 375x812", () => {
       await goToScene(page, name);
       expect(await noHorizontalOverflow(page), `scene ${name} overflows horizontally`).toBe(true);
     }
+  });
+
+  test("Expediente with portraits has no horizontal overflow (Issue #59)", async ({ page }) => {
+    await createCase(page);
+    await goToScene(page, "Expediente");
+    await expect(page.locator(".suspect-card .suspect-portrait").first()).toBeVisible();
+    expect(await noHorizontalOverflow(page)).toBe(true);
   });
 
   test("the scene nav stays reachable at the bottom as a bar (Issue #57)", async ({ page }) => {

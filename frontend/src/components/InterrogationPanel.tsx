@@ -8,6 +8,7 @@ import {
   sendMessage,
 } from "../api";
 import type { ConversationTurn, Suspect } from "../api";
+import SuspectPortrait from "./SuspectPortrait";
 
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -182,7 +183,9 @@ export default function InterrogationPanel({
         aria-hidden="true"
         data-name={selected?.name}
         data-role={selected?.role}
-      />
+      >
+        {selected !== null && <SuspectPortrait name={selected.name} />}
+      </div>
 
       {selected !== null && (
         <div className="interrogation-conversation">

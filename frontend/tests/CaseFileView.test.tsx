@@ -9,9 +9,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
+import SuspectPortrait from "../src/components/SuspectPortrait";
 import {
   ALL_LOCATION_IDS,
   LUCIA,
+  MARTIN,
+  SUSPECTS,
   installAccusationApi,
 } from "./accusationHelpers";
 import {
@@ -429,6 +432,131 @@ describe("scene navigation (Issue #57)", () => {
       screen.getByRole("region", { name: "Resultado de la acusación" }),
     ).toBeTruthy();
     expect(currentScenes()).toEqual(["Resultados"]);
+  });
+});
+
+/*
+ * Issue #59: SVG portraits of the suspects (decorative, generated from the name).
+ * Expediente: one portrait per suspect card. Interrogatorio: the room shows the
+ * portrait of the selected suspect only.
+ */
+function portraitMarkup(name: string): string {
+  const holder = document.createElement("div");
+  const { unmount } = render(<SuspectPortrait name={name} />, { container: holder });
+  const html = holder.innerHTML;
+  unmount();
+  return html;
+}
+
+function roomPortraits(): Element[] {
+  const room = document.querySelector(".interrogation-room");
+  expect(room, ".interrogation-room must exist").not.toBeNull();
+  return Array.from((room as Element).querySelectorAll(".suspect-portrait"));
+}
+
+/*
+ * The accessible name of a suspect button is the name followed by the role; the
+ * space inside the role span is trimmed by the name computation, so match
+ * "name" + optional whitespace + "role" instead of a literal space.
+ */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function suspectButtonName(name: string, role: string): RegExp {
+  return new RegExp(`^${escapeRegExp(name)}\\s*${escapeRegExp(role)}$`);
+}
+
+function selectSuspect(name: string, role: string): void {
+  const region = within(screen.getByRole("region", { name: "Interrogatorio" }));
+  fireEvent.click(region.getByRole("button", { name: suspectButtonName(name, role) }));
+}
+
+describe("suspect portraits (Issue #59)", () => {
+  it("test_issue59_expediente_each_suspect_card_has_its_portrait", async () => {
+    await openSlice4Case();
+    goToScene("Expediente");
+    const cards = Array.from(document.querySelectorAll(".suspect-card"));
+    expect(cards).toHaveLength(SUSPECTS.length);
+    cards.forEach((card, index) => {
+      const portraits = card.querySelectorAll("svg.suspect-portrait");
+      expect(portraits, SUSPECTS[index].name).toHaveLength(1);
+      expect(card.textContent).toContain(SUSPECTS[index].name);
+      expect(portraits[0].outerHTML).toBe(portraitMarkup(SUSPECTS[index].name));
+      expect(portraits[0].getAttribute("aria-hidden")).toBe("true");
+    });
+  });
+
+  it("test_issue59_expediente_portraits_do_not_change_the_text_of_the_cards", async () => {
+    await openSlice4Case();
+    goToScene("Expediente");
+    for (const [index, card] of Array.from(
+      document.querySelectorAll(".suspect-card"),
+    ).entries()) {
+      expect(card.textContent).toContain(SUSPECTS[index].role);
+      expect(card.textContent).toContain(SUSPECTS[index].description);
+    }
+  });
+
+  it("test_issue59_interrogation_room_has_no_portrait_without_selection", async () => {
+    await openSlice4Case();
+    goToScene("Interrogatorio");
+    expect(document.querySelectorAll(".interrogation-room")).toHaveLength(1);
+    expect(roomPortraits()).toHaveLength(0);
+  });
+
+  it("test_issue59_interrogation_room_shows_only_the_selected_suspect_portrait", async () => {
+    await openSlice4Case();
+    goToScene("Interrogatorio");
+    selectSuspect(LUCIA.name, LUCIA.role);
+    await screen.findByRole("list", { name: `Conversación con ${LUCIA.name}` });
+    const first = roomPortraits();
+    expect(first).toHaveLength(1);
+    // React may reuse the same <svg> node, so snapshot its markup before changing suspect.
+    const firstMarkup = first[0].outerHTML;
+    expect(firstMarkup).toBe(portraitMarkup(LUCIA.name));
+    expect(first[0].getAttribute("aria-hidden")).toBe("true");
+
+    selectSuspect(MARTIN.name, MARTIN.role);
+    await screen.findByRole("list", { name: `Conversación con ${MARTIN.name}` });
+    const second = roomPortraits();
+    expect(second).toHaveLength(1);
+    expect(second[0].outerHTML).toBe(portraitMarkup(MARTIN.name));
+    expect(second[0].outerHTML).not.toBe(firstMarkup);
+  });
+
+  it("test_issue59_suspect_buttons_keep_their_accessible_names", async () => {
+    await openSlice4Case();
+    goToScene("Interrogatorio");
+    const region = within(screen.getByRole("region", { name: "Interrogatorio" }));
+    for (const suspect of SUSPECTS) {
+      const button = region.getByRole("button", {
+        name: suspectButtonName(suspect.name, suspect.role),
+      });
+      expect(button.querySelector(".suspect-portrait")).toBeNull();
+      expect(button.textContent).toBe(`${suspect.name} ${suspect.role}`);
+    }
+    selectSuspect(LUCIA.name, LUCIA.role);
+    await screen.findByRole("list", { name: `Conversación con ${LUCIA.name}` });
+    for (const suspect of SUSPECTS) {
+      expect(
+        region.getByRole("button", {
+          name: suspectButtonName(suspect.name, suspect.role),
+        }),
+      ).toBeTruthy();
+    }
+  });
+
+  it("test_issue59_portraits_do_not_appear_in_tabs_or_the_accusation_cards", async () => {
+    installAccusationApi({ inspected: ALL_LOCATION_IDS });
+    render(<App />);
+    await screen.findByRole("heading", { level: 2, name: TITLE });
+    goToScene("Acusación");
+    const form = await screen.findByRole("form", { name: "Acusación final" });
+    expect(form.querySelector(".suspect-portrait")).toBeNull();
+    expect(
+      sceneNav().querySelector(".suspect-portrait"),
+    ).toBeNull();
   });
 });
 

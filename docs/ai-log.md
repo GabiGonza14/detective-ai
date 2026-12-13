@@ -5210,3 +5210,48 @@
 
   Después: Vitest 278/278, `tsc` 0 errores, build correcto y Playwright
   44/44.
+- Seguimiento (registrado en LOG-033): el director fusionó el PR #60 el
+  13/12/2026 (merge `3ded257`); el Issue #59 se cerró automáticamente y
+  `main` se sincronizó con `--ff-only`.
+
+### LOG-033 - Retratos de sospechosos en la acusación
+
+- Fecha: 13/12/2026
+- Fase: Etapa 3. Mejora visual de cierre (TDD).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer); `qa-engineer` y `developer`
+  con el modelo definido en `.claude/agents/`.
+- Modo: TDD. Pruebas en rojo → validación del director → implementación en
+  verde → revisión.
+- Agente / Rol:
+  - orquestador: Issue #61, rama, CSS, ejecución de pruebas, revisión
+    visual y este registro;
+  - `qa-engineer`: pruebas en rojo;
+  - `developer`: `AccusationForm.tsx`;
+  - `reviewer`: revisión del diff.
+- Tarea: mostrar el retrato de cada sospechoso en la escena Acusación,
+  que había quedado fuera del alcance del #59.
+- Resultado:
+  - cada opción del grupo «Culpable» muestra su `SuspectPortrait`
+    decorativo, encima del nombre;
+  - el retrato sustituye a la silueta dibujada con CSS;
+  - el nombre accesible de los radios no cambia; sin cambios en la API ni
+    en la lógica de la acusación.
+- Problemas detectados: ninguno en la implementación. La prueba del #59
+  que exigía que no hubiera retratos en la acusación se sustituyó por las
+  pruebas del #61, por decisión del director.
+- Intervención humana: el director señaló que faltaban los retratos en la
+  acusación, autorizó el Issue, la rama y las pruebas, y validó el rojo.
+- Validación (resultados reales):
+  - rojo: 1 fallo de Vitest y 2 de Playwright por falta del retrato; 2
+    guardas en verde; `tsc` 0 errores;
+  - final: Vitest 280/280, `tsc --noEmit` 0 errores, `vite build`
+    correcto y Playwright 46/46;
+  - revisión visual con el proveedor Fake a 1280×800 y 375×812.
+- Evidencia: Issue #61, rama `feat/accusation-portraits`.
+- Revisión: el reviewer lo dio por aprobable, con dos menores:
+  - dos pruebas son guardas que ya pasaban antes del cambio;
+  - el selector CSS del retrato era más amplio que los vecinos; se alineó
+    con el prefijo del grupo «Culpable».
+- Estado: implementado, en verde y revisado. El director autorizó el
+  commit, el push y el PR (Gate B). El merge lo hará el director.

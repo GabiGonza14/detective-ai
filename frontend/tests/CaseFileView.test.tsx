@@ -547,16 +547,55 @@ describe("suspect portraits (Issue #59)", () => {
     }
   });
 
-  it("test_issue59_portraits_do_not_appear_in_tabs_or_the_accusation_cards", async () => {
+  it("test_issue61_accusation_each_suspect_option_has_exactly_its_portrait", async () => {
     installAccusationApi({ inspected: ALL_LOCATION_IDS });
     render(<App />);
     await screen.findByRole("heading", { level: 2, name: TITLE });
     goToScene("Acusación");
     const form = await screen.findByRole("form", { name: "Acusación final" });
-    expect(form.querySelector(".suspect-portrait")).toBeNull();
+    const group = within(form).getByRole("group", { name: "Culpable" });
+    for (const suspect of SUSPECTS) {
+      const radio = within(group).getByRole("radio", { name: suspect.name });
+      const option = radio.closest("label.accusation-option");
+      expect(option, suspect.name).not.toBeNull();
+      const portraits = (option as Element).querySelectorAll(".suspect-portrait");
+      expect(portraits, suspect.name).toHaveLength(1);
+      expect(portraits[0].outerHTML).toBe(portraitMarkup(suspect.name));
+      expect(portraits[0].getAttribute("aria-hidden")).toBe("true");
+    }
+    expect(group.querySelectorAll(".suspect-portrait")).toHaveLength(SUSPECTS.length);
+  });
+
+  it("test_issue61_accusation_radio_names_are_unchanged_and_selection_still_works", async () => {
+    installAccusationApi({ inspected: ALL_LOCATION_IDS });
+    render(<App />);
+    await screen.findByRole("heading", { level: 2, name: TITLE });
+    goToScene("Acusación");
+    const form = await screen.findByRole("form", { name: "Acusación final" });
+    const group = within(form).getByRole("group", { name: "Culpable" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.map((r) => r.closest("label")?.textContent?.trim())).toEqual(
+      SUSPECTS.map((s) => s.name),
+    );
+    for (const suspect of SUSPECTS) {
+      // Exact string match: the accessible name is the suspect name alone.
+      expect(within(group).getByRole("radio", { name: suspect.name })).toBeTruthy();
+    }
+    fireEvent.click(within(group).getByRole("radio", { name: MARTIN.name }));
     expect(
-      sceneNav().querySelector(".suspect-portrait"),
-    ).toBeNull();
+      (within(group).getByRole("radio", { name: MARTIN.name }) as HTMLInputElement).checked,
+    ).toBe(true);
+    // Submission with the right suspect_id is covered by AccusationForm.test.tsx
+    // (body.suspect_id === MARTIN.id).
+  });
+
+  it("test_issue61_portraits_stay_out_of_the_scene_nav", async () => {
+    installAccusationApi({ inspected: ALL_LOCATION_IDS });
+    render(<App />);
+    await screen.findByRole("heading", { level: 2, name: TITLE });
+    goToScene("Acusación");
+    await screen.findByRole("form", { name: "Acusación final" });
+    expect(sceneNav().querySelector(".suspect-portrait")).toBeNull();
   });
 });
 

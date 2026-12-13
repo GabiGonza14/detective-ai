@@ -227,6 +227,20 @@ test.describe("layout on desktop 1280x800", () => {
     expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
   });
 
+  test("Acusación with portraits does not scroll the page (Issue #61)", async ({ page }) => {
+    await createCase(page);
+    await goToScene(page, "Acusación");
+    const group = page
+      .getByRole("form", { name: "Acusación final" })
+      .getByRole("group", { name: "Culpable" });
+    await expect(group.locator(".suspect-portrait").first()).toBeVisible();
+    const metrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      clientHeight: document.documentElement.clientHeight,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+  });
+
   test("a scene taller than the viewport scrolls inside its own container (Issue #57)", async ({
     page,
   }) => {
@@ -304,6 +318,13 @@ test.describe("layout on mobile 375x812", () => {
     await createCase(page);
     await goToScene(page, "Expediente");
     await expect(page.locator(".suspect-card .suspect-portrait").first()).toBeVisible();
+    expect(await noHorizontalOverflow(page)).toBe(true);
+  });
+
+  test("Acusación with portraits has no horizontal overflow (Issue #61)", async ({ page }) => {
+    await createCase(page);
+    await goToScene(page, "Acusación");
+    await expect(page.locator(".accusation-option .suspect-portrait").first()).toBeVisible();
     expect(await noHorizontalOverflow(page)).toBe(true);
   });
 

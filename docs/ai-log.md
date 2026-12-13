@@ -5106,3 +5106,15 @@
 - Evidencia: Issues #56 y #57, rama `style/noir-v3-scenes`.
 - Estado: implementado, en verde y revisado. El director autorizó el
   commit, el push y el PR (Gate B). El merge lo hará el director.
+- Seguimiento: SonarCloud rechazó el PR #58 (Quality Gate: Reliability E)
+  por dos incidencias en `styles.css`, ninguna de seguridad. A petición del
+  director se corrigieron sin cambiar el aspecto:
+  - una incidencia «blocker» de fiabilidad: el analizador no entendía la
+    abreviatura `background` con cinco capas del cuaderno; se reescribió
+    con `background-image`, `-position`, `-size` y `-repeat`, y se
+    comprobó que los valores calculados en el navegador coinciden;
+  - una incidencia menor: un selector de Resultados estaba duplicado; se
+    fusionó en un solo bloque, con los mismos valores calculados.
+
+  Después: Vitest 262/262, `tsc` 0 errores, build correcto y Playwright
+  42/42.

@@ -2305,12 +2305,15 @@ input[type="text"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     min-height: 40rem;
     margin-top: 0.5rem;
-    background:
-      url("./assets/noir/notebook-doodles.svg") right 1.2rem bottom 1.2rem / 14rem auto no-repeat,
-      linear-gradient(90deg, transparent 1.9rem, #e8a3a0 1.9rem 2rem, transparent 2rem) 0 0 / 50% 100% no-repeat,
-      repeating-linear-gradient(transparent 0 33px, #c9d9e8 33px 34px) 0 1.2rem / 50% 100% no-repeat,
-      radial-gradient(circle, rgba(27, 19, 13, 0.1) 1px, transparent 1.4px) 0 0 / 9px 9px,
+    background-image:
+      url("./assets/noir/notebook-doodles.svg"),
+      linear-gradient(90deg, transparent 1.9rem, #e8a3a0 1.9rem 2rem, transparent 2rem),
+      repeating-linear-gradient(transparent 0 33px, #c9d9e8 33px 34px),
+      radial-gradient(circle, rgba(27, 19, 13, 0.1) 1px, transparent 1.4px),
       linear-gradient(90deg, #ece5d1 50%, #f3eddd 50%);
+    background-position: right 1.2rem bottom 1.2rem, 0 0, 0 1.2rem, 0 0, 0 0;
+    background-size: 14rem auto, 50% 100%, 50% 100%, 9px 9px, auto;
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
   }
 
   .notes-panel > * {
@@ -2433,6 +2436,9 @@ input[type="text"] {
   .result > [aria-labelledby="result-accusation-title"] {
     grid-area: accusation;
     align-self: start;
+    margin-top: 1rem;
+    padding-top: 0.7rem;
+    border-top: 3px solid var(--ink);
   }
 
   .result > [aria-labelledby="result-solution-title"] {
@@ -2443,12 +2449,6 @@ input[type="text"] {
     margin-top: 0.4rem;
     padding-top: 0;
     border-top: 0;
-  }
-
-  .result > [aria-labelledby="result-accusation-title"] {
-    margin-top: 1rem;
-    padding-top: 0.7rem;
-    border-top: 3px solid var(--ink);
   }
 
   /* Verdict stamp under the score. */

@@ -177,47 +177,56 @@ export default function InterrogationPanel({
         ))}
       </ul>
 
+      <div
+        className="interrogation-room"
+        aria-hidden="true"
+        data-name={selected?.name}
+        data-role={selected?.role}
+      />
+
       {selected !== null && (
         <div className="interrogation-conversation">
-          {isLoading && (
-            <output className="muted">Cargando la conversación…</output>
-          )}
+          <div className="transcript">
+            {isLoading && (
+              <output className="muted">Cargando la conversación…</output>
+            )}
 
-          {history !== undefined && (
-            <>
-              <ol
-                aria-label={`Conversación con ${selected.name}`}
-                className="conversation"
-              >
-                {history.turns.map((turn) => (
-                  <li key={turn.index} className="conversation-turn">
-                    <p className="turn-player">
-                      <span className="evidence-label">Tú</span>
-                      {turn.player_message}
-                    </p>
-                    <p className="turn-suspect">
-                      <span className="evidence-label">{selected.name}</span>
-                      {turn.suspect_reply}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-              {history.turns.length === 0 && (
-                <p className="muted">
-                  Todavía no has hecho preguntas a este sospechoso.
+            {history !== undefined && (
+              <>
+                <ol
+                  aria-label={`Conversación con ${selected.name}`}
+                  className="conversation"
+                >
+                  {history.turns.map((turn) => (
+                    <li key={turn.index} className="conversation-turn">
+                      <p className="turn-player">
+                        <span className="evidence-label">Tú</span>
+                        {turn.player_message}
+                      </p>
+                      <p className="turn-suspect">
+                        <span className="evidence-label">{selected.name}</span>
+                        {turn.suspect_reply}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+                {history.turns.length === 0 && (
+                  <p className="muted">
+                    Todavía no has hecho preguntas a este sospechoso.
+                  </p>
+                )}
+                <p className="meta">
+                  {`Preguntas restantes: ${history.turnsRemaining}`}
                 </p>
-              )}
-              <p className="meta">
-                {`Preguntas restantes: ${history.turnsRemaining}`}
-              </p>
-            </>
-          )}
+              </>
+            )}
 
-          {limitReached && (
-            <p className="muted">
-              {`Has alcanzado el máximo de ${history.turnLimit} preguntas a este sospechoso. Su conversación sigue disponible.`}
-            </p>
-          )}
+            {limitReached && (
+              <p className="muted">
+                {`Has alcanzado el máximo de ${history.turnLimit} preguntas a este sospechoso. Su conversación sigue disponible.`}
+              </p>
+            )}
+          </div>
 
           {history !== undefined && (
             <form onSubmit={submit} className="interrogation-form">

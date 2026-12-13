@@ -28,6 +28,7 @@ import {
   makeNote,
 } from "./slice4Helpers";
 import type { Slice4Options } from "./slice4Helpers";
+import { goToScene } from "./sceneHelpers";
 
 beforeEach(() => {
   window.history.replaceState(null, "", `/games/${GAME_ID}`);
@@ -68,6 +69,7 @@ describe("restoring notes and hints (S4-AC-10, S4-AC-28)", () => {
       notes: [N1],
       hints: [{ index: 0, text: HINT_TEXTS[0] }],
     });
+    goToScene("Cuaderno y pistas");
     const notes = await screen.findByRole("region", { name: "Notas" });
     expect(await within(notes).findByText(N1.text)).toBeTruthy();
     const hints = screen.getByRole("region", { name: "Pistas" });
@@ -80,6 +82,7 @@ describe("restoring notes and hints (S4-AC-10, S4-AC-28)", () => {
 
   it("test_s4t7_ac28_requesting_a_hint_in_the_app_persists_through_the_api", async () => {
     const { calls } = await openApp();
+    goToScene("Cuaderno y pistas");
     fireEvent.click(await screen.findByRole("button", { name: "Pedir pista (3 restantes)" }));
     await screen.findByText(HINT_TEXTS[0]);
     expect(callsTo(calls, "POST", "/hints")).toHaveLength(1);
@@ -87,6 +90,7 @@ describe("restoring notes and hints (S4-AC-10, S4-AC-28)", () => {
 
   it("test_s4t7_ac10_adding_a_note_in_the_app_persists_through_the_api", async () => {
     const { calls } = await openApp();
+    goToScene("Cuaderno y pistas");
     const box = await screen.findByRole("textbox", { name: "Nueva nota" });
     fireEvent.change(box, { target: { value: "Una nota nueva" } });
     fireEvent.click(screen.getByRole("button", { name: "Añadir nota" }));
@@ -113,6 +117,7 @@ describe("closed game (S4-AC-11, S4-AC-29, S4-AC-31)", () => {
 
   it("test_s4t7_ac11_closed_game_shows_notes_and_hints_read_only", async () => {
     const { calls } = await openApp(closed);
+    goToScene("Cuaderno y pistas");
     const notes = await screen.findByRole("region", { name: "Notas" });
     expect(await within(notes).findByText(N1.text)).toBeTruthy();
     expect(within(notes).queryByRole("textbox")).toBeNull();

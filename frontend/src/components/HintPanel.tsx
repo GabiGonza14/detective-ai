@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 
 import {
   ApiError,
@@ -104,9 +105,14 @@ export default function HintPanel({
 
   const hints = [...state.hints].sort((a, b) => a.index - b.index);
   const noHintsLevel = state.limit === 0;
+  // Drives the decorative counter of used hint slots on the envelope.
+  const meter = {
+    "--hints-used": hints.length,
+    "--hints-limit": state.limit,
+  } as CSSProperties;
 
   return (
-    <section aria-label="Pistas" className="hint-panel">
+    <section aria-label="Pistas" className="hint-panel" style={meter}>
       <h3>Pistas</h3>
       {load === "loading" && <p className="muted">Cargando pistas…</p>}
       {load === "ready" && noHintsLevel && (

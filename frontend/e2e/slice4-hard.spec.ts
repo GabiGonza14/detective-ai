@@ -8,7 +8,9 @@ import {
   askOne,
   discoverEvidence,
   escapeRegExp,
+  goToScene,
   interrogation,
+  sceneButton,
   trackApi,
 } from "./helpers";
 import type { CaseDto, Tracker } from "./helpers";
@@ -28,6 +30,7 @@ async function createHardGame(
   await expect(hard).toBeEnabled();
   await hard.click();
   await expect(page).toHaveURL(GAME_URL, { timeout: 30_000 });
+  await goToScene(page, "Interrogatorio");
   await expect(interrogation(page)).toBeVisible();
   await expect(hintsRegion(page).getByText("Cargando pistas…")).toHaveCount(0);
   await tracker.settle();
@@ -71,6 +74,7 @@ test.describe("slice 4 Hard level end to end (fake provider)", () => {
     }
 
     // Hints: the panel says there are none and offers no action.
+    await goToScene(page, "Cuaderno y pistas");
     await expect(hintsRegion(page).getByText("Este nivel no tiene pistas")).toBeVisible();
     await expect(hintsRegion(page).getByRole("button", { name: /^Pedir pista/ })).toHaveCount(0);
 
@@ -87,12 +91,13 @@ test.describe("slice 4 Hard level end to end (fake provider)", () => {
     await askOne(page, caseDto.suspects[2].name, "Cuéntame tu versión de los hechos.");
     await discoverEvidence(page, 1);
 
-    await page.getByRole("button", { name: "Acusar", exact: true }).click();
+    await goToScene(page, "Acusación");
     const form = accusationForm(page);
     await expect(form).toBeVisible();
     await expect(form.getByRole("group", { name: "Culpable" }).getByRole("radio")).toHaveCount(5);
     await form.getByRole("button", { name: "Cancelar" }).click();
     await expect(form).toHaveCount(0);
+    await expect(sceneButton(page, "Oficina")).toHaveAttribute("aria-current", "page");
 
     const result = await accuse(page);
     expect(result.score).toBeGreaterThanOrEqual(0);

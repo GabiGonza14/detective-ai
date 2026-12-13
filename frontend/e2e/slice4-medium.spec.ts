@@ -9,6 +9,7 @@ import {
   collectKeys,
   discoverEvidence,
   escapeRegExp,
+  goToScene,
   interrogation,
   resultRegion,
   trackApi,
@@ -43,6 +44,7 @@ async function createMediumGame(
   await expect(medium).toBeEnabled();
   await medium.click();
   await expect(page).toHaveURL(GAME_URL, { timeout: 30_000 });
+  await goToScene(page, "Interrogatorio");
   await expect(interrogation(page)).toBeVisible();
   await expect(notesRegion(page).getByText("Cargando notas…")).toHaveCount(0);
   await expect(hintsRegion(page).getByText("Cargando pistas…")).toHaveCount(0);
@@ -79,6 +81,7 @@ test.describe("slice 4 Medium level end to end (fake provider)", () => {
     await askOne(page, caseDto.suspects[3].name, "¿Qué viste esa noche?");
 
     // Hints: exactly one, then none remaining.
+    await goToScene(page, "Cuaderno y pistas");
     await expect(hintButton(page)).toHaveText(/^Pedir pista \(1 restantes?\)$/);
     const created = waitForPost(page, "/hints");
     await hintButton(page).click();
@@ -90,7 +93,9 @@ test.describe("slice 4 Medium level end to end (fake provider)", () => {
     // The hint and the empty counter survive a reload.
     await page.reload();
     await expect(page).toHaveURL(gameUrl);
+    await goToScene(page, "Interrogatorio");
     await expect(interrogation(page)).toBeVisible();
+    await goToScene(page, "Cuaderno y pistas");
     await expect(hintsRegion(page).getByText("Cargando pistas…")).toHaveCount(0);
     await expect(obtainedHints(page)).toHaveCount(1);
     await expect(hintButton(page)).toHaveText(/^Pedir pista \(0 restantes?\)$/);
@@ -105,6 +110,7 @@ test.describe("slice 4 Medium level end to end (fake provider)", () => {
     await askOne(page, caseDto.suspects[1].name, "Cuéntame tu versión de los hechos.");
     await discoverEvidence(page, 1);
 
+    await goToScene(page, "Cuaderno y pistas");
     const hinted = waitForPost(page, "/hints");
     await hintButton(page).click();
     expect((await hinted).status()).toBe(201);
@@ -113,6 +119,7 @@ test.describe("slice 4 Medium level end to end (fake provider)", () => {
     // Reload so that the case, notes and hints are fetched again before closing.
     await page.reload();
     await expect(page).toHaveURL(gameUrl);
+    await goToScene(page, "Interrogatorio");
     await expect(interrogation(page)).toBeVisible();
     await expect(hintsRegion(page).getByText("Cargando pistas…")).toHaveCount(0);
     await expect(resultRegion(page)).toHaveCount(0);
@@ -149,7 +156,7 @@ test.describe("slice 4 Medium level end to end (fake provider)", () => {
       }
     }
 
-    // After the closing: result visible, one hint used, no more hint requests.
+    // After the closing the view moves to "Resultados": one hint used, no more hint requests.
     const region = resultRegion(page);
     await expect(region.getByRole("region", { name: "Solución revelada", exact: true })).toBeVisible();
     await expect(region.locator(":scope > p").filter({ hasText: /^Pistas usadas:/ })).toHaveText(

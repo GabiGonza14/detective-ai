@@ -132,6 +132,16 @@ function lastJson<T>(records: ApiRecord[], predicate: (r: ApiRecord) => boolean)
   return JSON.parse(matches[matches.length - 1].text) as T;
 }
 
+// Issue #57 (Noir V3): the game view shows one scene at a time, reached from the nav.
+async function goToScene(page: Page, name: string): Promise<void> {
+  const button = page
+    .getByRole("navigation", { name: "Escenas de la investigación", exact: true })
+    .getByRole("button", { name, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-current", "page");
+}
+
+// Leaves the page on the "Lugares" scene.
 async function expectCaseFile(page: Page, caseDto: CaseDto): Promise<void> {
   await expect(
     page.getByRole("heading", { level: 2, name: caseDto.title }),
@@ -139,6 +149,7 @@ async function expectCaseFile(page: Page, caseDto: CaseDto): Promise<void> {
   await expect(page.locator("body")).toContainText(
     /Hora del hallazgo\D*\d{2}:\d{2}/,
   );
+  await goToScene(page, "Lugares");
   for (const location of caseDto.locations) {
     await expect(page.getByText(location.description, { exact: true })).toBeVisible();
   }
@@ -199,6 +210,7 @@ test.describe("slice 1 end to end (fake provider, valid)", () => {
       (r) => r.method === "POST" && r.url.endsWith("/inspection"),
     );
     expect(inspection.location_id).toBe(target.id);
+    await goToScene(page, "Evidencias");
     for (const evidence of inspection.evidence) {
       await expect(page.getByText(evidence.description, { exact: true })).toBeVisible();
     }
@@ -208,6 +220,7 @@ test.describe("slice 1 end to end (fake provider, valid)", () => {
     await expect(page).toHaveURL(gameUrl);
     await expectCaseFile(page, caseDto);
     await expect(page.getByText("Inspeccionado", { exact: true })).toHaveCount(1);
+    await goToScene(page, "Evidencias");
     for (const evidence of inspection.evidence) {
       await expect(page.getByText(evidence.description, { exact: true })).toBeVisible();
     }
@@ -218,6 +231,7 @@ test.describe("slice 1 end to end (fake provider, valid)", () => {
     await tab.goto(gameUrl);
     await expectCaseFile(tab, caseDto);
     await expect(tab.getByText("Inspeccionado", { exact: true })).toHaveCount(1);
+    await goToScene(tab, "Evidencias");
     for (const evidence of inspection.evidence) {
       await expect(tab.getByText(evidence.description, { exact: true })).toBeVisible();
     }

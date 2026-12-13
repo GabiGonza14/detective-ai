@@ -1198,76 +1198,123 @@ input[type="text"] {
   border: 3px solid var(--red);
 }
 
-/* Side desk: notebook and hint envelope. */
+/* ---------- Notebook and hint envelope (mockup 5) ---------- */
+
 .case-desk {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 2rem 1.75rem;
+  gap: 2.5rem 2.5rem;
   margin-bottom: 1.75rem;
-  padding: 1.5rem 1.25rem;
+  padding: 2rem 1.5rem 2.5rem;
   background:
     url("./assets/noir/grain.svg"),
+    radial-gradient(ellipse 60% 70% at 35% 45%, rgba(242, 176, 78, 0.14), transparent 70%),
     repeating-linear-gradient(176deg, transparent 0 26px, rgba(42, 24, 10, 0.35) 26px 28px),
-    linear-gradient(#4a2e17, #2f1d0e);
+    linear-gradient(#4a2e17, #2a190b);
   border: 3px solid #120b06;
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.55), 0 16px 30px rgba(0, 0, 0, 0.6);
 }
 
+/* Ring-bound notebook with a green cover. */
 .notes-panel {
   position: relative;
-  padding: 1.6rem 1rem 1rem 2.6rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0 3.5rem;
+  min-height: 18rem;
+  padding: 2rem 1.2rem 2rem 2.6rem;
   background:
     linear-gradient(90deg, transparent 1.9rem, #e8a3a0 1.9rem 2rem, transparent 2rem),
-    repeating-linear-gradient(transparent 0 27px, #cfe0ee 27px 28px) 0 2.8rem / 100% 100%,
-    var(--paper-light);
-  border: 3px solid var(--ink);
-  box-shadow: var(--shadow);
-  transform: rotate(0.6deg);
+    repeating-linear-gradient(transparent 0 33px, #c9d9e8 33px 34px) 0 1.2rem,
+    radial-gradient(circle, rgba(27, 19, 13, 0.1) 1px, transparent 1.4px) 0 0 / 9px 9px,
+    #f1ebda;
+  border: 12px solid #1f3a28;
+  box-shadow: 0 0 0 3px #0b0806, 14px 18px 0 3px rgba(0, 0, 0, 0.5);
 }
 
-/* Spiral binding. */
+/* Spiral binding: along the top on one page, down the middle on two. */
 .notes-panel::before {
   content: "";
   position: absolute;
   left: 0.6rem;
   right: 0.6rem;
-  top: -10px;
-  height: 18px;
-  background: radial-gradient(ellipse 5px 9px, var(--ink) 0 4px, transparent 5px) 0 0 / 18px 18px repeat-x;
+  top: -18px;
+  height: 22px;
+  background: radial-gradient(ellipse 5px 10px, var(--ink) 0 4px, transparent 5px) 0 0 / 22px 22px repeat-x;
 }
 
-.notes-panel h3 {
-  margin-left: -1.6rem;
+.case-desk .notes-panel h3 {
+  margin: 0 0 0.8rem;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  font-variant-caps: normal;
 }
 
 .notes-panel > p,
 .notes-panel li > span {
-  background: var(--paper-light);
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  font-family: var(--mono);
+  font-size: 1.05rem;
+}
+
+.notes-panel ul {
+  counter-reset: note;
 }
 
 .notes-panel li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.5rem;
-  padding: 0.4rem 0 0.6rem;
+  gap: 0.5rem 0.7rem;
+  padding: 0.6rem 0 0.9rem;
   border-bottom: 1.5px dashed #b9a77d;
-  font-family: var(--mono);
+  counter-increment: note;
 }
 
 .notes-panel li > span:first-child {
   flex-basis: 100%;
+  line-height: 1.7;
+}
+
+/* The note being edited is highlighted in yellow. */
+.notes-panel li:has(textarea) {
+  margin: 0.4rem -0.8rem;
+  padding: 0.6rem 0.8rem 0.8rem;
+  background: #f8ec9c;
+  border-bottom: 0;
+}
+
+.notes-panel li:has(textarea)::before {
+  content: "Editando nota " counter(note) / "";
+  flex-basis: 100%;
+  color: var(--red);
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-caps: all-small-caps;
 }
 
 .notes-panel li .button,
 .note-form .button,
 .hint-panel .button {
-  font-size: 0.9rem;
+  font-size: 1rem;
   min-height: 2.75rem;
-  padding: 0.3rem 0.7rem;
+  padding: 0.3rem 0.8rem;
+  background: transparent;
+  box-shadow: none;
+}
+
+.notes-panel li .button.primary,
+.note-form .button.primary:not(:disabled) {
+  background: var(--lamp);
   box-shadow: 3px 3px 0 var(--ink);
 }
 
@@ -1276,9 +1323,10 @@ input[type="text"] {
   flex-basis: 100%;
   width: 100%;
   min-height: 5rem;
-  padding: 0.4rem 0.5rem;
-  background: #fffbe0;
-  border: 2px solid var(--ink);
+  padding: 0.5rem 0.6rem;
+  background: #fffdf2;
+  border: 2.5px solid var(--ink);
+  line-height: 1.5;
   resize: vertical;
 }
 
@@ -1287,73 +1335,114 @@ input[type="text"] {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.9rem;
+  gap: 0.6rem;
+  margin-top: 1rem;
 }
 
 .note-form textarea {
+  min-height: 9rem;
   border-style: dashed;
+  border-color: #6b5d4a;
   background: transparent;
 }
 
 .note-form .muted {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
 }
 
+/* Hint envelope with a wax seal and the used-hint counter. */
 .hint-panel {
   position: relative;
-  padding: 4.4rem 1rem 1.1rem;
-  background: #c9a86a url("./assets/noir/grain.svg");
-  border: 3px solid var(--ink);
-  box-shadow: var(--shadow);
-  transform: rotate(-0.6deg);
+  padding: 10.5rem 0 0;
+  color: var(--cream);
 }
 
-/* Envelope flap with a wax seal. */
 .hint-panel::before {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
-  height: 3.6rem;
+  height: 9rem;
   background:
-    radial-gradient(circle at 50% 92%, #b3261e 0 13px, var(--ink) 14px 16px, transparent 17px),
-    linear-gradient(to bottom right, transparent calc(50% - 1.5px), var(--ink) calc(50% - 1.5px) calc(50% + 1.5px), transparent calc(50% + 1.5px)) 0 0 / 50% 100% no-repeat,
-    linear-gradient(to bottom left, transparent calc(50% - 1.5px), var(--ink) calc(50% - 1.5px) calc(50% + 1.5px), transparent calc(50% + 1.5px)) 100% 0 / 50% 100% no-repeat,
-    #b8975a;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+    radial-gradient(circle at 50% 58%, #b3261e 0 1.5rem, #0b0806 calc(1.5rem + 1px) calc(1.5rem + 4px), transparent calc(1.5rem + 5px)),
+    radial-gradient(circle at 50% 58%, rgba(198, 42, 32, 0.28) 0 3.4rem, transparent 3.5rem),
+    linear-gradient(to top right, transparent calc(50% - 2px), var(--ink) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)) 0 0 / 50% 58% no-repeat,
+    linear-gradient(to top left, transparent calc(50% - 2px), var(--ink) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)) 100% 0 / 50% 58% no-repeat,
+    url("./assets/noir/grain.svg"),
+    #c9a86a;
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow);
 }
 
-.hint-panel h3 {
+.hint-panel::after {
+  content: "";
   position: absolute;
-  left: 0.8rem;
-  top: 0.6rem;
+  top: 6rem;
+  right: 1rem;
+  width: max(0rem, calc(var(--hints-limit, 0) * 1.9rem - 0.4rem));
+  height: 2.2rem;
+  background:
+    linear-gradient(var(--ink), var(--ink)) top / 100% 3px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) bottom / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px calc(1.5rem - 3px), var(--ink) calc(1.5rem - 3px) 1.5rem, transparent 1.5rem 1.9rem),
+    linear-gradient(90deg, #b3261e calc(var(--hints-used, 0) * 1.9rem), var(--paper) 0);
+  mask: repeating-linear-gradient(90deg, #000 0 1.5rem, transparent 1.5rem 1.9rem);
+}
+
+.case-desk .hint-panel h3 {
+  position: absolute;
+  left: 1rem;
+  top: 5.4rem;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 2.2rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
 }
 
 .hint-panel ol {
   display: grid;
-  gap: 0.8rem;
-  margin-bottom: 0.9rem;
+  gap: 1.1rem;
+  margin-bottom: 1.4rem;
+  counter-reset: hint;
 }
 
 .hint-panel li {
-  padding: 0.6rem 0.75rem;
-  background: var(--paper);
-  border: 2.5px solid var(--ink);
-  box-shadow: 3px 4px 0 rgba(0, 0, 0, 0.45);
+  padding: 0.9rem 1.1rem 1rem;
+  background: url("./assets/noir/grain.svg"), var(--paper);
+  border: 3px solid var(--ink);
+  box-shadow: 4px 5px 0 rgba(0, 0, 0, 0.5);
+  color: var(--ink);
   font-family: var(--mono);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  counter-increment: hint;
+}
+
+.hint-panel li::before {
+  content: "Pista " counter(hint) / "";
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--red);
+  font-family: var(--serif);
   font-weight: 700;
-  line-height: 1.45;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
 }
 
 .hint-panel li:nth-child(odd) {
-  transform: rotate(-1deg);
+  transform: rotate(-0.8deg);
 }
 
 .hint-panel li:nth-child(even) {
-  transform: rotate(0.8deg);
+  transform: rotate(0.6deg);
 }
 
 .case-desk .error-message {
@@ -1363,49 +1452,44 @@ input[type="text"] {
 }
 
 .hint-panel > .muted {
-  color: var(--ink);
+  color: var(--cream);
   font-family: var(--mono);
-  font-weight: 700;
+  font-size: 1rem;
+}
+
+.hint-panel .button {
+  font-size: 1.25rem;
+  padding: 0.5rem 1.2rem;
 }
 
 .hint-panel .button:not(:disabled) {
+  color: var(--ink);
   background: var(--lamp);
+  box-shadow: 4px 4px 0 #0b0806;
 }
 
-/* ---------- Interrogation room ---------- */
+/* ---------- Interrogation room (mockup 4) ---------- */
 
 .interrogation {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 2.5rem;
   margin-bottom: 1.75rem;
   padding: 1.5rem 1.5rem 1.75rem;
   color: var(--cream);
   background:
-    radial-gradient(ellipse 45% 70% at 30% 0%, rgba(255, 224, 138, 0.24), transparent 70%),
+    radial-gradient(ellipse 45% 60% at 25% 35%, rgba(255, 224, 138, 0.1), transparent 70%),
     url("./assets/noir/grain.svg"),
-    repeating-linear-gradient(90deg, transparent 0 63px, rgba(0, 0, 0, 0.35) 63px 65px),
-    repeating-linear-gradient(transparent 0 63px, rgba(0, 0, 0, 0.35) 63px 65px),
-    linear-gradient(#2a241e, #120d0a);
+    repeating-linear-gradient(90deg, transparent 0 43px, rgba(255, 255, 255, 0.035) 43px 44px),
+    repeating-linear-gradient(transparent 0 43px, rgba(255, 255, 255, 0.035) 43px 44px),
+    linear-gradient(#221b15, #0f0b08);
   border: 4px solid #0b0806;
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.6);
-}
-
-/* Hanging lamp. */
-.interrogation::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 30%;
-  width: 4.5rem;
-  height: 2.2rem;
-  margin-left: -2.25rem;
-  background:
-    linear-gradient(#0b0806, #0b0806) 50% 0 / 4px 0.9rem no-repeat,
-    radial-gradient(ellipse 50% 30% at 50% 100%, var(--lamp-light) 0 96%, transparent 100%) 50% 100% / 100% 0.7rem no-repeat,
-    linear-gradient(#2d2d2b, #2d2d2b) 50% 0.9rem / 70% 1.1rem no-repeat;
-  animation: flicker 7s infinite;
+  box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.7), 0 16px 30px rgba(0, 0, 0, 0.6);
 }
 
 .interrogation > h3 {
+  justify-self: start;
   background: var(--lamp);
   color: var(--ink);
 }
@@ -1415,28 +1499,29 @@ input[type="text"] {
   font-family: var(--mono);
 }
 
+/* Suspect tabs. */
 .interrogation-suspects {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
-  margin-bottom: 2.4rem;
+  margin-bottom: 1rem;
 }
 
 .interrogation-suspects > li {
-  flex: 1 1 12rem;
   display: flex;
 }
 
 .interrogation-suspect {
-  width: 100%;
+  font-size: 1.2rem;
   text-align: left;
   background: #cfc4ab;
+  box-shadow: 3px 3px 0 #0b0806;
 }
 
 .interrogation-suspect[aria-pressed="true"] {
   background: var(--lamp);
-  box-shadow: 4px 4px 0 var(--ink), 0 0 22px rgba(255, 224, 138, 0.45);
+  box-shadow: 3px 3px 0 #0b0806, 0 0 22px rgba(255, 224, 138, 0.35);
 }
 
 .interrogation-suspect .muted,
@@ -1444,42 +1529,139 @@ input[type="text"] {
   color: var(--ink-soft);
 }
 
-/* Transcript on a clipboard. */
-.interrogation-conversation {
+/* The room drawing, with the selected suspect's name plate. */
+/* Only drawn on wide screens, beside the transcript. */
+.interrogation-room {
+  display: none;
   position: relative;
-  padding: 1.6rem 1.4rem 1.2rem;
-  color: var(--ink);
-  background:
-    repeating-linear-gradient(transparent 0 27px, #e3d6b5 27px 28px),
-    var(--paper-light);
-  border: 3px solid var(--ink);
-  outline: 10px solid #3a2415;
-  box-shadow: 0 0 0 13px #120b06, 12px 16px 0 13px rgba(0, 0, 0, 0.45);
-  margin: 0 0.8rem 0.8rem;
+  justify-self: center;
+  width: 100%;
+  max-width: 36rem;
+  aspect-ratio: 620 / 760;
+  margin: 0.5rem 0 1.5rem;
+  background: url("./assets/noir/interrogation-room.svg") center / contain no-repeat;
 }
 
-.interrogation-conversation::before {
+.interrogation-room[data-name]::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 6%;
+  right: 16%;
+  top: 70%;
+  padding: 0.5rem 1rem 1.9rem;
+  background: url("./assets/noir/grain.svg"), var(--paper);
+  border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 #0b0806;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: clamp(1.3rem, 2.6vw, 2rem);
+  font-weight: 700;
+  line-height: 1.15;
+  transform: rotate(-1.5deg);
+}
+
+.interrogation-room[data-role]::before {
+  content: attr(data-role);
+  position: absolute;
+  z-index: 1;
+  left: calc(6% + 1rem);
+  right: 18%;
+  top: calc(70% + 2.6rem);
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: rotate(-1.5deg);
+}
+
+.interrogation-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+/* Transcript sheet on a clipboard. */
+.transcript {
+  position: relative;
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 0 1rem;
+  min-height: 18rem;
+  margin: 2.6rem 1.1rem 1.4rem;
+  padding: 1.4rem 1.5rem 1.4rem;
+  color: var(--ink);
+  background:
+    radial-gradient(circle, rgba(27, 19, 13, 0.1) 1px, transparent 1.4px) 0 0 / 9px 9px,
+    repeating-linear-gradient(transparent 0 33px, #e3d6b5 33px 34px),
+    var(--paper-light);
+  border: 3px solid var(--ink);
+  outline: 16px solid #3a2415;
+  box-shadow: 0 0 0 19px #0b0806, 14px 18px 0 19px rgba(0, 0, 0, 0.45);
+}
+
+.transcript > * {
+  grid-column: 1 / -1;
+}
+
+.transcript::before {
   content: "";
   position: absolute;
-  top: -22px;
+  top: -2.9rem;
   left: 50%;
-  width: 8rem;
-  height: 2rem;
-  margin-left: -4rem;
+  width: 9rem;
+  height: 2.4rem;
+  margin-left: -4.5rem;
   background: linear-gradient(#b9b9b4, #8d8d88);
   border: 3px solid var(--ink);
   border-radius: 6px;
 }
 
+.transcript::after {
+  content: "Transcripción" / "";
+  grid-row: 1;
+  grid-column: 1 / -1;
+  margin-bottom: 1rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 4px double var(--ink);
+  font-family: var(--display);
+  font-size: 1.6rem;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  font-variant-caps: all-small-caps;
+}
+
+.transcript > .meta {
+  position: relative;
+  z-index: 1;
+  grid-row: 1;
+  grid-column: 2;
+  align-self: start;
+  margin: 0.55rem 0 0;
+  color: var(--red);
+}
+
+.transcript > .meta::before {
+  content: "● " / "";
+}
+
+.transcript > .muted {
+  font-family: var(--mono);
+}
+
 .conversation {
   display: grid;
-  gap: 1rem;
+  gap: 1.2rem;
   margin-bottom: 0.8rem;
 }
 
 .conversation-turn {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.8rem;
   white-space: pre-wrap;
 }
 
@@ -1488,12 +1670,14 @@ input[type="text"] {
 }
 
 .conversation-turn .evidence-label {
-  font-size: 0.95rem;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  letter-spacing: 0.1em;
 }
 
 .turn-player {
   font-family: var(--mono);
-  font-size: 1rem;
+  font-size: 1.05rem;
 }
 
 .turn-player .evidence-label {
@@ -1501,131 +1685,250 @@ input[type="text"] {
 }
 
 .turn-suspect {
-  position: relative;
-  margin-left: 1.5rem !important;
-  padding: 0.6rem 0.9rem;
-  background: #fff;
+  margin-left: 1.75rem;
+  padding: 0.7rem 1rem 0.8rem;
+  background: #f8f5ee;
   border: 3px solid var(--ink);
-  border-radius: 18px;
-  box-shadow: 3px 3px 0 var(--ink);
+  border-radius: 16px;
+  box-shadow: 4px 4px 0 var(--ink);
+  font-size: 1.15rem;
+  line-height: 1.5;
 }
 
-.turn-suspect::before {
-  content: "";
-  position: absolute;
-  left: -14px;
-  top: 14px;
-  border: 8px solid transparent;
-  border-right: 12px solid var(--ink);
+.turn-suspect .evidence-label {
+  margin-bottom: 0.1rem;
 }
 
-.interrogation-conversation .meta {
-  color: var(--red);
-}
-
+/* Question bar under the clipboard. */
 .interrogation-form {
-  margin-top: 0.6rem;
-  padding-top: 0.8rem;
-  border-top: 3px double var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem 1rem;
 }
 
 .interrogation-form label {
-  display: block;
-  margin-bottom: 0.3rem;
+  grid-column: 1 / -1;
+  color: var(--lamp);
   font-family: var(--mono);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   font-variant-caps: all-small-caps;
 }
 
 .interrogation-form textarea {
+  grid-column: 1;
   display: block;
   width: 100%;
+  min-height: 3.6rem;
   padding: 0.6rem 0.8rem;
   background: var(--paper);
   border: 3px solid var(--ink);
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 4px 4px 0 #0b0806;
   resize: vertical;
 }
 
-.interrogation-form .muted {
-  margin: 0.3rem 0 0;
-  text-align: right;
-  font-family: var(--mono);
-  font-size: 0.85rem;
+.interrogation-form .actions {
+  grid-column: 2;
+  grid-row: 2;
+  margin: 0;
 }
 
-/* ---------- Accusation: formal complaint ---------- */
+.interrogation-form .actions .button {
+  height: 100%;
+  padding: 0.4rem 1.4rem;
+  font-size: 1.3rem;
+  box-shadow: 4px 4px 0 #0b0806;
+}
+
+.interrogation-form .muted {
+  grid-column: 1;
+  margin: 0;
+  color: #cbbf9f;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+.interrogation-conversation > output.muted {
+  color: var(--cream);
+  letter-spacing: 0.04em;
+}
+
+.interrogation-conversation > .error-message {
+  padding: 0.35rem 0.6rem;
+  background: var(--paper);
+  border: 2px solid var(--red);
+}
+
+/* ---------- Accusation: formal complaint (mockup 6) ---------- */
+
+.accusation-desk {
+  margin-bottom: 1.75rem;
+}
 
 .accusation-form {
   position: relative;
   max-width: 100%;
   min-width: 0;
-  margin: 0 0 1.75rem;
-  padding: 1.5rem 1.75rem 1.75rem;
+  margin: 0;
+  padding: 1.75rem 1.75rem 1.75rem;
+  counter-reset: step;
   background:
-    radial-gradient(ellipse 40% 40% at 70% 55%, rgba(27, 19, 13, 0.05), transparent 70%),
+    radial-gradient(circle, rgba(27, 19, 13, 0.09) 1px, transparent 1.4px) 0 0 / 9px 9px,
     url("./assets/noir/grain.svg"),
-    #f3ead2;
+    #f0e8d4;
   border: 3px solid var(--ink);
-  box-shadow: -10px 10px 0 -3px #d8ccae, -10px 10px 0 0 var(--ink), 14px 18px 0 rgba(0, 0, 0, 0.5);
+  box-shadow:
+    9px 9px 0 -3px #d8ccae,
+    9px 9px 0 0 var(--ink),
+    -6px 14px 0 -3px #cdbf9e,
+    -6px 14px 0 0 var(--ink),
+    18px 22px 0 rgba(0, 0, 0, 0.5);
 }
 
 .accusation-form h3 {
-  margin-bottom: 1.1rem;
-  padding-bottom: 0.4rem;
-  border-bottom: 4px double var(--ink);
+  position: relative;
+  margin: 0 0 1.4rem;
+  padding: 0 0 0.5rem;
+  border-bottom: 5px double var(--ink);
   font-family: var(--display);
-  font-size: clamp(1.5rem, 3.5vw, 2.1rem);
+  font-size: clamp(1.8rem, 4vw, 3rem);
   font-weight: 400;
-  letter-spacing: 0.06em;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
   font-variant-caps: all-small-caps;
+}
+
+.accusation-form h3::before {
+  content: "Jefatura de investigación · Denuncia formal" / "";
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  font-variant-caps: all-small-caps;
+}
+
+.accusation-form h3::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 11rem;
+  height: 2.8rem;
+  background: url("./assets/noir/stamp-confidential.svg") center / contain no-repeat;
+  transform: rotate(4deg);
 }
 
 .accusation-form fieldset {
   min-width: 0;
   max-width: 100%;
-  margin: 0 0 1.1rem;
-  padding: 0.6rem 0.9rem 0.8rem;
-  border: 2px solid var(--ink);
+  margin: 0 0 1.4rem;
+  padding: 0;
+  border: 0;
 }
 
+/* Numbered section titles: 1 · Culpable … 4 · Razonamiento. */
 .accusation-form legend,
 .accusation-form label[for] {
+  display: block;
+  width: 100%;
   max-width: 100%;
-  padding: 0 0.3rem;
+  margin: 0 0 0.8rem;
+  padding: 0 0 0.3rem;
+  border-bottom: 3px solid var(--ink);
   font-family: var(--display);
+  font-size: 1.15rem;
   font-weight: 400;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   font-variant-caps: all-small-caps;
+  counter-increment: step;
 }
 
-.accusation-form label {
-  display: block;
-  max-width: 100%;
-  margin-bottom: 0.3rem;
+.accusation-form legend::before,
+.accusation-form label[for]::before {
+  content: counter(step) " · " / "";
 }
 
 .accusation-form label.accusation-option {
   display: flex;
   align-items: flex-start;
-  gap: 0.6rem;
+  gap: 0.7rem;
   min-width: 0;
-  padding: 0.3rem 0;
+  padding: 0.35rem 0;
   font-family: var(--mono);
-  font-weight: 700;
+  font-size: 1rem;
 }
 
 .accusation-form label.accusation-option input {
   flex: none;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-top: 0.2rem;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-top: 0.15rem;
   accent-color: var(--red);
 }
 
-.accusation-form > div {
-  margin-bottom: 1.1rem;
+/* Suspects are photos to pick from. */
+.accusation-form > fieldset:first-of-type {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr));
+  gap: 0.8rem;
+}
+
+.accusation-form > fieldset:first-of-type > label.accusation-option {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+  padding: 0.5rem 0.5rem 0.6rem;
+  background: var(--polaroid);
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  cursor: pointer;
+}
+
+.accusation-form > fieldset:first-of-type > label.accusation-option::before {
+  content: "";
+  display: block;
+  height: 5.5rem;
+  border: 2px solid var(--ink);
+  background:
+    radial-gradient(circle at 50% 42%, #24211e 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 32% at 50% 100%, #24211e 0 98%, transparent 100%),
+    #5a564f;
+}
+
+.accusation-form > fieldset:first-of-type > label.accusation-option input {
+  position: absolute;
+  top: -0.9rem;
+  right: -0.9rem;
+  width: 2.3rem;
+  height: 2.3rem;
+  margin: 0;
+  appearance: none;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.accusation-form > fieldset:first-of-type > label.accusation-option input:checked {
+  border-color: var(--ink);
+  background: url("./assets/noir/check-badge.svg") center / cover;
+}
+
+.accusation-form > fieldset:first-of-type > label.accusation-option:has(input:checked) {
+  background: #fff3a3;
+  outline: 4px solid #b3261e;
 }
 
 .accusation-form select,
@@ -1634,16 +1937,22 @@ input[type="text"] {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  padding: 0.55rem 0.7rem;
+  padding: 0.7rem 0.8rem;
   background: #fffbe9;
   border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.25);
 }
 
 .accusation-form textarea {
-  line-height: 26px;
-  background: repeating-linear-gradient(#fffbe9 0 25px, #e3d6b5 25px 26px);
+  min-height: 9rem;
+  line-height: 34px;
+  background: repeating-linear-gradient(#fffbe9 0 33px, #e3d6b5 33px 34px);
   background-attachment: local;
   resize: vertical;
+}
+
+.accusation-form > div {
+  margin-bottom: 1.4rem;
 }
 
 .accusation-form .muted {
@@ -1651,18 +1960,30 @@ input[type="text"] {
   font-size: 0.85rem;
 }
 
+.accusation-form > div:nth-of-type(2) > .muted {
+  margin: 0.3rem 0 0;
+  text-align: right;
+}
+
+.accusation-form > label.accusation-option,
+.accusation-form .actions {
+  margin: 0;
+  padding-top: 1.1rem;
+  border-top: 2px solid var(--ink);
+}
+
 .accusation-form .actions {
   align-items: center;
-  padding-top: 1rem;
-  border-top: 2px solid var(--ink);
+  justify-content: flex-end;
 }
 
 /* The final submit is a rubber stamp. */
 .accusation-form .button.primary:not(:disabled) {
-  padding: 0.8rem 1.3rem;
+  padding: 0.8rem 1.6rem;
   background: var(--red);
   color: #f3ead2;
   font-family: var(--display);
+  font-size: 1.35rem;
   font-weight: 400;
   letter-spacing: 0.08em;
   font-variant-caps: all-small-caps;
@@ -1676,7 +1997,11 @@ input[type="text"] {
   outline-offset: 3px;
 }
 
-/* ---------- Result: newspaper front page ---------- */
+/* ---------- Result: newspaper front page (mockup 7) ---------- */
+
+.result-desk {
+  margin-bottom: 1.75rem;
+}
 
 .result,
 .result section {
@@ -1685,11 +2010,11 @@ input[type="text"] {
 }
 
 .result {
+  position: relative;
   display: grid;
   gap: 0 1.75rem;
   grid-template-columns: minmax(0, 1fr);
-  margin-bottom: 1.75rem;
-  padding: 1.1rem 1.6rem 1.6rem;
+  padding: 1.1rem 1.6rem 1.8rem;
   background-color: #efe6cf;
   background-image:
     linear-gradient(
@@ -1701,10 +2026,12 @@ input[type="text"] {
       rgba(255, 255, 255, 0.25) calc(50% + 1px),
       transparent calc(50% + 1px)
     ),
+    radial-gradient(circle, rgba(27, 19, 13, 0.08) 1px, transparent 1.4px),
     url("./assets/noir/grain.svg");
+  background-size: auto, 9px 9px, auto;
   border: 2px solid var(--ink);
   box-shadow: 10px 12px 0 -2px #d8ccae, 10px 12px 0 0 var(--ink), 16px 20px 0 rgba(0, 0, 0, 0.5);
-  transform: rotate(-0.5deg);
+  transform: rotate(-0.4deg);
 }
 
 .result::before {
@@ -1712,7 +2039,7 @@ input[type="text"] {
   display: block;
   grid-column: 1 / -1;
   aspect-ratio: 600 / 78;
-  max-height: 5.5rem;
+  max-height: 7rem;
   margin-bottom: 0.6rem;
   background: url("./assets/noir/masthead.svg") center / contain no-repeat;
 }
@@ -1721,41 +2048,64 @@ input[type="text"] {
   grid-column: 1 / -1;
 }
 
-.result > h3 {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 0.9rem;
-  letter-spacing: 0.12em;
-  font-variant-caps: all-small-caps;
-  text-align: center;
-  color: var(--ink-soft);
-}
-
 .result > h4 {
-  margin: 0.2rem 0 0.4rem;
+  margin: 0.3rem 0 0.3rem;
   font-family: var(--display);
-  font-size: clamp(1.8rem, 5vw, 3rem);
+  font-size: clamp(2rem, 6vw, 4.4rem);
   font-weight: 400;
-  line-height: 1.05;
+  line-height: 1;
   text-align: center;
   font-variant-caps: all-small-caps;
 }
 
-.result > p {
-  justify-self: center;
-  margin: 0 0 0.4rem;
-  padding: 0.15rem 0.9rem;
+.result-unsolved > h4 {
+  color: var(--red);
+}
+
+.result > h3 {
+  margin: 0 0 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 2px solid var(--ink);
+  color: var(--ink-soft);
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-style: italic;
+  font-weight: 400;
+  text-align: center;
+}
+
+/* Score in a black box, circled in red. */
+.result > p:first-of-type {
+  position: relative;
+  justify-self: stretch;
+  margin: 1rem 0.8rem 0.8rem;
+  padding: 1.2rem 0.8rem;
   background: var(--ink);
   color: #efe6cf;
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: 1.05rem;
+  font-family: var(--display);
+  font-size: clamp(1.1rem, 1.7vw, 1.7rem);
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: normal;
 }
 
-.result > p:first-of-type {
-  font-family: var(--display);
-  font-weight: 400;
-  font-size: 1.5rem;
+.result > p:first-of-type::after {
+  content: "";
+  position: absolute;
+  inset: -1rem -1.2rem;
+  border: 4px solid #b3261e;
+  border-radius: 50%;
+  transform: rotate(-4deg);
+  pointer-events: none;
+}
+
+.result > p:nth-of-type(2) {
+  margin: 0.4rem 0 0.6rem;
+  padding: 0.2rem 0;
+  border-bottom: 2px dotted var(--ink-soft);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-weight: 700;
 }
 
 .result > section {
@@ -1765,10 +2115,13 @@ input[type="text"] {
 }
 
 .result section h4 {
+  margin-bottom: 0.7rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 2px solid var(--ink);
   font-family: var(--display);
-  font-size: 1rem;
+  font-size: 1.15rem;
   font-weight: 400;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   font-variant-caps: all-small-caps;
 }
 
@@ -1776,20 +2129,40 @@ input[type="text"] {
   text-align: justify;
 }
 
+.result > [aria-labelledby="result-breakdown-title"] > p {
+  margin: 0;
+  padding: 0.35rem 0;
+  border-bottom: 2px dotted var(--ink-soft);
+  font-family: var(--mono);
+  text-align: left;
+}
+
+/* "Your accusation" is a boxed note. */
+.result > [aria-labelledby="result-accusation-title"] {
+  padding: 0.7rem 0.9rem 0.4rem;
+  background: rgba(27, 19, 13, 0.06);
+  border: 3px solid var(--ink);
+}
+
 .result li {
   overflow-wrap: anywhere;
 }
 
-.result ul,
-.result ol {
+.result ul {
   list-style: disc;
-  margin-bottom: 0.6rem;
+  margin: 0.4rem 0 0.6rem;
   padding-left: 1.25rem;
+  font-size: 0.95rem;
 }
 
 .result ol {
-  list-style: decimal;
+  margin-bottom: 0.6rem;
   font-family: var(--mono);
+}
+
+.result ol li {
+  padding: 0.3rem 0;
+  border-bottom: 1.5px dotted var(--ink-soft);
 }
 
 /* ---------- Wide screens ---------- */
@@ -1808,6 +2181,288 @@ input[type="text"] {
   .result,
   .case-desk {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Complaint form: culprit beside the motive, evidence in two columns. */
+  .accusation-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "title title"
+      "culprit motive"
+      "evidence evidence"
+      "note note"
+      "reasoning reasoning"
+      "confirm actions"
+      "status status"
+      "error error";
+    column-gap: 2.5rem;
+    padding: 2rem 2.4rem 2.2rem;
+  }
+
+  .accusation-form > * {
+    grid-column: 1 / -1;
+  }
+
+  .accusation-form > h3 {
+    grid-area: title;
+  }
+
+  .accusation-form > fieldset:first-of-type {
+    grid-area: culprit;
+  }
+
+  .accusation-form > div:first-of-type {
+    grid-area: motive;
+  }
+
+  .accusation-form > fieldset:nth-of-type(2) {
+    grid-area: evidence;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.2rem 2rem;
+  }
+
+  /* Submission status and errors stay right under the submit button. */
+  .accusation-form > output {
+    grid-area: status;
+    margin-top: 0.8rem;
+  }
+
+  .accusation-form > .error-message {
+    grid-area: error;
+    margin-top: 0.6rem;
+  }
+
+  .accusation-form > fieldset + output {
+    grid-area: note;
+    margin-top: 0;
+    margin-bottom: 1.2rem;
+  }
+
+  .accusation-form > div:nth-of-type(2) {
+    grid-area: reasoning;
+  }
+
+  .accusation-form > label.accusation-option {
+    grid-area: confirm;
+    align-self: stretch;
+    margin-right: -2.5rem;
+    padding-right: 2.5rem;
+  }
+
+  .accusation-form > .actions {
+    grid-area: actions;
+  }
+}
+
+/* Wide screens: the four game screens are full scenes like the mockups. */
+@media (min-width: 1000px) {
+  /* Interrogation: room on the left, clipboard and question bar on the right. */
+  .interrogation {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    grid-template-rows: auto auto auto 1fr;
+    min-height: 48rem;
+    padding: 2rem 2.5rem 2.5rem;
+  }
+
+  .interrogation > * {
+    grid-column: 1;
+  }
+
+  .interrogation > .interrogation-room {
+    display: block;
+    grid-row: 4;
+    align-self: end;
+    margin: 0;
+  }
+
+  .interrogation > .interrogation-conversation {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+
+  .interrogation-suspect .muted {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .transcript {
+    margin-top: 2.4rem;
+  }
+
+  /* Notebook open on two pages, hint envelope beside it. */
+  .case-desk {
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    padding: 3rem 2.5rem 3.5rem;
+  }
+
+  .notes-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: 40rem;
+    margin-top: 0.5rem;
+    background-image:
+      url("./assets/noir/notebook-doodles.svg"),
+      linear-gradient(90deg, transparent 1.9rem, #e8a3a0 1.9rem 2rem, transparent 2rem),
+      repeating-linear-gradient(transparent 0 33px, #c9d9e8 33px 34px),
+      radial-gradient(circle, rgba(27, 19, 13, 0.1) 1px, transparent 1.4px),
+      linear-gradient(90deg, #ece5d1 50%, #f3eddd 50%);
+    background-position: right 1.2rem bottom 1.2rem, 0 0, 0 1.2rem, 0 0, 0 0;
+    background-size: 14rem auto, 50% 100%, 50% 100%, 9px 9px, auto;
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
+  }
+
+  .notes-panel > * {
+    grid-column: 1;
+  }
+
+  .notes-panel > .note-form {
+    grid-column: 2;
+    grid-row: 1 / span 20;
+    align-self: start;
+    align-content: start;
+    margin-top: 0;
+  }
+
+  .note-form::before {
+    content: "Nueva nota" / "";
+    flex-basis: 100%;
+    margin-bottom: 0.4rem;
+    font-family: var(--serif);
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .note-form textarea {
+    min-height: 14rem;
+  }
+
+  .notes-panel::before {
+    left: calc(50% - 0.5rem);
+    right: auto;
+    top: 1.2rem;
+    bottom: 1.2rem;
+    width: 26px;
+    height: auto;
+    background: radial-gradient(ellipse 13px 6px, var(--ink) 0 5px, transparent 6px) 0 0 / 26px 48px repeat-y;
+  }
+
+  /* Red ribbon bookmark. */
+  .notes-panel::after {
+    content: "";
+    position: absolute;
+    left: 66%;
+    bottom: -3.6rem;
+    width: 2.6rem;
+    height: 4.2rem;
+    background: #b3261e;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+  }
+
+  /* Complaint on a desk with a stamp, pen, seal and coffee. */
+  .accusation-desk {
+    padding: 2.5rem 13.5rem 3rem 5rem;
+    background:
+      url("./assets/noir/desk-props.svg") right 2.5rem top 2rem / 10.5rem auto no-repeat,
+      url("./assets/noir/coffee-mug.svg") left 0.6rem bottom 2rem / 5.6rem auto no-repeat,
+      url("./assets/noir/grain.svg"),
+      radial-gradient(ellipse 60% 70% at 45% 40%, rgba(242, 176, 78, 0.14), transparent 70%),
+      linear-gradient(#3a2415, #1c1108);
+    border: 3px solid #120b06;
+    box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.6), 0 16px 30px rgba(0, 0, 0, 0.6);
+  }
+
+  /* Newspaper on the desk, coffee and pencil beside it. */
+  .result-desk {
+    padding: 2.5rem 13rem 3rem 2.5rem;
+    background:
+      url("./assets/noir/coffee-mug.svg") right 3.2rem top 45% / 6.5rem auto no-repeat,
+      url("./assets/noir/long-pencil.svg") right 0.5rem bottom 2rem / 12rem auto no-repeat,
+      url("./assets/noir/grain.svg"),
+      radial-gradient(ellipse 60% 70% at 40% 40%, rgba(242, 176, 78, 0.14), transparent 70%),
+      linear-gradient(#3a2415, #1c1108);
+    border: 3px solid #120b06;
+    box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.6), 0 16px 30px rgba(0, 0, 0, 0.6);
+  }
+
+  .result {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      "mast mast mast"
+      "head head head"
+      "kicker kicker kicker"
+      "score feedback solution"
+      "hints feedback solution"
+      "stamp feedback solution"
+      "breakdown accusation solution";
+    grid-template-rows: auto auto auto auto auto auto 1fr;
+    column-gap: 2rem;
+    padding: 1.4rem 2rem 2.2rem;
+  }
+
+  .result::before {
+    grid-area: mast;
+  }
+
+  .result > h4 {
+    grid-area: head;
+  }
+
+  .result > h3 {
+    grid-area: kicker;
+  }
+
+  .result > p:first-of-type {
+    grid-area: score;
+  }
+
+  .result > p:nth-of-type(2) {
+    grid-area: hints;
+  }
+
+  .result > [aria-labelledby="result-breakdown-title"] {
+    grid-area: breakdown;
+  }
+
+  .result > [aria-labelledby="result-feedback-title"] {
+    grid-area: feedback;
+  }
+
+  .result > [aria-labelledby="result-accusation-title"] {
+    grid-area: accusation;
+    align-self: start;
+    margin-top: 1rem;
+    padding-top: 0.7rem;
+    border-top: 3px solid var(--ink);
+  }
+
+  .result > [aria-labelledby="result-solution-title"] {
+    grid-area: solution;
+  }
+
+  .result > section {
+    margin-top: 0.4rem;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  /* Verdict stamp under the score. */
+  .result::after {
+    content: "";
+    grid-area: stamp;
+    height: 3.6rem;
+    margin: 0.8rem 0 0.6rem;
+    background: url("./assets/noir/stamp-unsolved.svg") left center / contain no-repeat;
+    transform: rotate(-4deg);
+  }
+
+  .result-solved::after {
+    background-image: url("./assets/noir/stamp-solved.svg");
   }
 }
 
@@ -2059,9 +2714,41 @@ input[type="text"] {
     padding: 1.25rem 0.8rem 1.25rem;
   }
 
-  .interrogation-conversation {
-    margin: 0 0.3rem 0.4rem;
-    padding: 1.4rem 0.9rem 1rem;
+  .transcript {
+    margin: 2.6rem 0.9rem 1.2rem;
+    padding: 1.2rem 0.9rem 1rem;
+    outline-width: 10px;
+    box-shadow: 0 0 0 13px #0b0806;
+  }
+
+  .transcript > .meta {
+    grid-row: auto;
+    grid-column: 1 / -1;
+    margin: 0 0 0.6rem;
+  }
+
+  .turn-suspect {
+    margin-left: 0;
+  }
+
+  .interrogation-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .interrogation-form .actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .notes-panel {
+    padding-left: 2.4rem;
+    border-width: 8px;
+  }
+
+  .accusation-form h3::after {
+    position: static;
+    display: block;
+    margin-top: 0.4rem;
   }
 
   .accusation-form,
@@ -2119,18 +2806,6 @@ input[type="text"] {
 
 /* ---------- Motion ---------- */
 
-@keyframes flicker {
-  0%,
-  46%,
-  54%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.8;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2159,4 +2834,678 @@ html body :is(.button, .level-button, .game-row, .home-menu a, textarea, select,
   outline: 3px solid var(--lamp);
   outline-offset: 3px;
   box-shadow: 0 0 0 7px var(--ink);
+}
+
+/* ---------- Noir V3: the game as scenes (Issue #57) ---------- */
+
+/* The game view fills the window: brand and case header on top, scene nav at the side
+   and one scene in the stage. Only the stage scrolls. */
+body:has(.case-scenes) {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-game:has(> .case-scenes) {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "brand head"
+    "nav stage";
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.app-game > .case-scenes {
+  display: contents;
+}
+
+.app-game:has(> .case-scenes) > .app-header {
+  grid-area: brand;
+  align-self: stretch;
+  margin: 0;
+  padding: 0.9rem 0.9rem 0.8rem 1.1rem;
+  background: linear-gradient(#3a2313, #2a190b);
+  border-right: 4px solid #0b0705;
+  border-bottom: 2px dashed rgba(233, 220, 184, 0.25);
+  z-index: 3;
+}
+
+.app-game:has(> .case-scenes) > .app-header h1 {
+  font-size: 1.15rem;
+}
+
+.app-game:has(> .case-scenes) .tagline {
+  display: none;
+}
+
+.case-scenes > .case-header {
+  grid-area: head;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem 1.1rem;
+  margin: 0.7rem 1.4rem 0.6rem 1.2rem;
+  padding: 0.45rem 0.6rem 0.45rem 1rem;
+  transform: rotate(-0.3deg);
+  z-index: 2;
+}
+
+.case-scenes > .case-header h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: clamp(1.05rem, 1.8vw, 1.45rem);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.case-scenes > .case-header .meta,
+.case-scenes > .case-header .badge {
+  flex: none;
+  margin: 0;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.case-scenes > .case-header .case-new {
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.9rem;
+}
+
+/* Scene navigation: a wooden side panel with paper tabs. */
+.scene-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.9rem 0.75rem 1.2rem;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent 30%),
+    repeating-linear-gradient(178deg, transparent 0 24px, rgba(0, 0, 0, 0.18) 24px 26px),
+    linear-gradient(#4a2e17, #2a190b);
+  border-right: 4px solid #0b0705;
+  box-shadow: 6px 0 20px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+
+.scene-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.45rem 0.7rem;
+  background: transparent;
+  border: 2px solid transparent;
+  color: var(--cream);
+  font: 700 0.95rem/1.2 var(--mono);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.2s;
+}
+
+.scene-link:hover:not(:disabled) {
+  background: rgba(242, 193, 78, 0.14);
+  transform: translateX(3px);
+}
+
+.scene-link[aria-current="page"] {
+  background: var(--paper) url("./assets/noir/grain.svg");
+  border-color: var(--ink);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 #000;
+  transform: rotate(-1deg);
+}
+
+.scene-link:disabled {
+  color: #b8aa8a;
+  cursor: not-allowed;
+}
+
+.scene-icon {
+  flex: none;
+  width: 1.7rem;
+  height: 1.7rem;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.scene-badge {
+  margin-left: auto;
+  min-width: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 0.8rem;
+  background: var(--red);
+  color: var(--paper);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.scene-link-office .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h16M7 20V9h10v11M9 9V5h6v4M3 9h18'/%3E%3C/svg%3E");
+}
+
+.scene-link-file .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h6l2 2h10v11H3z'/%3E%3Cpath d='M3 10h18'/%3E%3C/svg%3E");
+}
+
+.scene-link-interrogation .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v3'/%3E%3Cpath d='M8 6h8l2 4H6z'/%3E%3Cpath d='M7 10l-3 10h16l-3-10'/%3E%3C/svg%3E");
+}
+
+.scene-link-locations .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/%3E%3Cpath d='M9 4v14M15 6v14'/%3E%3C/svg%3E");
+}
+
+.scene-link-evidence .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E");
+}
+
+.scene-link-notebook .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2z'/%3E%3Cpath d='M9 7h6M9 11h6'/%3E%3C/svg%3E");
+}
+
+.scene-link-accusation .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4l6 6-3 3-6-6z'/%3E%3Cpath d='M11 10l-7 7 3 3 7-7'/%3E%3Cpath d='M13 21h8'/%3E%3C/svg%3E");
+}
+
+.scene-link-results .scene-icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h13v14H6a2 2 0 0 1-2-2z'/%3E%3Cpath d='M17 8h3v9a2 2 0 0 1-2 2'/%3E%3Cpath d='M7 9h7M7 13h7M7 16h4'/%3E%3C/svg%3E");
+}
+
+html body .scene-link:focus-visible,
+html body .office-spot:focus-visible {
+  outline: 3px solid var(--lamp);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--ink);
+}
+
+/* Stage: the only scrolling area; each scene enters with a short slide. */
+.scene-stage {
+  grid-area: stage;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.6rem 1.4rem 1.6rem 1.2rem;
+}
+
+/* Each scene fills the stage; its board, desk or room grows to the full height. */
+.scene {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.scene > * {
+  flex: 1 0 auto;
+}
+
+.scene-file .suspect-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+}
+
+.scene:not([hidden]) {
+  animation: scene-in 0.32s ease-out both;
+}
+
+/* Scenes with their own display (grid) must still disappear when hidden. */
+.scene-stage > .scene[hidden] {
+  display: none;
+}
+
+/* Fade only: the layout of the scene never moves while it enters. */
+@keyframes scene-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.scene .case-board,
+.scene .case-desk,
+.scene .interrogation,
+.scene .accusation-desk,
+.scene .result-desk {
+  margin-bottom: 0;
+}
+
+/* Office: the drawn desk with labelled shortcuts, and the case summary beside it. */
+.scene-office {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+  align-items: center;
+  gap: 1.6rem;
+}
+
+/* Below 1200 px the desk needs the full width for its labels; the summary goes underneath. */
+@media (max-width: 1199px) {
+  .scene-office {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.office-desk {
+  position: relative;
+  width: 100%;
+  max-width: calc((100dvh - 9rem) * 12 / 7);
+  aspect-ratio: 12 / 7;
+  margin: 0 auto;
+  border: 4px solid #0b0705;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+.office-art {
+  position: absolute;
+  inset: 0;
+  background: url("./assets/noir/office-desk.svg") center / cover no-repeat;
+}
+
+.office-spot {
+  position: absolute;
+  max-width: none;
+  padding: 0.25rem 0.6rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 #000;
+  color: var(--ink);
+  font: 700 0.8rem/1.2 var(--mono);
+  text-align: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  cursor: pointer;
+  translate: -50% -50%;
+  transition: transform 0.2s, background-color 0.2s;
+}
+
+.office-spot:hover,
+.office-spot:focus-visible {
+  background: var(--lamp);
+  transform: rotate(-2deg) scale(1.06);
+}
+
+/* Each tag sits on its object in the drawing (percent of the desk). */
+.office-spot-interrogation { left: 28%; top: 71%; }
+.office-spot-file { left: 56%; top: 82%; }
+.office-spot-notebook { left: 75%; top: 93%; }
+.office-spot-accusation { left: 81%; top: 61%; }
+.office-spot-results { left: 38%; top: 94%; }
+.office-spot-locations { left: 44%; top: 38%; }
+.office-spot-evidence { left: 77%; top: 48%; }
+
+.office-summary {
+  position: relative;
+  align-self: center;
+  padding: 1.3rem 1.3rem 1.1rem;
+  background:
+    repeating-linear-gradient(transparent 0 27px, #d9c9a0 27px 28px) 0 4rem / 100% calc(100% - 4rem) no-repeat,
+    var(--paper) url("./assets/noir/grain.svg");
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow);
+  transform: rotate(0.8deg);
+}
+
+.office-summary::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffb3a8 0 2px, var(--pin) 3px);
+  border: 2.5px solid var(--ink);
+}
+
+.office-summary h3 {
+  margin-bottom: 0.8rem;
+  font-size: 1.5rem;
+}
+
+.office-summary ul {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.9rem;
+  font-family: var(--mono);
+  font-weight: 700;
+}
+
+.office-summary li {
+  padding: 0.25rem 0.6rem;
+  border: 2px solid var(--ink);
+  background: #fff8e3;
+}
+
+/* Case file: one wide cork board, victim and item at the left, suspects across the rest. */
+.scene-file .case-board {
+  min-height: 100%;
+  align-content: start;
+}
+
+/* Locations: an investigation plan on squared paper. */
+.scene-locations .case-locations {
+  position: relative;
+  min-height: 100%;
+  padding: 1.6rem 1.6rem 2rem;
+  background:
+    linear-gradient(rgba(31, 58, 90, 0.1) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(31, 58, 90, 0.1) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(ellipse at 50% 40%, #efe0bb, #d9c294);
+  border: 3px solid var(--ink);
+  box-shadow: inset 0 0 50px rgba(90, 60, 20, 0.4), 0 14px 30px rgba(0, 0, 0, 0.6);
+}
+
+.scene-locations .case-locations::before {
+  content: "";
+  position: absolute;
+  top: 1.2rem;
+  right: 1.4rem;
+  width: 4.2rem;
+  height: 4.2rem;
+  opacity: 0.7;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 70'%3E%3Ccircle cx='35' cy='35' r='30' fill='none' stroke='%231b130d' stroke-width='2'/%3E%3Cpath d='M35 6L42 35L35 64L28 35Z' fill='%231b130d'/%3E%3Cpath d='M35 6L42 35H28Z' fill='%23a3241c'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.scene-locations .case-locations > h3,
+.scene-evidence .case-evidence > h3 {
+  display: inline-block;
+  margin: 0 0 0.9rem;
+  padding: 0.2rem 0.7rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  font-variant-caps: all-small-caps;
+  transform: rotate(-1.5deg);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45);
+}
+
+.scene-locations .error-message {
+  display: inline-block;
+  padding: 0.4rem 0.7rem;
+  background: var(--paper);
+  border: 3px solid var(--red);
+}
+
+/* Evidence: its own cork board using the whole width. */
+.scene-evidence .case-evidence {
+  min-height: 100%;
+  padding: 1.6rem 1.6rem 2rem;
+  background:
+    radial-gradient(circle at 30% 30%, #7a5130 0 1.5px, transparent 2px) 0 0 / 24px 24px,
+    radial-gradient(circle at 70% 60%, #b07f50 0 1px, transparent 1.5px) 0 0 / 18px 18px,
+    radial-gradient(ellipse 70% 60% at 45% 30%, #a87448, #8a5d37 60%, #6a4426);
+  border: 14px solid var(--wood);
+  outline: 3px solid #120b06;
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.55), 0 16px 30px rgba(0, 0, 0, 0.6);
+}
+
+.scene-evidence .evidence-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 2rem 1.5rem;
+  margin-top: 0.6rem;
+}
+
+/* Interrogation, notebook, complaint and newspaper fill the stage height. */
+.scene-interrogation .interrogation,
+.scene-notebook .case-desk,
+.scene-accusation .accusation-desk,
+.scene-results .result-desk {
+  min-height: 100%;
+}
+
+@media (min-width: 1000px) {
+  /* The stage is narrower than the window: give the complaint more room beside the props. */
+  .scene-accusation .accusation-desk {
+    padding: 2rem 11.5rem 2.5rem 2.5rem;
+  }
+
+  .scene-results .result-desk {
+    padding: 2rem 11rem 2.5rem 2rem;
+  }
+
+  .scene-file .case-board {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+    grid-template-rows: auto auto 1fr;
+    padding: 2rem 2rem 2.4rem;
+  }
+
+  .scene-file .case-victim {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .scene-file .case-item {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .scene-file .case-board > .case-suspects {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+
+  .scene-interrogation .interrogation {
+    min-height: max(100%, 40rem);
+  }
+}
+
+/* Medium widths: the side panel keeps only the icons. */
+@media (min-width: 760px) and (max-width: 1099px) {
+  .app-game:has(> .case-scenes) {
+    grid-template-columns: 5.2rem minmax(0, 1fr);
+  }
+
+  .app-game:has(> .case-scenes) > .app-header {
+    padding: 0.7rem 0.4rem;
+  }
+
+  .app-game:has(> .case-scenes) > .app-header h1 {
+    font-size: 1rem;
+    text-align: center;
+  }
+
+  /* Only the "AI" badge fits; the full name stays in the heading for screen readers. */
+  .app-game:has(> .case-scenes) .title-main {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .app-game:has(> .case-scenes) .title-ai {
+    margin-left: 0;
+  }
+
+  .scene-nav {
+    padding: 0.8rem 0.5rem;
+  }
+
+  .scene-link {
+    justify-content: center;
+    padding: 0.5rem;
+  }
+
+  .scene-badge {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.1rem;
+    min-width: 1.2rem;
+    font-size: 0.7rem;
+  }
+
+  .scene-office {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The case data stays visible: the title takes its own line above it. */
+  .case-scenes > .case-header {
+    flex-wrap: wrap;
+  }
+
+  .case-scenes > .case-header h2 {
+    flex-basis: 100%;
+  }
+
+  .case-scenes > .case-header .case-new {
+    margin-left: auto;
+  }
+
+  /* The scene label stays in the accessible name when it is hidden from view. */
+  .scene-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Phones: header on top, the scene in the middle and the nav as a bottom bar. */
+@media (max-width: 759px) {
+  .app-game:has(> .case-scenes) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "head"
+      "stage"
+      "nav";
+  }
+
+  .app-game:has(> .case-scenes) > .app-header {
+    display: none;
+  }
+
+  .case-scenes > .case-header {
+    flex-wrap: wrap;
+    margin: 0.5rem 0.6rem 0.4rem;
+    padding: 0.4rem 0.6rem;
+    transform: none;
+  }
+
+  .case-scenes > .case-header h2 {
+    flex-basis: 100%;
+    font-size: 1.05rem;
+    white-space: normal;
+  }
+
+  .case-scenes > .case-header .meta,
+  .case-scenes > .case-header .badge {
+    font-size: 0.75rem;
+  }
+
+  .case-scenes > .case-header .case-new {
+    margin-left: auto;
+    min-height: 2.3rem;
+    font-size: 0.8rem;
+  }
+
+  .scene-nav {
+    flex-direction: row;
+    gap: 0.25rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.35rem 0.4rem;
+    border-right: 0;
+    border-top: 4px solid #0b0705;
+  }
+
+  .scene-link {
+    flex: 1 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.15rem;
+    min-height: 3.4rem;
+    padding: 0.3rem 0.45rem;
+    overflow-wrap: normal;
+    white-space: nowrap;
+    font-size: 0.68rem;
+    text-align: center;
+  }
+
+  .scene-link:hover:not(:disabled),
+  .scene-link[aria-current="page"] {
+    transform: none;
+  }
+
+  .scene-icon {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
+  .scene-badge {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.3rem;
+    min-width: 1.1rem;
+    font-size: 0.65rem;
+  }
+
+  .scene-stage {
+    padding: 0.4rem 0.6rem 1rem;
+  }
+
+  .scene-office {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .office-desk {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    max-width: none;
+    aspect-ratio: auto;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .office-art {
+    position: relative;
+    flex-basis: 100%;
+    aspect-ratio: 12 / 7;
+    border: 3px solid #0b0705;
+  }
+
+  .office-spot {
+    position: static;
+    flex: 1 1 9rem;
+    max-width: none;
+    min-height: 2.75rem;
+    translate: none;
+  }
+
+  .office-summary {
+    transform: none;
+  }
+
+  .scene-locations .case-locations,
+  .scene-evidence .case-evidence {
+    padding: 1.1rem 0.8rem 1.4rem;
+  }
+
+  .scene-evidence .case-evidence {
+    border-width: 8px;
+  }
+
+  .scene-locations .case-locations::before {
+    display: none;
+  }
 }

@@ -42,6 +42,64 @@ async function createCase(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 2 })).toBeVisible();
 }
 
+// Issue #57 (Noir V3): the game view shows one scene at a time, reached from the nav.
+const SCENE_NAV_NAME = "Escenas de la investigación";
+
+const SCENES = [
+  "Oficina",
+  "Expediente",
+  "Interrogatorio",
+  "Lugares",
+  "Evidencias",
+  "Cuaderno y pistas",
+  "Acusación",
+  "Resultados",
+] as const;
+
+function sceneButton(page: Page, name: string): Locator {
+  return page
+    .getByRole("navigation", { name: SCENE_NAV_NAME, exact: true })
+    .getByRole("button", { name, exact: true });
+}
+
+async function goToScene(page: Page, name: string): Promise<void> {
+  const button = sceneButton(page, name);
+  await button.click();
+  await expect(button).toHaveAttribute("aria-current", "page");
+}
+
+/** Makes the longest scenes long: every location inspected and several notes saved. */
+async function fillTheInvestigation(page: Page): Promise<void> {
+  await goToScene(page, "Lugares");
+  const inspectButtons = page.getByRole("button", { name: /^Inspeccionar / });
+  const total = await inspectButtons.count();
+  expect(total).toBeGreaterThan(0);
+  for (let i = 0; i < total; i += 1) {
+    // An inspected location loses its "Inspeccionar" button, so the first one is always pending.
+    await inspectButtons.first().click();
+    await expect(
+      page.getByText(`${String(i + 1)} de ${String(total)} lugares inspeccionados`),
+    ).toBeVisible();
+  }
+  await goToScene(page, "Cuaderno y pistas");
+  const notes = page.getByRole("region", { name: "Notas", exact: true });
+  for (let i = 1; i <= 3; i += 1) {
+    const text = `Nota de maquetación número ${String(i)}`;
+    await notes.getByLabel("Nueva nota").fill(text);
+    await notes.getByRole("button", { name: "Añadir nota" }).click();
+    await expect(notes.getByRole("list", { name: "Notas guardadas" })).toContainText(text);
+  }
+}
+
+/** Names of the scenes whose nav button is enabled (every scene but "Resultados" in an open case). */
+async function availableScenes(page: Page): Promise<string[]> {
+  const available: string[] = [];
+  for (const name of SCENES) {
+    if (await sceneButton(page, name).isEnabled()) available.push(name);
+  }
+  return available;
+}
+
 function locationCards(page: Page): Locator {
   return page
     .getByRole("listitem")
@@ -67,6 +125,7 @@ test.describe("layout on desktop 1280x800", () => {
 
   test("location cards form a 2x2 grid", async ({ page }) => {
     await createCase(page);
+    await goToScene(page, "Lugares");
     const cards = locationCards(page);
     await expect(cards).toHaveCount(4);
     const boxes: Box[] = [];
@@ -79,6 +138,7 @@ test.describe("layout on desktop 1280x800", () => {
     page,
   }) => {
     await createCase(page);
+    await goToScene(page, "Lugares");
     const cards = locationCards(page);
     await expect(cards).toHaveCount(4);
     const cardBoxes: Box[] = [];
@@ -120,6 +180,67 @@ test.describe("layout on desktop 1280x800", () => {
     expect(spread(heights)).toBeLessThanOrEqual(1);
     expect(spread(buttonHeights)).toBeLessThanOrEqual(1);
   });
+
+  test("the page does not scroll vertically in any available scene (Issue #57)", async ({
+    page,
+  }) => {
+    await createCase(page);
+    await fillTheInvestigation(page);
+    const scenes = await availableScenes(page);
+    // An open case offers every scene except "Resultados".
+    expect(scenes).toEqual(SCENES.filter((name) => name !== "Resultados"));
+    for (const name of scenes) {
+      await goToScene(page, name);
+      const metrics = await page.evaluate(() => ({
+        scrollHeight: document.documentElement.scrollHeight,
+        clientHeight: document.documentElement.clientHeight,
+      }));
+      expect(
+        metrics.scrollHeight,
+        `scene ${name}: scrollHeight ${String(metrics.scrollHeight)} > clientHeight ${String(metrics.clientHeight)}`,
+      ).toBeLessThanOrEqual(metrics.clientHeight);
+    }
+  });
+
+  test("a scene taller than the viewport scrolls inside its own container (Issue #57)", async ({
+    page,
+  }) => {
+    await createCase(page);
+    await fillTheInvestigation(page);
+    // "Acusación" is the tallest scene at 1280x800 (the form overflows the stage with margin).
+    await goToScene(page, "Acusación");
+    const submit = page
+      .getByRole("form", { name: "Acusación final" })
+      .getByRole("button", { name: "Presentar acusación" });
+    await expect(submit).toBeAttached();
+    // Guard against a vacuous pass: the stage must really overflow before scrolling.
+    const stage = page.locator(".scene-stage");
+    const overflow = await stage.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(
+      overflow.scrollHeight,
+      `.scene-stage must overflow in "Acusación": scrollHeight ${String(overflow.scrollHeight)}, clientHeight ${String(overflow.clientHeight)}`,
+    ).toBeGreaterThan(overflow.clientHeight);
+    await submit.scrollIntoViewIfNeeded();
+    await expect(submit).toBeInViewport();
+    // The document itself never moved: the scene container did the scrolling.
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("the case header and the scene nav stay in view while changing scenes (Issue #57)", async ({
+    page,
+  }) => {
+    await createCase(page);
+    await fillTheInvestigation(page);
+    for (const name of ["Oficina", "Evidencias", "Cuaderno y pistas"]) {
+      await goToScene(page, name);
+      await expect(page.getByRole("heading", { level: 2 })).toBeInViewport();
+      await expect(page.getByRole("button", { name: "Nueva investigación" })).toBeInViewport();
+      await expect(sceneButton(page, name)).toBeInViewport();
+    }
+  });
 });
 
 test.describe("layout on mobile 375x812", () => {
@@ -135,6 +256,7 @@ test.describe("layout on mobile 375x812", () => {
     page,
   }) => {
     await createCase(page);
+    await goToScene(page, "Lugares");
     const cards = locationCards(page);
     await expect(cards).toHaveCount(4);
     const boxes: Box[] = [];
@@ -143,6 +265,29 @@ test.describe("layout on mobile 375x812", () => {
     expect(clusters(boxes.map((b) => b.y), 2)).toHaveLength(4);
     expect(await noHorizontalOverflow(page)).toBe(true);
   });
+
+  test("no scene overflows horizontally (Issue #57)", async ({ page }) => {
+    await createCase(page);
+    await fillTheInvestigation(page);
+    for (const name of await availableScenes(page)) {
+      await goToScene(page, name);
+      expect(await noHorizontalOverflow(page), `scene ${name} overflows horizontally`).toBe(true);
+    }
+  });
+
+  test("the scene nav stays reachable at the bottom as a bar (Issue #57)", async ({ page }) => {
+    await createCase(page);
+    const nav = page.getByRole("navigation", { name: SCENE_NAV_NAME, exact: true });
+    await expect(nav).toBeInViewport();
+    const navBox = await box(nav);
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
+    // A bottom bar sits in the lower half of the screen and spans most of the width.
+    expect(navBox.y).toBeGreaterThan((viewport?.height ?? 0) / 2);
+    expect(navBox.width).toBeGreaterThanOrEqual((viewport?.width ?? 0) * 0.9);
+    await goToScene(page, "Evidencias");
+    await expect(nav).toBeInViewport();
+  });
 });
 
 test.describe("counter and numbered evidence (fake provider)", () => {
@@ -150,6 +295,7 @@ test.describe("counter and numbered evidence (fake provider)", () => {
     page,
   }) => {
     await createCase(page);
+    await goToScene(page, "Lugares");
     await expect(page.getByText("0 de 4 lugares inspeccionados")).toBeVisible();
 
     const inspectButtons = page.getByRole("button", { name: /^Inspeccionar / });
@@ -163,6 +309,7 @@ test.describe("counter and numbered evidence (fake provider)", () => {
         page.getByText(`${String(inspected)} de 4 lugares inspeccionados`),
       ).toBeVisible();
     }
+    await goToScene(page, "Evidencias");
     await expect(label.first()).toBeVisible();
     expect(inspected).toBeGreaterThanOrEqual(1);
 
@@ -175,9 +322,11 @@ test.describe("counter and numbered evidence (fake provider)", () => {
 
     await page.reload();
     await expect(page.getByRole("heading", { level: 2 })).toBeVisible();
+    await goToScene(page, "Lugares");
     await expect(
       page.getByText(`${String(inspected)} de 4 lugares inspeccionados`),
     ).toBeVisible();
+    await goToScene(page, "Evidencias");
     await expect(label.first()).toBeVisible();
     const after = await page
       .locator("ol")

@@ -4897,3 +4897,224 @@
   el PR se realizan a continuación; el merge lo hará el director. El
   problema del análisis de `main` **no se declara resuelto** hasta
   verificarlo después del merge.
+- Seguimiento (registrado en LOG-030): el director fusionó el PR #55
+  (merge `ff01a02`) y el Issue #54 quedó cerrado. El análisis de SonarCloud
+  de `main` volvió a funcionar el 12/12/2026 a las 23:54Z:
+  - Quality Gate OK, con 17.890 líneas contadas;
+  - 86 archivos de fuentes y 137 de pruebas (no se indexa
+    `frontend/e2e/node-shims.d.ts`);
+  - 0 vulnerabilidades abiertas y 0 hotspots;
+  - 24 S2245 aceptadas, todas trazables a aceptaciones del director del
+    05/12 y del 12/12, y 6 marcadas como FIXED (entre ellas la de la
+    antigua línea 448);
+  - 5 bugs S1244 en `experiments/ollama-pilot/pilot.py` y 88 code smells,
+    sin corregir por decisión del director.
+
+### LOG-030 - Pantallas de juego noir como las maquetas
+
+- Fecha: 12/12/2026
+- Fase: Etapa 3. Última mejora visual (ODD sobre maquetas aprobadas).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador y reviewer).
+- Modo: ODD. Solo CSS, SVG originales y clases o envoltorios en JSX; sin
+  dependencias, sin Ollama, sin RF13 y sin editar pruebas.
+- Agente / Rol:
+  - orquestador: comparación de las maquetas con la app (proveedor Fake en
+    el navegador integrado), plan, Issue #56 y rama, implementación,
+    verificación visual, contraste y este registro;
+  - reviewer: revisión independiente del diff.
+- Tarea: que las pantallas 4 (interrogatorio), 5 (cuaderno de notas y
+  pistas), 6 (acusación final) y 7 (resultados) se vean como sus maquetas
+  del artifact privado «Detective AI — maquetas noir».
+- Resultado:
+  - interrogatorio: sala con reloj, ventana, lámpara y cono de luz, figura
+    genérica del sospechoso con placa de nombre y oficio (`data-name` y
+    `data-role` en un `div` con `aria-hidden`), pestañas de sospechosos,
+    transcripción en portapapeles y barra de pregunta. La sala solo se
+    dibuja desde 1000 px;
+  - cuaderno de anillas abierto en dos páginas (notas y «Nueva nota»), nota
+    en edición resaltada, marcapáginas, garabatos decorativos y sobre de
+    pistas lacrado con casillas de pistas usadas (variables CSS en
+    `HintPanel`);
+  - acusación: denuncia formal con sello «CONFIDENCIAL», apartados
+    numerados con contadores CSS, sospechosos como fotos seleccionables (los
+    radios siguen siendo radios enfocables), evidencias en dos columnas y
+    escritorio con utilería;
+  - resultado: portada de *La Gaceta del Detective* en tres columnas, con
+    titular en rojo si el caso no se resuelve, puntuación rodeada en rojo,
+    sello «CASO RESUELTO» o «CASO SIN RESOLVER» según `culprit.correct`
+    (igual que el veredicto del backend) y cronología;
+  - 9 SVG estáticos originales en `frontend/src/assets/noir/`; en JSX solo
+    envoltorios (`transcript`, `interrogation-room`, `accusation-desk`,
+    `result-desk`) y clases (`result-solved` y `result-unsolved`); sin cambios
+    de textos reales, orden del DOM, lógica ni API;
+  - diferencias con la maqueta, por las restricciones: el sospechoso es una
+    figura genérica, la misma para todos; se mantienen los textos reales
+    («Tú», «Acusación final», «Puntuación: N/100»); el titular es el
+    veredicto real; no se añadieron los botones «Nuevo caso / Archivo» del
+    resultado.
+- Problemas detectados y resueltos:
+  - «Puntuación» se partía en dos líneas por `overflow-wrap: anywhere`, y
+    los apellidos largos se cortaban en las fotos de la acusación;
+  - reviewer (aprobable con cambios, sin bloqueantes):
+    - el texto generado con CSS («1 · », «Transcripción», «Pista N»…)
+      entraba en los nombres accesibles. Ahora lleva texto alternativo vacío
+      (`content: "…" / ""`), y en Chromium los nombres vuelven a ser
+      «Culpable» y «Motivo»;
+    - el estado de envío y el error de la acusación caían en una fila
+      alejada del botón; ahora tienen áreas propias debajo;
+    - el botón de pistas desactivado parecía activo (se restauró
+      `:not(:disabled)`);
+    - la sala ocupaba mucho espacio entre 760 y 999 px (ahora solo se
+      muestra desde 1000 px).
+- Intervención humana: el director pidió ver la app con el proveedor Fake y
+  las maquetas antes de decidir. Después eligió las pantallas 4, 5, 6 y 7,
+  pidió que se vieran igual que la maqueta y autorizó el Issue y la rama.
+  No ha autorizado aún commit, push ni PR.
+- Validación (resultados reales, regresión final):
+  - Vitest 245/245, `tsc --noEmit` 0 errores, `vite build` correcto y
+    Playwright 37/37, sin editar pruebas;
+  - revisión visual con el proveedor Fake a 1280×800 y 375×812 (y 820 px
+    para la sala), sin desbordamiento horizontal;
+  - contraste AA calculado en 21 pares de colores nuevos: mínimo 5,43:1;
+  - no se ejecutaron ruff ni pytest: no hay cambios en el backend.
+- Limitaciones pendientes: no se revisó el modo de colores forzados. La
+  compatibilidad del texto alternativo en `content` con Firefox no se
+  comprobó en ese navegador.
+- Evidencia: Issue #56, rama `style/noir-game-screens`.
+- Estado: implementado, en verde y revisado; commit, push y PR pendientes de
+  la autorización del director (Gate B). El merge lo hará el director.
+- Seguimiento (registrado en LOG-031): antes del Gate B, el director pidió
+  construir el diseño Noir V3 encima sin un commit intermedio. Este trabajo
+  se entrega en el mismo PR que #57, desde la rama `style/noir-v3-scenes`,
+  creada desde `main` (`ff01a02`) con los cambios sin commit de esta entrada.
+
+### LOG-031 - Diseño Noir V3: la partida en escenas
+
+- Fecha: 12/12/2026
+- Fase: Etapa 3. Mejora visual de cierre (TDD sobre un contrato de interfaz).
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador, maqueta y reviewer); `qa-engineer` y
+  `developer` con el modelo definido en `.claude/agents/`.
+- Modo: TDD. Contrato de interfaz → pruebas en rojo → validación del
+  director → implementación en verde → revisión.
+- Agente / Rol:
+  - orquestador:
+    - maqueta interactiva «Detective AI — Noir V3» (Artifact privado,
+      datos ficticios, sin tocar el repositorio);
+    - contrato de interfaz, Issue #57 y rama;
+    - CSS y `office-desk.svg`;
+    - ejecución de todas las pruebas, revisión visual, contraste y este
+      registro;
+  - `qa-engineer`: adaptación de las pruebas a las escenas y pruebas nuevas;
+  - `developer`: `CaseFileView.tsx`;
+  - `reviewer`: revisión del diff.
+- Tarea: dejar de apilar los paneles de la partida en una sola página.
+  Ahora hay una barra lateral con 8 escenas (Oficina, Expediente,
+  Interrogatorio, Lugares, Evidencias, Cuaderno y pistas, Acusación y
+  Resultados), un encabezado fijo y una sola escena visible a la vez.
+- Resultado:
+  - `CaseFileView.tsx`:
+    - `nav` «Escenas de la investigación», con `aria-current` y escenas
+      `hidden` que siguen montadas;
+    - la acusación es una escena directa (ya no existe el botón «Acusar»),
+      y «Cancelar» vuelve a la Oficina;
+    - la partida abre en la Oficina, o en Resultados si el caso está
+      cerrado, y pasa a Resultados tras acusar;
+    - un atajo de la Oficina mueve el foco al botón de su escena;
+  - Oficina: escritorio dibujado con etiquetas de acceso a cada escena y
+    resumen con datos ya cargados (víctima, objeto, lugares y evidencias);
+  - CSS:
+    - la vista ocupa la ventana y solo se desplaza el escenario;
+    - de 760 a 1099 px la barra muestra solo iconos, y el nombre se
+      conserva para los lectores de pantalla;
+    - en móvil la navegación es una barra inferior;
+    - transición de fundido, desactivada con `prefers-reduced-motion`;
+  - sin cambios en el menú principal, la API, los contratos ni la lógica;
+  - no se añadió la funcionalidad de la maqueta que el juego no tiene:
+    cronología, preguntas sugeridas, filtros y lupa de evidencias, ni
+    dibujos por lugar.
+- Problemas detectados y resueltos:
+  - las escenas con `display` propio anulaban `hidden` (en la maqueta y en
+    la app); se corrigió con un selector más específico;
+  - la animación de entrada desplazaba la escena y alteraba las medidas de
+    layout, así que pasó a ser solo de opacidad;
+  - el helper e2e `fillTheInvestigation` usaba `nth(i)` sobre botones que
+    desaparecen; ahora usa `first()`;
+  - reviewer (aprobable con cambios, sin bloqueantes):
+    - entre 760 y 1099 px se ocultaban la hora del hallazgo y el nivel;
+      ahora el título ocupa su propia línea;
+    - en móvil el título largo se truncaba;
+    - el foco se perdía al usar un atajo de la Oficina;
+    - las etiquetas de la Oficina se solapaban o se salían del escritorio
+      entre 1100 y 1280 px; se comprobó sin solapes a 900, 1100, 1150,
+      1200 y 1280 px;
+    - la prueba de desplazamiento interno pasaba en vacío: en
+      «Evidencias», `scrollHeight` era igual a `clientHeight` (703/703);
+      ahora usa «Acusación» (1065/703) y lo comprueba;
+    - el resumen de la Oficina se verifica con `visibleByText`;
+  - texto desactivado de la barra con contraste 3,89:1, subido a 5,4:1.
+- Animaciones (petición del director tras probar la V3):
+  - menú principal (`home-stage.svg`):
+    - la lluvia era un grupo que oscilaba ±40 px; ahora son dos capas
+      de gotas que caen de forma continua y sin saltos;
+    - añadidos gotas resbalando por el cristal y un relámpago ocasional
+      que ilumina la ventana y la pared;
+    - la lámpara tiene un parpadeo irregular con halo y una polilla;
+  - Oficina (`office-desk.svg`): la misma lluvia y el mismo relámpago en
+    la ventana, parpadeo de la lámpara, polvo en la luz y vapor del café;
+  - Interrogatorio (`interrogation-room.svg`): la lámpara colgante se
+    balancea con su cono de luz y parpadea; el reloj tiene segundero; la
+    gota de sudor cae; hay polvo en la luz;
+  - `coffee-mug.svg` (Cuaderno y Resultados): el vapor sube;
+  - solo SVG con animaciones CSS: sin JavaScript y sin cambios en
+    componentes ni pruebas;
+  - cada SVG desactiva sus animaciones con `prefers-reduced-motion`; el
+    menú sigue usando además su versión estática;
+  - verificación: los 4 SVG son XML válido, sin scripts ni enlaces
+    externos; revisados en el navegador con el proveedor Fake; después,
+    Vitest 262/262, `tsc` 0 errores, build correcto y Playwright 42/42;
+  - no medido: el coste de CPU de las animaciones, porque el panel del
+    navegador estaba en segundo plano y no se podían contar fotogramas.
+- Intervención humana: el director pidió la maqueta V3 y la probó. Después
+  decidió:
+  - mantener el menú;
+  - construir encima de la rama de #56;
+  - omitir la funcionalidad sin datos.
+
+  Autorizó el Issue, la rama y la adaptación de pruebas, y validó las
+  pruebas en rojo antes de la implementación.
+- Validación (resultados reales):
+  - fase roja: Vitest 51 fallos y 211 aciertos; Playwright 34 fallos y 8
+    aciertos; `tsc` 0 errores;
+  - final: Vitest 262/262, `tsc --noEmit` 0 errores, `vite build` correcto
+    y Playwright 42/42;
+  - revisión visual con el proveedor Fake a 1280×800, 1150, 1100, 900×700
+    y 375×812, incluida una acusación completa hasta Resultados;
+  - contraste de los pares nuevos: mínimo 5,4:1 (texto desactivado de la
+    barra).
+- Limitaciones pendientes:
+  - no se probaron el zoom al 200–400 % ni lectores de pantalla reales;
+  - `display: contents` en el `article` puede comportarse distinto en
+    navegadores antiguos.
+- Fuera de este PR: maqueta de retratos de sospechosos en SVG generados
+  por código a partir del nombre, sin IA (Artifact privado, sin tocar el
+  repositorio). El director la aprobó como diseño y decidió:
+  - primero cerrar este PR;
+  - sin bigote ni barba, para no cambiar contratos ni la API;
+  - Issue, rama y pruebas de los retratos pendientes de su autorización.
+- Evidencia: Issues #56 y #57, rama `style/noir-v3-scenes`.
+- Estado: implementado, en verde y revisado. El director autorizó el
+  commit, el push y el PR (Gate B). El merge lo hará el director.
+- Seguimiento: SonarCloud rechazó el PR #58 (Quality Gate: Reliability E)
+  por dos incidencias en `styles.css`, ninguna de seguridad. A petición del
+  director se corrigieron sin cambiar el aspecto:
+  - una incidencia «blocker» de fiabilidad: el analizador no entendía la
+    abreviatura `background` con cinco capas del cuaderno; se reescribió
+    con `background-image`, `-position`, `-size` y `-repeat`, y se
+    comprobó que los valores calculados en el navegador coinciden;
+  - una incidencia menor: un selector de Resultados estaba duplicado; se
+    fusionó en un solo bloque, con los mismos valores calculados.
+
+  Después: Vitest 262/262, `tsc` 0 errores, build correcto y Playwright
+  42/42.

@@ -5631,4 +5631,7 @@
     el código.
   - El `.mmd` coincide con el bloque Mermaid del `.md`.
 - Evidencia: Issue #71, rama `docs/final-documentation`.
-- Estado: completado en la rama. Commit, push y PR pendientes del Gate B.
+- Estado: integrado (PR #72, merge `0705df6`).
+- Seguimiento (13/12/2026): el director exportó el SVG del diagrama final
+  (PR #73) y aprobó los índices `business-rules.md` y
+  `acceptance-criteria.md`, que dejan de ser borradores.

@@ -1,6 +1,6 @@
 # Reglas de negocio consolidadas — Detective AI
 
-- **Estado:** borrador del product-owner, pendiente de aprobación del director. Es un **índice**: no
+- **Estado:** aprobado por el director (13/12/2026); redactado por el product-owner. Es un **índice**: no
   redefine ninguna regla. La fuente de verdad sigue siendo cada `spec.md` (CLAUDE.md §2).
 - **Fecha de corte:** 13/12/2026 (cierre documental, Issue #71). El desarrollo funcional está congelado.
 - **Convención de IDs:** S1 no lleva prefijo en su spec (`BR-n`, `AC-n`); aquí se cita como `S1-BR-n`.

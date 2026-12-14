@@ -1,6 +1,6 @@
 # Criterios de aceptación consolidados — Detective AI
 
-- **Estado:** borrador del product-owner, pendiente de aprobación del director. Es un **índice**: no
+- **Estado:** aprobado por el director (13/12/2026); redactado por el product-owner. Es un **índice**: no
   redefine ningún criterio ni umbral. Fuente de verdad: cada `spec.md`.
 - **Fecha de corte:** 13/12/2026 (cierre documental, Issue #71). Desarrollo funcional congelado.
 - **No se ejecutó ningún comando** al redactar: los estados salen de la evidencia documentada (matrices

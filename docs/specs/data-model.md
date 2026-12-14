@@ -1,5 +1,19 @@
 # Modelo de datos — Detective AI (Slices 1, 2, 3 y 4)
 
+> **Estado final (13/12/2026, Issue #71, cierre documental).** Contrastado
+> por el `architect` con `backend/app/infra/schema.sql`, `schema_v2.sql`,
+> `schema_v3.sql`, `schema_v4.sql`, `backend/app/domain/models.py`,
+> `levels.py`, `facts_engine.py` y los catálogos. **Coinciden** tabla a
+> tabla, columna a columna, restricción a restricción y trigger a trigger
+> (`user_version` 4; sin tablas nuevas desde S4). Se corrigieron solo
+> discrepancias de documentación: (1) las versiones del motor, que desde
+> el Issue #52 (LOG-028) son `facts-engine-5/6/7` en las partidas nuevas
+> (§3.1); (2) las menciones a Difícil como no creable o a 3–4 sospechosos
+> (§3.1, §3.4, §3.5, §3.7, §3.8 y §5); (3) una nota que partía la tabla de
+> §3.8; (4) la cardinalidad `suspects_public`–`case_solution` del diagrama
+> ER (§2). No se verificaron en esta revisión las consultas SQL de
+> `sqlite_repository.py` (§5.1 a §5.3 se mantienen como estaban).
+
 - **Estado:** documentación viva. S1: T17 (Issue #24), 07/12/2026. S2:
   S2-T16 (Issue #26), 08/12/2026. S3: S3-T16, 09/12/2026. S4: S4-T19
   (Issue #44, B1+B2), 10/12/2026. Coincide tabla a tabla y columna a
@@ -131,7 +145,7 @@ erDiagram
     games ||--o{ evidence_public : "game_id"
     games ||--|| case_solution : "game_id"
     locations ||--o{ evidence_public : "(game_id, location_id)"
-    suspects_public ||--|| case_solution : "(game_id, culprit_suspect_id)"
+    suspects_public ||--o| case_solution : "(game_id, culprit_suspect_id)"
     suspects_public ||--|| suspect_private : "(game_id, suspect_id)"
     evidence_public ||--|| evidence_private : "(game_id, evidence_id)"
     suspects_public ||--o{ evidence_private : "(game_id, subject_suspect_id)"
@@ -153,11 +167,11 @@ erDiagram
 | Columna | Tipo y restricciones | Clase | Contenido |
 |---|---|---|---|
 | `id` | `TEXT PRIMARY KEY` | Pública | UUID v4 de la partida (`game_id`) |
-| `level` | `TEXT NOT NULL` (sin `CHECK`) | Pública (desde S4) | Nivel: `easy` o, desde B3 (11/12/2026), `medium`; `hard` no es creable. `CaseFileDto.level` y `GameSummaryDto.level` |
+| `level` | `TEXT NOT NULL` (sin `CHECK`) | Pública (desde S4) | Nivel: `easy`, `medium` (desde B3, 11/12/2026) o `hard` (desde B4, 12/12/2026); los tres son creables (`IMPLEMENTED_LEVELS`). `CaseFileDto.level` y `GameSummaryDto.level` |
 | `origin` | `TEXT NOT NULL CHECK (origin IN ('llm', 'template'))` | Pública | Origen de la narrativa (`CaseFileDto.origin`) |
 | `created_at` | `TEXT NOT NULL` | Pública (desde S4) | Fecha ISO 8601 en UTC; `GameSummaryDto.created_at` y orden de la lista |
-| `engine_version` | `TEXT NOT NULL` | Interna | Versión del motor: `facts-engine-2` en Fácil (sin cambios) y `facts-engine-3` en Medio (B3, 11/12/2026) |
-| `catalog_version` | `TEXT NOT NULL` | Interna | Versión del catálogo: `easy-v2` en Fácil (sin cambios) y `medium-v1` en Medio (B3, 11/12/2026) |
+| `engine_version` | `TEXT NOT NULL` | Interna | Versión del motor. Partidas nuevas (desde el Issue #52, 12/12/2026): `facts-engine-5` (Fácil), `facts-engine-6` (Medio) y `facts-engine-7` (Difícil). Las partidas guardadas antes conservan `facts-engine-2/3/4` (el valor es inmutable) |
+| `catalog_version` | `TEXT NOT NULL` | Interna | Versión del catálogo: `easy-v2` (Fácil), `medium-v1` (Medio) y `hard-v1` (Difícil) |
 | `model_id` | `TEXT` (admite `NULL`) | Interna | `fake` con `AI_PROVIDER=fake`; si no, `OLLAMA_MODEL` (también cuando se usó el fallback por plantillas) |
 | `attempts` | `INTEGER NOT NULL` | Interna | Número de llamadas al escritor narrativo (LLM) en la generación (AC-36) |
 
@@ -192,7 +206,7 @@ No existe ninguna columna pública con la hora real del robo (AC-33).
 
 Restricción: `UNIQUE (game_id, id)`. Sin columna de recuento de evidencias.
 
-### 3.4 `suspects_public` — parte pública de los sospechosos (3 por partida en Fácil, 4 en Medio)
+### 3.4 `suspects_public` — parte pública de los sospechosos (3 por partida en Fácil, 4 en Medio, 5 en Difícil)
 
 Nota (11/12/2026, Issue #48): en Medio, `display_order` va de 0 a 3 (slots
 `P1`..`P4`). La columna no tiene `CHECK`, así que no hay cambio de esquema.
@@ -204,11 +218,11 @@ Nota (11/12/2026, Issue #48): en Medio, `display_order` va de 0 a 3 (slots
 | `name` | `TEXT NOT NULL` | Pública | Nombre (motor) |
 | `role` | `TEXT NOT NULL` | Pública | Papel (motor) |
 | `text` | `TEXT NOT NULL` | Pública | Descripción pública aprobada |
-| `display_order` | `INTEGER NOT NULL` | Interna | Orden público (0..2; slots `P1`..`P3`) |
+| `display_order` | `INTEGER NOT NULL` | Interna | Orden público (0..2 en Fácil, 0..3 en Medio, 0..4 en Difícil; slots `P1`..`P5`) |
 
 Restricción: `UNIQUE (game_id, id)`.
 
-### 3.5 `evidence_public` — texto público de las evidencias (5 por partida, 2/1/1/1, en Fácil; 8, 2/2/2/2, en Medio)
+### 3.5 `evidence_public` — texto público de las evidencias (5 por partida, 2/1/1/1, en Fácil; 8, 2/2/2/2, en Medio y en Difícil)
 
 Nota (11/12/2026, Issue #48): en Medio, `display_order` va de 0 a 7, sin
 `CHECK`. Las distractoras se guardan como cualquier otra evidencia; su
@@ -264,7 +278,10 @@ Nota (11/12/2026, Issue #48): en Medio, el inocente con coartada falsa
 guarda en `declared_alibi_json` un lugar distinto del de su
 `whereabouts_json` (paradero real). Su paradero real se guarda, pero
 `build_suspect_context` no lo envía (S4-BR-10). Todos los sospechosos de
-Medio tienen `cooperative = 1`.
+Medio tienen `cooperative = 1`. En Difícil (B4, 12/12/2026) hay
+exactamente 2 sospechosos con `cooperative = 0` (evasivos) y 2 inocentes
+con coartada falsa (`LEVEL_RULES`); el acompañante de una coartada solo
+consta en el texto de `declared_alibi_json` (S4-D-16).
 
 ### 3.8 `evidence_private` — datos privados de cada evidencia (**privada**)
 
@@ -272,15 +289,15 @@ Medio tienen `cooperative = 1`.
 |---|---|---|---|
 | `evidence_id` | `TEXT PRIMARY KEY` | Privada | UUID de la evidencia |
 | `game_id` | `TEXT NOT NULL` | Privada | Partida |
-| `kind` | `TEXT NOT NULL` | Privada | `presence`, `method_trace`, `motive` o `alibi_proof`; en Medio también `distractor` (B3, 11/12/2026) |
-| `stance` | `TEXT NOT NULL` | Privada | `incriminating` o `exculpatory`; en Medio también `neutral` (distractoras; B3, 11/12/2026) |
+| `kind` | `TEXT NOT NULL` | Privada | `presence`, `method_trace`, `motive` o `alibi_proof`; en Medio y Difícil también `distractor` |
+| `stance` | `TEXT NOT NULL` | Privada | `incriminating` o `exculpatory`; en Medio y Difícil también `neutral` (distractoras) |
+| `subject_suspect_id` | `TEXT NOT NULL` | Privada | UUID del sospechoso al que se refiere |
+| `fact_json` | `TEXT NOT NULL` | Privada | `EvidenceFact` completo serializado (incluye `directness`: `direct` o, solo en Difícil, `indirect`) |
 
-Nota (11/12/2026, Issue #48): `kind` y `stance` son `TEXT NOT NULL` **sin
-`CHECK`** (`schema_sql.py`, `SCHEMA_V1_SQL`), así que `distractor` y
+Nota (11/12/2026, Issue #48; ampliada el 13/12/2026): `kind` y `stance`
+son `TEXT NOT NULL` **sin `CHECK`** (`schema.sql`), así que `distractor` y
 `neutral` no requieren migración. Una distractora no es pertinente: la
 pertinencia sigue siendo `stance = 'incriminating'` con sujeto = culpable.
-| `subject_suspect_id` | `TEXT NOT NULL` | Privada | UUID del sospechoso al que se refiere |
-| `fact_json` | `TEXT NOT NULL` | Privada | `EvidenceFact` completo serializado |
 
 Restricciones: `FOREIGN KEY (game_id, evidence_id) REFERENCES
 evidence_public (game_id, id)`; `FOREIGN KEY (game_id, subject_suspect_id)
@@ -501,8 +518,8 @@ Observaciones:
 | `SavedAccusation` (`scoring.py`) | Lectura de `get_accusation`: reconstruye `culprit_points` (40 o 0), `motive_points` (30 o 0) y el veredicto desde `culprit_correct`, y `pertinent_ids` / `not_pertinent_ids` desde `accusation_evidence.pertinent` |
 | Texto de la retroalimentación aprobada | `accusation_feedback.text` (con `FEEDBACK_PROMPT_VERSION`) |
 | `EvaluationBasis` (`accusation.py`) | Lectura privada de §5.2; nunca se persiste ni se serializa hacia la interfaz |
-| `Level` (`models.py`: `easy`, `medium`, `hard`) | `games.level` (`easy` o `medium` desde el 11/12/2026; `IMPLEMENTED_LEVELS` de `levels.py`) |
-| `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR` (B3, 11/12/2026) | `evidence_private.stance = 'neutral'` y `kind = 'distractor'` (sin `CHECK`, sin migración) |
+| `Level` (`models.py`: `easy`, `medium`, `hard`) | `games.level` (`easy`, `medium` o `hard`; los tres en `IMPLEMENTED_LEVELS` de `levels.py` desde el 12/12/2026) |
+| `Stance.NEUTRAL`, `EvidenceKind.DISTRACTOR` (B3, 11/12/2026; también en Difícil) | `evidence_private.stance = 'neutral'` y `kind = 'distractor'` (sin `CHECK`, sin migración) |
 | Nota (`dict` `id`, `text`, `created_at`, `updated_at`; texto de `validate_note`) | `game_notes` |
 | `Hint` (`hints.py`: `key`, `kind`, `target_id`, `text`) | `game_hints` (`hint_key`, `text`; `hint_index` = pistas ya usadas). `kind` y `target_id` no se persisten |
 | `LevelRules` / `LEVEL_RULES` (`levels.py`) | No se persiste: constantes de código |

@@ -1,5 +1,9 @@
 # Spec 001 — Slice 1: generación híbrida de casos (nivel fácil)
 
+- **Estado final (13/12/2026, Issue #71):** integrada en `main`. Las líneas de
+  estado de este documento (preguntas abiertas, «pendiente», «no ejecutado»,
+  niveles disponibles) son históricas. El estado vigente de cada criterio está en
+  [`../acceptance-criteria.md`](../acceptance-criteria.md) y prevalece.
 - **Estado:** Aprobada (director, 03/12/2026)
 - **RF trazados:** RF01, RF02, RF03, RF06, RF12
 - **Issue:** #12; actualización D19 en #24 (06/12/2026; D19 aprobada por el director; redacción aprobada el 07/12/2026)

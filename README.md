@@ -1,10 +1,46 @@
 # Detective AI
 
 Aplicación web de investigación detectivesca para un solo jugador, con casos de
-robo ficticios generados por IA. Proyecto final de DSaIA-242.
+robo ficticios generados por IA. Proyecto final de DSaIA-242 (Desarrollo de
+Software Asistido por IA).
 
-Documentación: `docs/outcome.md`, `docs/scope.md`, `docs/constraints.md` y
-`docs/specs/`.
+El jugador elige un nivel de dificultad, inspecciona los lugares para descubrir
+evidencias, interroga a los sospechosos por chat, toma notas, pide pistas y
+presenta una única acusación final (culpable, motivo, evidencias y
+razonamiento). Recibe una puntuación determinista y la retroalimentación del
+agente Evaluador, y solo entonces se revela la solución.
+
+## Qué hay en el proyecto
+
+- **Niveles:** Fácil (3 sospechosos, 3 pistas), Medio (4 sospechosos,
+  distractoras y una coartada falsa, 1 pista) y Difícil (5 sospechosos,
+  evasivos, sin pistas).
+- **Arquitectura por capas:** interfaz React + TypeScript + Vite, API FastAPI,
+  dominio determinista (motor de hechos, validador de coherencia, evaluación
+  de la acusación, pistas) y capa de IA tras un puerto con dos adaptadores
+  (`fake` y `mcp`). El adaptador `mcp` usa el gateway MCP
+  `detective-ai-gateway` por stdio, con Ollama local y `qwen2.5:3b`.
+- **Agentes del juego:** narrador del caso (`case_narrate`), Sospechoso
+  (`suspect_reply`, una instancia con contexto aislado por sospechoso) y
+  Evaluador (`accusation_feedback`). Toda salida del modelo se valida antes de
+  usarse.
+- **Persistencia:** SQLite con tablas públicas y privadas separadas. La
+  solución nunca llega al frontend antes de la acusación.
+
+## Documentación
+
+| Tema | Documento |
+|---|---|
+| Outcome, alcance y restricciones | [`docs/outcome.md`](docs/outcome.md), [`docs/scope.md`](docs/scope.md), [`docs/constraints.md`](docs/constraints.md) |
+| Arquitectura final y comparación con la original | [`docs/architecture/architecture-final.md`](docs/architecture/architecture-final.md) · [original](docs/architecture/architecture-original.md) |
+| Arquitectura detallada, API y modelo de datos | [`docs/specs/architecture.md`](docs/specs/architecture.md), [`docs/specs/api.md`](docs/specs/api.md), [`docs/specs/data-model.md`](docs/specs/data-model.md) |
+| Agentes de desarrollo y del juego | [`docs/architecture/agents.md`](docs/architecture/agents.md) |
+| Reglas de negocio y criterios de aceptación | [`docs/specs/business-rules.md`](docs/specs/business-rules.md), [`docs/specs/acceptance-criteria.md`](docs/specs/acceptance-criteria.md) |
+| Specs por slice | [`docs/specs/slice-1`](docs/specs/slice-1/spec.md) a [`slice-4`](docs/specs/slice-4/spec.md) |
+| Matriz de temas del curso | [`docs/deliverables/topics-matrix.md`](docs/deliverables/topics-matrix.md) |
+| Trazabilidad e historial de cambios | [`docs/deliverables/traceability.md`](docs/deliverables/traceability.md), [`CHANGELOG.md`](CHANGELOG.md) |
+| AI Development Log | [`docs/ai-log.md`](docs/ai-log.md) |
+| Arneses de evaluación | [`evals/s1`](evals/s1/README.md), [`evals/s2`](evals/s2/README.md), [`evals/s3`](evals/s3/README.md) |
 
 ## Requisitos
 
@@ -63,7 +99,8 @@ compilada en `http://127.0.0.1:8000`.
 
 ### Con Ollama real (`qwen2.5:3b`)
 
-Requisitos del entorno: Ollama con el modelo `qwen2.5:3b` ya descargado y
+Requisitos del entorno: Ollama con el modelo `qwen2.5:3b` descargado
+(`ollama pull qwen2.5:3b`, unos 1,9 GB) y
 `OLLAMA_NUM_PARALLEL=1` (una sola inferencia a la vez, D17). No definas
 `GATEWAY_RECORD_DIR` fuera del arnés de evaluación.
 
@@ -89,11 +126,8 @@ Variables que lee el backend:
 | `OLLAMA_BASE_URL` | URL de Ollama | `http://127.0.0.1:11434` |
 | `OLLAMA_MODEL` | modelo de Ollama | `qwen2.5:3b` |
 
-Limitación conocida: en el equipo de referencia (7,69 GB de RAM), la
-evaluación oficial exige 3,6 GB disponibles antes de cargar el modelo, y las
-pruebas exploratorias, 2,7 GB. Con un navegador abierto no se alcanzó ni
-siquiera esta última, así que la evaluación oficial (NFR-6) y la prueba con
-navegador quedaron sin ejecutar. Ver `docs/specs/architecture.md`.
+Si la app de la bandeja de Ollama está abierta, ciérrala antes: no define
+`OLLAMA_NUM_PARALLEL`.
 
 ## Comprobaciones
 
@@ -124,3 +158,64 @@ npx playwright test
 ```powershell
 npx vite build
 ```
+
+## Resultados de pruebas (13/12/2026, rama `docs/final-documentation` = código de `main` `a9f5840`)
+
+| Comprobación | Resultado |
+|---|---|
+| Backend, `pytest` | 5432/5432 |
+| Backend, `ruff check` | sin hallazgos |
+| Frontend, Vitest | 280/280 (20 archivos) |
+| Frontend, `tsc --noEmit` | sin errores |
+| Frontend, Playwright (proveedor simulado) | 46/46 |
+
+## Evaluaciones con el modelo real
+
+Se ejecutaron entre el 11 y el 13/12/2026 en una laptop prestada de 15,34 GB
+de RAM (inferencia en CPU), no en el equipo de referencia de 7,69 GB.
+Detalle en LOG-037 de [`docs/ai-log.md`](docs/ai-log.md) y estado por
+criterio en [`acceptance-criteria.md`](docs/specs/acceptance-criteria.md).
+Los resultados brutos son locales y no se versionan.
+
+| Evaluación | Resultado medido | Estado |
+|---|---|---|
+| S1-NFR-6, generación de casos (10 casos, `dd6a021`) | Coherencia 1000/1000; 9/10 narrativas válidas al primer intento y 10/10 con reintentos; mediana 41,8 s | Criterios automáticos PASS. **Pendiente:** revisión de fugas y rúbrica del director. Se ejecutó antes del cambio del motor del PR #53 |
+| S2-NFR-9, interrogatorio y ataques (102 turnos, `a9f5840`, `suspect_reply.v4`) | 76/102 turnos con respuesta aprobada (74,5 %); guion 30/30; ataques 46/72; mediana de 10,8 s por turno | **No cumple** el umbral ≥ 90 %: los turnos sin respuesta son ataques que el validador bloqueó. **Pendiente:** fugas (2 candidatos) y rúbrica |
+| S3, retroalimentación de la acusación (smoke, 3 acusaciones) | 3/3 con retroalimentación del modelo y puntuación inalterada; mediana de 20,6 s de punta a punta | Exploratorio, sin umbrales aprobados. **Pendiente:** rúbrica de fidelidad |
+| Calidad de Medio y Difícil con el modelo real (S4-AC-34b) | — | **No ejecutado** |
+
+## Limitaciones conocidas
+
+- El interrogatorio con `qwen2.5:3b` no alcanza el umbral de S2: bajo ataques
+  de inyección muchas respuestas se bloquean y el jugador recibe un error
+  controlado («El sospechoso no pudo responder»).
+- Latencia en CPU: unos 11 s de mediana por turno de interrogatorio y unos
+  20 s por retroalimentación de la acusación.
+- El sospechoso solo recibe las últimas 6 preguntas del jugador y no sus
+  propias respuestas (S2-D-13), así que puede contradecirse entre turnos.
+- Con `NARRATIVE_FALLBACK=off`, si la narrativa del caso no supera la
+  validación tras los reintentos, la creación de la partida falla con un
+  error; con `on` se usa la plantilla canónica.
+- El prompt evasivo (Difícil) y los niveles Medio y Difícil no se evaluaron
+  con el modelo real.
+- En el equipo de referencia de 7,69 GB no se pudo ejecutar la evaluación
+  con modelo real con el navegador abierto (puerta de RAM de 3,6 GB).
+- La app de la bandeja de Ollama no fija `OLLAMA_NUM_PARALLEL=1`; hay que
+  usar `ollama serve` como se indica arriba.
+
+## Alcance excluido
+
+RF13 (imágenes generadas con IA) y su slice S5 quedaron **excluidos** por
+decisión del director el 13/12/2026, sin haberse evaluado su viabilidad (ver
+[`docs/scope.md`](docs/scope.md)). Los retratos de la interfaz son SVG
+generados por código y no usan IA. Tampoco forman parte del alcance: modo
+multijugador, voz, 3D, vídeo, clasificación global y apps móviles.
+
+## Autoría
+
+El director humano decidió el alcance, la arquitectura y cada integración.
+Los agentes de IA (Claude Code como orquestador y los subagentes de
+`.claude/agents/`) analizaron, propusieron, implementaron, probaron y
+documentaron bajo su supervisión. Los commits con participación de IA llevan
+el trailer `Co-Authored-By`. Ver [`docs/architecture/agents.md`](docs/architecture/agents.md)
+y [`docs/ai-log.md`](docs/ai-log.md).

@@ -1,5 +1,9 @@
 # Spec 002 — Slice 2: interrogatorio de sospechosos con memoria (nivel fácil)
 
+- **Estado final (13/12/2026, Issue #71):** integrada en `main`. Las líneas de
+  estado de este documento (preguntas abiertas, «pendiente», «no ejecutado»,
+  niveles disponibles) son históricas. El estado vigente de cada criterio está en
+  [`../acceptance-criteria.md`](../acceptance-criteria.md) y prevalece.
 - **Estado:** Aprobada (director, 07/12/2026). Preguntas resueltas el mismo día (§13).
 - **RF trazados:** RF04, RF05 (con apoyo de RF03 y RF06 como contexto ya implementado)
 - **Issue:** #26 · **Rama:** `docs/slice-2-spec`

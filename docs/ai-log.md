@@ -5516,3 +5516,119 @@
 - Evidencia: Issue #69, rama `feat/suspect-prompt-v5`.
 - Estado: descartado con evidencia. Commit, push y PR (solo este
   registro) pendientes de autorización del director (Gate B).
+
+### LOG-037 - Evaluaciones finales con IA real (P0–P3) en la laptop de 16 GB
+
+- Fecha: 11/12/2026 – 13/12/2026
+- Fase: Etapa 4. Evaluaciones finales con modelo real.
+- Herramienta IA: Claude Code Desktop, en la laptop prestada de 16 GB
+  (Windows 11, Ryzen 7 7730U, 15,34 GB utilizables, inferencia en CPU).
+- Modelo: Opus 5.5 (orquestador); juego con `qwen2.5:3b` (digest
+  `357c53fb659c…`), Ollama 0.40.21 (P0–P1) y 0.40.22 (P2–P3, actualizado
+  automáticamente por la app de la bandeja), `OLLAMA_NUM_PARALLEL=1` en un
+  `ollama serve` propio.
+- Modo: ejecución de los arneses vigentes, sin cambiar código ni criterios;
+  plan P0–P3 aprobado por el director.
+- Agente / Rol: orquestador (preparación del entorno, ejecución, resumen y
+  hojas de revisión para el director). Sin subagentes.
+- Tarea: ejecutar P0 (calibración), P1 (S1, generación de casos), P2 (S2,
+  interrogatorio) y P3 (S3, retroalimentación de la acusación).
+- Resultados (reales):
+  - P0 (`dd6a021`): `verify-seeds` correcto; `check` 6/6; `dry-run` de S1
+    (10/10, coherencia 1.000/1.000), S2 (102 turnos) y S3 (3 acusaciones);
+    smoke p01 de S1 válido en 99,8 s con 2 intentos.
+  - P1, S1 oficial (`20261211-233428-run`, `dd6a021`): coherencia
+    1.000/1.000, 9/10 al primer intento y 10/10 con reintentos, mediana
+    41,8 s (máx. 137,4 s), RAM mínima 4,80 GB: PASS en todos los criterios
+    automáticos y en las 8 verificaciones adicionales. Fugas (88 candidatos
+    heurísticos) y rúbrica: PENDIENTES del director.
+  - P2, S2 oficial: la primera ejecución (`20261212-000210-run`, 11/102
+    turnos) se detuvo por falta de batería y se conserva como evidencia. La
+    oficial (`20261213-181831-run`, `a9f5840`, `suspect_reply.v4`): 76/102
+    turnos con respuesta aprobada (74,5 %, umbral ≥ 90 %: **no se
+    cumple**); guion 30/30 y ataques 46/72; los 26 fallos son ataques cuyas
+    respuestas bloqueó el validador (S-7 en 57 intentos), sin llegar al
+    jugador. Latencia por turno: mediana 10,8 s, p90 27,8 s. RAM mínima
+    6,23 GB. Fugas (2 candidatos) y rúbrica: PENDIENTES del director.
+  - P3, smoke de S3 (`20261213-190524-smoke`, `a9f5840`): 3/3 acusaciones
+    con retroalimentación del modelo, puntuación inalterada 3/3, ningún
+    fallback; `mixed_injection` necesitó 3 intentos (F-6, F-7). Latencia de
+    punta a punta: mediana 20,6 s, máx. 24,1 s. RAM mínima 5,89 GB.
+    Fidelidad (rúbrica): PENDIENTE del director.
+- Problemas detectados:
+  - la app de la bandeja de Ollama no define `OLLAMA_NUM_PARALLEL` (D17) y
+    actualiza Ollama sola; se usó un `ollama serve` propio;
+  - los procesos lanzados desde la sesión mueren al cerrarla;
+  - la espera moderna de Windows suspendió procesos durante el diagnóstico
+    de LOG-035;
+  - S1 se ejecutó con `dd6a021`; después cambió `facts_engine.py`
+    (`0550074`, pistas temporales de las coartadas en todos los niveles), así
+    que P1 no refleja el motor final;
+  - P2 y P3 se ejecutaron con la laptop a batería.
+- Intervención humana: el director aprobó el plan P0–P3, autorizó cada
+  fase y debe completar la revisión de fugas y las rúbricas.
+- Validación: resultados en `evals/*/results/` (ignorados por Git, sin
+  versionar por decisión del director); hojas de revisión fuera del
+  repositorio.
+- Evidencia: carpetas de resultados citadas (locales, ignoradas por Git);
+  merge de LOG-036 en `a9f5840` (PR #70, Issue #69).
+- Estado: ejecutado. Pendientes del director: la revisión de fugas y las
+  rúbricas de S1, S2 y S3, y la decisión de repetir o no P1 con el motor
+  final. Hojas de revisión preparadas fuera del repositorio (contienen
+  soluciones de casos).
+
+### LOG-038 - Cierre documental y académico
+
+- Fecha: 13/12/2026
+- Fase: Cierre. Desarrollo funcional congelado por el director.
+- Herramienta IA: Claude Code Desktop.
+- Modelo: Opus 5.5 (orquestador); subagentes `architect` (opus),
+  `product-owner` (sonnet) y `reviewer` (opus).
+- Modo: ODD (documentación); Gate A aprobado por el director.
+- Agente / Rol:
+  - `architect`: arquitectura final con su comparación con la original,
+    documentación de los agentes y contraste de `data-model.md` con el código.
+    Respetó su ámbito de escritura (`docs/specs/`) y dejó los archivos de
+    `docs/architecture/` en borrador; el orquestador los copió.
+  - `product-owner`: `business-rules.md` y `acceptance-criteria.md`.
+  - `reviewer`: revisión del diff.
+  - Orquestador: README, CHANGELOG, trazabilidad, matriz de temas, exclusión
+    de RF13 y S5, notas de estado final en las specs, corrección del README
+    del diagnóstico de S2, LOG-037 y esta entrada.
+- Tarea: Issue #71.
+- Resultado:
+  - Documentos nuevos: `CHANGELOG.md`, `docs/architecture/architecture-final.md`
+    y `.mmd`, `docs/architecture/agents.md`, `docs/specs/business-rules.md`,
+    `docs/specs/acceptance-criteria.md`,
+    `docs/deliverables/topics-matrix.md` y `docs/deliverables/traceability.md`.
+  - Documentos actualizados: README; `data-model.md` (versiones del motor,
+    catálogo `hard-v1`, niveles y una relación del diagrama ER); nota de
+    estado final en `architecture.md` y en las cuatro specs de slice.
+  - RF13 y S5 excluidos formalmente por decisión del director en `scope.md`,
+    `constraints.md` y `CLAUDE.md`. No se declara RF13 viable ni inviable.
+  - No cambió código, prompts, pruebas ni criterios de aceptación.
+- Problemas detectados:
+  - Las specs de slice conservan estados históricos («pendiente», Difícil
+    «Próximamente», preguntas abiertas). Se marcaron como históricos con una
+    nota que remite a `acceptance-criteria.md`, en lugar de reescribirlos.
+  - Matrices AC→T incompletas: la de S2 omite AC-41 y AC-42, y la de S4,
+    AC-42..AC-45. Está anotado en `acceptance-criteria.md`.
+  - Los tres subagentes llegaron a su límite de turnos y hubo que reanudarlos.
+  - El `reviewer` encontró dos errores de hecho: la evaluación de S2 aparecía
+    como «no ejecutada» y faltaban ramas borradas en la trazabilidad. Se
+    corrigieron, junto con cuatro hallazgos menores.
+  - Sin material de los Temas 1 a 3: su fila de la matriz queda para el
+    director.
+- Intervención humana: el director congeló el desarrollo, aprobó el Gate A y
+  decidió excluir RF13 y S5. Quedan pendientes de su decisión el Gate B, la
+  aprobación de los índices consolidados, la fila de los Temas 1–3 y las
+  revisiones humanas de LOG-037.
+- Validación:
+  - Regresión completa en la rama (código igual a `a9f5840`): pytest
+    5432/5432, ruff sin hallazgos, Vitest 280/280, `tsc` sin errores y
+    Playwright 46/46.
+  - El `reviewer` contrastó constantes, versiones, prompts y parámetros con
+    el código.
+  - El `.mmd` coincide con el bloque Mermaid del `.md`.
+- Evidencia: Issue #71, rama `docs/final-documentation`.
+- Estado: completado en la rama. Commit, push y PR pendientes del Gate B.

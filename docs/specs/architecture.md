@@ -1,5 +1,26 @@
 # Arquitectura — Detective AI (Slices 1, 2, 3 y 4)
 
+> **Estado final (13/12/2026, Issue #71).** Contrastado con `main` (`a9f5840`).
+> Estos valores prevalecen sobre las menciones históricas que siguen en el
+> texto, que se conservan como registro de cada bloque:
+>
+> - Niveles creables: `IMPLEMENTED_LEVELS = {EASY, MEDIUM, HARD}`
+>   (`backend/app/domain/levels.py`); ninguno aparece como «Próximamente».
+> - Versiones del motor: `facts-engine-5` (Fácil), `facts-engine-6` (Medio) y
+>   `facts-engine-7` (Difícil) (`backend/app/domain/facts_engine.py`). Las
+>   partidas guardadas antes conservan la versión con la que se crearon.
+> - Los tres niveles generan la coartada del culpable con
+>   `_draw_culprit_alibi` (corrección de pistas temporales, PR #53); ya no
+>   aplica «Medio conserva el mecanismo anterior».
+> - `MAX_OTHERS = 4` (`backend/contracts/suspect.py`) y `MAX_SUSPECTS = 5`
+>   (`backend/contracts/accusation.py`).
+> - Prompts activos del sospechoso: `suspect_reply.v4` y
+>   `suspect_reply.evasive.v2` (PR #64); v5 y evasive.v3 se descartaron
+>   (LOG-036).
+> - RF13 y el slice S5 están excluidos (`docs/scope.md`).
+> - Arquitectura final y comparación con la original:
+>   [`../architecture/architecture-final.md`](../architecture/architecture-final.md).
+
 - **Estado:** documentación viva. S1: T17 (Issue #24), 07/12/2026. S2:
   S2-T16 (Issue #26), contrastada con el código de `backend/app/`,
   `backend/gateway/`, `backend/contracts/` y `frontend/src/` de la rama

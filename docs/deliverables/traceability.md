@@ -18,7 +18,8 @@ Datos tomados de GitHub (`gh pr list` y `gh issue list`) y de `git log` el
   distinguen por el trailer, no por el autor.
 - Issues sin PR propio:
   - #65: comparación v3/v4, cerrada como *not planned* y sustituida por #66;
-  - #68: resultados del diagnóstico v3/v4 (abierta, informativa);
+  - #68: resultados del diagnóstico v3/v4 (informativa; cerrada el
+    13/12/2026 y conservada como evidencia);
   - #71: este cierre.
 
 ## RF → slice → spec → Issue / PR

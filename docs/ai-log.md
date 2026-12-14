@@ -5640,3 +5640,7 @@
   introductorio, sin aplicación técnica directa.
   Por decisión del director se cerró el Issue #68 (no se borró: lo citan
   CHANGELOG, este log, la trazabilidad y el README del diagnóstico).
+  El SVG del diagrama final se exportó con el zoom del editor y, abierto
+  solo, mostraba el diagrama al 5 %: se quitó esa transformación y se
+  añadió un `viewBox` ajustado al contenido; el dibujo no cambia. Se
+  aplicó la misma corrección al SVG del diagrama original (zoom al 28 %).

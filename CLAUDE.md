@@ -165,7 +165,7 @@ pendiente de especificación.
 | Sospechoso (una instancia por sospechoso) | Responder durante el interrogatorio | Solo su contexto autorizado; sin herramientas |
 | Evaluador de la acusación | Comparar la acusación con la solución y dar retroalimentación | Actúa solo tras la acusación final |
 | Pistas | Dar ayudas según el nivel de dificultad | Límite por nivel; nunca revela la solución |
-| Imágenes | Generar imágenes a partir de datos aprobados del caso | No altera los hechos; tiene fallback |
+| ~~Imágenes~~ | ~~Generar imágenes a partir de datos aprobados del caso~~ | Excluido con RF13 (13/12/2026) |
 
 Lo determinista se resuelve con código. La IA se reserva para lo ambiguo o
 generativo (Tema 10: "no convertir todo en agente").
@@ -354,7 +354,7 @@ cambio.
   canónicos ni revelen información no autorizada.
 - Las imágenes se generan solo a partir de datos aprobados del caso y no pueden
   alterar los hechos. Si su generación falla, se usan imágenes predeterminadas y
-  la investigación continúa.
+  la investigación continúa. (Sin efecto en la versión entregada: RF13 excluido.)
 
 ## 11. Restricciones económicas, técnicas y de entorno
 
@@ -363,9 +363,9 @@ cambio.
 - **No contratar ni usar servicios de pago sin aprobación del director.**
 - Entorno de referencia: 7.69 GB de RAM y GPU integrada Intel Iris Xe.
   - Antes de proponer un modelo, se miden su latencia y su consumo de memoria.
-  - **Generación local de imágenes (RF13): viabilidad pendiente de
-    evaluación.** No se declara viable ni inviable sin pruebas. RF13 se mantiene
-    dentro del alcance actual.
+  - **Generación local de imágenes (RF13): excluida** por decisión del
+    director (13/12/2026, Issue #71), sin haberse evaluado su viabilidad. No se
+    declara viable ni inviable.
 - El stack tecnológico está **seleccionado provisionalmente** y pendiente de
   validación experimental:
   - React + TypeScript + Vite;

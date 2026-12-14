@@ -27,6 +27,8 @@
 - Si falla la generación de imágenes, se utilizarán
   imágenes predeterminadas.
 - La investigación podrá continuar sin imágenes generadas.
+- *Nota (13/12/2026):* las tres restricciones anteriores no aplican a la
+  versión entregada, porque RF13 quedó excluido (ver `scope.md`).
 
 ## Restricciones de calidad
 

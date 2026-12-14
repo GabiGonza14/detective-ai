@@ -5638,3 +5638,5 @@
   El director indicó el contenido de los Temas 1–3 (historia y cronología
   de la IA) y se completó su fila en la matriz de temas como contenido
   introductorio, sin aplicación técnica directa.
+  Por decisión del director se cerró el Issue #68 (no se borró: lo citan
+  CHANGELOG, este log, la trazabilidad y el README del diagnóstico).

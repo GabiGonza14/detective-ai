@@ -23,6 +23,8 @@
 
 - Fuente Mermaid: [`architecture-final.mmd`](architecture-final.mmd)
   (idéntica al bloque siguiente).
+- Imagen exportada por el director desde Mermaid Live Editor:
+  [`architecture-final.svg`](../deliverables/architecture-final.svg).
 - Vista de alto nivel; agrupa componentes. Los nombres de archivo están en
   §3.
 

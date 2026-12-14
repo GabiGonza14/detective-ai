@@ -1,5 +1,9 @@
 # Spec 003 — Slice 3: acusación final y evaluación (nivel fácil)
 
+- **Estado final (13/12/2026, Issue #71):** integrada en `main`. Las líneas de
+  estado de este documento (preguntas abiertas, «pendiente», «no ejecutado»,
+  niveles disponibles) son históricas. El estado vigente de cada criterio está en
+  [`../acceptance-criteria.md`](../acceptance-criteria.md) y prevalece.
 - **Estado:** APROBADA por el director el 08/12/2026 (Q-1..Q-6 resueltas y precisiones
   P-1..P-5 en §12).
 - **RF trazados:** RF08, RF09 (apoyo ya implementado: RF03, RF04, RF06)

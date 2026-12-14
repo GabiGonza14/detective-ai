@@ -1,5 +1,9 @@
 # Spec 004 — Slice 4: cuaderno, continuar e historial, niveles y pistas
 
+- **Estado final (13/12/2026, Issue #71):** integrada en `main`. Las líneas de
+  estado de este documento (preguntas abiertas, «pendiente», «no ejecutado»,
+  niveles disponibles) son históricas. El estado vigente de cada criterio está en
+  [`../acceptance-criteria.md`](../acceptance-criteria.md) y prevalece.
 - **Estado:** APROBADA con alcance reducido (10/12/2026). B1 y B2 obligatorios; B3 (Medio)
   condicionado al tiempo; ~~B4 (Difícil) pospuesto~~ (B4: ver nota del 12/12/2026 más abajo). Q-1..Q-8 resueltas en §11.
 - **RF trazados:** RF07, RF10, RF11, RF12, RF14 (apoyo ya implementado: RF03, RF04, RF06, RF08, RF09)

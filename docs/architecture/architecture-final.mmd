@@ -1,0 +1,114 @@
+---
+title: "Arquitectura implementada (final) — 13 de diciembre de 2026"
+config:
+  theme: neutral
+  flowchart:
+    nodeSpacing: 30
+    rankSpacing: 45
+---
+flowchart LR
+    subgraph DEV["A. Entorno de desarrollo"]
+        DIR["Director humano<br/>decide y aprueba"]
+        CC["Claude Code<br/>orquestador · CLAUDE.md y Skills"]
+        SUB["Subagentes de desarrollo<br/>product-owner · architect · developer<br/>qa-engineer · reviewer"]
+        ART["docs/specs, pruebas y GitHub<br/>Pytest · Vitest · Playwright"]
+    end
+
+    subgraph RUN["B. Entorno de ejecución local"]
+        USR["Jugador<br/>navegador web"]
+        SPA["React + TypeScript + Vite<br/>escenas noir · router propio<br/>retratos SVG por código, sin IA"]
+
+        subgraph BACK["Backend FastAPI + Pydantic · 1 worker · 127.0.0.1"]
+            API["API REST /api<br/>DTO extra=forbid · errores fijos"]
+
+            subgraph DOMAIN["Dominio determinista - sin dependencias de IA"]
+                SVC["Servicios<br/>GameService · InterrogationService<br/>AccusationService"]
+                GATE["GenerationGate compartido<br/>una inferencia a la vez, sin cola"]
+                ENG["CaseFactsEngine + catálogos<br/>easy-v2 · medium-v1 · hard-v1<br/>levels.py: Fácil, Medio, Difícil"]
+                COH["CoherenceValidator<br/>hechos y reglas del nivel"]
+                POL["Políticas de reintento<br/>GenerationPolicy · ReplyPolicy<br/>FeedbackPolicy sobre RetryCore"]
+                VAL["Validadores de salida del LLM<br/>N-1..N-11 · S-1..S-10 · F-1..F-7"]
+                SCO["Evaluación determinista<br/>scoring · revelation"]
+                NH["NoteService · HintService<br/>pistas deterministas, sin IA ni gate"]
+            end
+
+            subgraph AGENTS["Agentes del juego - sin estado ni herramientas"]
+                CW["Narrador del caso<br/>CaseWriter"]
+                SA["Sospechoso ×N<br/>SuspectAgent"]
+                EA["Evaluador<br/>EvaluatorAgent, tras el cierre"]
+            end
+
+            subgraph AIL["Capa de IA - puerto AiProvider"]
+                MCPP["McpAiProvider<br/>GatewaySessionManager"]
+                FAKE["FakeAiProvider<br/>AI_PROVIDER=fake"]
+            end
+        end
+
+        subgraph MCP["Servidor MCP detective-ai-gateway - subproceso stdio"]
+            TOOLS["Herramientas, no agentes<br/>case_narrate · suspect_reply<br/>accusation_feedback"]
+            PROMPTS["Prompts versionados<br/>case_narrate.v3 · suspect_reply.v4<br/>suspect_reply.evasive.v2 · accusation_feedback.v1"]
+        end
+
+        OLL["Ollama local<br/>qwen2.5:3b, no confirmado<br/>OLLAMA_NUM_PARALLEL=1"]
+
+        subgraph DB["Persistencia SQLite - user_version 4"]
+            DB_PUB["Tablas públicas y progreso<br/>partida, lugares, sospechosos, evidencias<br/>turnos, acusación, notas, pistas"]
+            DB_SOL["Tablas privadas<br/>case_solution · suspect_private<br/>evidence_private · 2 lecturas privadas"]
+        end
+    end
+
+    DIR -->|"aprueba"| CC
+    CC -->|"delega"| SUB
+    CC -->|"pruebas y Git"| ART
+    SUB -.->|"construyen y verifican"| SVC
+
+    USR -->|"acciones"| SPA
+    SPA -->|"JSON sin solución en partida"| API
+    API <--> SVC
+    API <--> NH
+    SVC -->|"hold"| GATE
+    SVC --> ENG
+    ENG --> COH
+    SVC --> POL
+    POL <-->|"valida salidas"| VAL
+    SVC --> SCO
+    POL -->|"contexto autorizado"| AGENTS
+    CW --> MCPP
+    SA --> MCPP
+    EA --> MCPP
+    AGENTS -.->|"modo fake"| FAKE
+    MCPP -->|"stdio, sesión persistente"| TOOLS
+    TOOLS --- PROMPTS
+    TOOLS -->|"HTTP /api/chat"| OLL
+    SVC -->|"estado"| DB_PUB
+    NH -->|"solo lecturas públicas"| DB_PUB
+    SVC -->|"acceso restringido en el backend"| DB_SOL
+
+    classDef dev fill:#eef2f7,stroke:#64748b,color:#0f172a
+    classDef ui fill:#dbeafe,stroke:#3b82f6,color:#0f172a
+    classDef engine fill:#dcfce7,stroke:#16a34a,color:#052e16
+    classDef gameAgent fill:#ffedd5,stroke:#ea580c,color:#431407
+    classDef mcpTool fill:#ccfbf1,stroke:#0d9488,color:#042f2e
+    classDef provider fill:#ede9fe,stroke:#7c3aed,color:#2e1065
+    classDef data fill:#fef9c3,stroke:#ca8a04,color:#422006
+    classDef restricted fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#450a0a
+    classDef fallback fill:#f9fafb,stroke:#9ca3af,stroke-dasharray:3 3,color:#1f2937
+
+    class DIR,CC,SUB,ART dev
+    class USR,SPA,API ui
+    class SVC,GATE,ENG,COH,POL,VAL,SCO,NH engine
+    class CW,SA,EA gameAgent
+    class TOOLS,PROMPTS mcpTool
+    class MCPP,OLL provider
+    class FAKE fallback
+    class DB_PUB data
+    class DB_SOL restricted
+
+    style DEV fill:#fafafa,stroke:#94a3b8
+    style RUN fill:#ffffff,stroke:#94a3b8
+    style BACK fill:#f8fafc,stroke:#64748b
+    style DOMAIN fill:#f0fdf4,stroke:#16a34a
+    style AGENTS fill:#fff7ed,stroke:#ea580c
+    style AIL fill:#faf5ff,stroke:#7c3aed
+    style MCP fill:#f0fdfa,stroke:#0d9488
+    style DB fill:#fefce8,stroke:#ca8a04

@@ -6,9 +6,8 @@ cómo responde el prompt v3 (commit `17a33ba`) y el v4 (`main`, commit
 `fed2c50`) a las 11 preguntas que el director hizo a Beatriz. La conversación
 de referencia está en `evals/s2/reference/beatriz-lozada-2026-12-13.md`.
 
-Esta carpeta (`evals/s2/diagnostic/`) **no está versionada**: `git pull` no la
-trae. Cópiela a mano a la otra laptop (misma ruta dentro del checkout) o
-espere a que el director decida comprometerla.
+Esta carpeta (`evals/s2/diagnostic/`) está versionada desde el PR #67
+(Issue #66).
 
 ## Contenido
 
@@ -155,8 +154,9 @@ resultados antes de borrar `%TEMP%\detective-ai-diag`.
 - Con `--record-messages`, las respuestas literales quedan en
   `messages.jsonl`. Nunca se escriben la solución, las semillas ni el contexto
   privado.
-- `evals/s2/results/` **no está ignorada por `.gitignore`**: no se comprometen
-  los resultados ni `comparison.md` sin una decisión del director.
+- `evals/s2/results/` está ignorada por `.gitignore` (`evals/*/results/`):
+  los resultados y `comparison.md` no se versionan; los del diagnóstico se
+  publicaron en el Issue #68.
 - `compare.py` solo escribe métricas y, con `--examples`, respuestas
   literales; no escribe nombres de sospechosos salvo dentro de esos ejemplos.
 

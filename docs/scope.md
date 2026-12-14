@@ -21,7 +21,8 @@ con el apoyo de agentes de inteligencia artificial.
 - RF10: Guardar y continuar investigaciones.
 - RF11: Consultar el historial de investigaciones.
 - RF12: Seleccionar el nivel de dificultad del caso.
-- RF13: Generar imágenes mediante IA para representar sospechosos, escenarios y evidencias.
+- ~~RF13: Generar imágenes mediante IA para representar sospechosos, escenarios y evidencias.~~
+  **Excluido** por decisión del director (13/12/2026); ver «Exclusiones formales».
 - RF14: Solicitar pistas de ayuda según el nivel de dificultad.
 
 ## Niveles de dificultad
@@ -55,7 +56,7 @@ con el apoyo de agentes de inteligencia artificial.
 - Entre tres y cinco sospechosos por caso.
 - Interrogatorios mediante texto.
 - Una solución definida e inmutable por cada caso.
-- Imágenes estáticas generadas mediante IA.
+- ~~Imágenes estáticas generadas mediante IA.~~ Excluido (RF13); ver «Exclusiones formales».
 
 ## Fuera del alcance
 
@@ -66,6 +67,16 @@ con el apoyo de agentes de inteligencia artificial.
 - Sistema de clasificación global.
 - Aplicaciones móviles nativas.
 - Investigación de casos reales.
+- Generación de imágenes mediante IA (RF13) y el slice S5 que la implementaba.
+
+## Exclusiones formales
+
+- **RF13 y slice S5** (decisión del director, 13/12/2026, Issue #71). Se
+  excluyen del alcance entregado por el cierre del desarrollo funcional antes
+  de la presentación. La viabilidad de la generación local de imágenes **no se
+  llegó a evaluar**: no se declara viable ni inviable. Los retratos de los
+  sospechosos de la interfaz son SVG generados por código a partir de datos
+  públicos del caso (Issues #59 y #61) y no implementan RF13.
 
 ## Criterio de éxito
 

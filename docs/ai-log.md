@@ -5635,3 +5635,6 @@
 - Seguimiento (13/12/2026): el director exportó el SVG del diagrama final
   (PR #73) y aprobó los índices `business-rules.md` y
   `acceptance-criteria.md`, que dejan de ser borradores.
+  El director indicó el contenido de los Temas 1–3 (historia y cronología
+  de la IA) y se completó su fila en la matriz de temas como contenido
+  introductorio, sin aplicación técnica directa.
